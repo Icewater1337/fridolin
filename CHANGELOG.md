@@ -10,6 +10,18 @@ for compatibility.
 
 ### Fixed
 
+- **A `git config --global` on the core's machine no longer stops every
+  brain.** The core binds `~/.gitconfig` (and any single file in
+  `sandbox.allow_paths`) into its container file by file. Git rewrites
+  that file by renaming a new one over it, and Docker keeps the bind on
+  the old file, whose last name is gone. bubblewrap then refused it
+  (`Can't bind mount … .gitconfig … No such file or directory`), and
+  every run, scheduled agents included, failed at its start until the
+  core restarted. A run now goes without such a file, the log says so,
+  and the owner gets one message naming the file and the fix,
+  `docker restart fridolin-core`. The core does not restart itself:
+  a restart while a bound file is missing on the host fails, and the core
+  would then not start at all.
 - **A FrIDE instance that runs on two nodes no longer refuses replies.**
   The core starts no second copy beside one that runs or starts, even
   before its node has declared it. If two exist, `fride_reply`, `fride_status`,

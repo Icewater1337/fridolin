@@ -428,14 +428,15 @@ func New(opts Options) (_ *App, err error) {
 			b.activity.Add(id, e)
 			b.observeIntents(id, e)
 		},
-		ExtraArgs:  func(id string) []string { return b.site.BuilderArgs(id) },
-		CodexSetup: func(id string) ([]string, []string, string, error) { return b.site.CodexBuilder(id) },
-		SiteSetup:  func(id string) ([]string, []string, string, error) { return b.site.BuilderServer(id) },
-		RunEnv:     b.brainRunEnv,
-		Recall:     b.recall,
-		Hydrate:    func(ctx context.Context, id string, paths []string) { b.vault.hydrate(ctx, id, paths) },
-		Admit:      b.admitRun,
-		Ended:      b.runEnded,
+		HostFileReplaced: b.hostFileReplaced,
+		ExtraArgs:        func(id string) []string { return b.site.BuilderArgs(id) },
+		CodexSetup:       func(id string) ([]string, []string, string, error) { return b.site.CodexBuilder(id) },
+		SiteSetup:        func(id string) ([]string, []string, string, error) { return b.site.BuilderServer(id) },
+		RunEnv:           b.brainRunEnv,
+		Recall:           b.recall,
+		Hydrate:          func(ctx context.Context, id string, paths []string) { b.vault.hydrate(ctx, id, paths) },
+		Admit:            b.admitRun,
+		Ended:            b.runEnded,
 	})
 	for _, br := range b.brainMgr.Brains() {
 		seedActivity(b.activity, br)

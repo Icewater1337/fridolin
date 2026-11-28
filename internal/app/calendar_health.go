@@ -3,9 +3,11 @@ package app
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/brain"
+	"github.com/Icewater1337/fridolin/internal/fsx"
 	"github.com/Icewater1337/fridolin/internal/google"
 	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 )
@@ -54,6 +56,27 @@ func (b *App) calendarGrantBroken(brainID, state string) {
 	text := outboundmsg.CalendarGrantBrokenAlert(name, state == google.GrantRevoked)
 	if err := b.outbox.Text(context.Background(), target, text, cfg.MaxChunkSize); err != nil {
 		log.Printf("brain %s: telling the owner that its calendar stopped working: %v", brainID, err)
+	}
+}
+
+// hostFileReplaced tells the owner which files bound into the container
+// were replaced or removed on its host since it started, which brains now
+// run without, and that a restart of the core fixes it
+// (BrainHooks.HostFileReplaced). Paths in the host's home folder are
+// written as ~/….
+func (b *App) hostFileReplaced(paths []string) {
+	cfg := b.cfgs.Get()
+	target := ownerChat(cfg)
+	if target == "" || len(paths) == 0 {
+		return
+	}
+	home := ContainerHostHome()
+	files := make([]string, len(paths))
+	for i, p := range paths {
+		files[i] = fsx.Tilde(p, home)
+	}
+	if err := b.outbox.Text(context.Background(), target, outboundmsg.HostFileReplacedAlert(files), cfg.MaxChunkSize); err != nil {
+		log.Printf("telling the owner that %s changed on the core's host: %v", strings.Join(files, ", "), err)
 	}
 }
 

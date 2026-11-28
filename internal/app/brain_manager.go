@@ -33,6 +33,11 @@ type BrainManager struct {
 func newCommandBrainManager(cfg *config.Settings, env Environment, w waits) *BrainManager {
 	hooks := &BrainHooks{}
 	profiler := NewSandboxProfiler(nil, cfg)
+	profiler.onReplaced = func(paths []string) {
+		if f := hooks.HostFileReplaced; f != nil {
+			f(paths)
+		}
+	}
 	return &BrainManager{
 		profiler: profiler, hooks: hooks, waits: w,
 		Manager: brain.NewManager(brain.Options{
