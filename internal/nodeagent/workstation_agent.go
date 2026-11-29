@@ -51,6 +51,7 @@ type agentSession struct {
 	agyText      string   // an Antigravity step's text so far
 	allowed      []string // tools the owner allowed (no sandbox)
 	pendingAllow []string // tools the last turn was refused
+	allowOnce    []string // tools allowed for the next turn only (irreversible)
 	cancelTurn   context.CancelFunc
 	turnDone     chan struct{}
 }
@@ -238,8 +239,12 @@ func (a *Agent) agentReply(p nodeproto.AgentReplyParams) (any, *nodeproto.Error)
 	text := strings.TrimSpace(p.Text)
 	switch s.ask {
 	case nodeproto.AskPermission, nodeproto.AskIrreversible:
-		if s.ask == nodeproto.AskPermission && p.Allow {
-			s.allowed = append(s.allowed, s.pendingAllow...)
+		if p.Allow {
+			if s.ask == nodeproto.AskPermission {
+				s.allowed = append(s.allowed, s.pendingAllow...)
+			} else {
+				s.allowOnce = slices.Clone(s.pendingAllow)
+			}
 		}
 		verdict := "The owner did not allow it: do not take that step; finish without it, or ask."
 		if p.Allow {

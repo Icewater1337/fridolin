@@ -2733,7 +2733,10 @@ line `IRREVERSIBLE: …`: a push, a deploy, a delete outside the folder) or,
 without a sandbox, a tool Claude Code's permission rules refused, waits
 for an M5 approval poll in the chat. Only the owner's vote answers it:
 the brain cannot (`node_agent_reply` refuses while the poll is open), and a
-yes in a lockdown is a no.
+yes in a lockdown is a no. Without a sandbox, a yes to a refused tool reaches
+Claude Code's `--allowedTools`: for a permission ask for the rest of the
+session, for an irreversible one for the next turn only (the same step later
+asks again).
 
 **Sandbox, per OS.** Recorded in DECISIONS.md:
 

@@ -95,3 +95,15 @@ func TestAgyTextClearedPerTurn(t *testing.T) {
 		t.Errorf("text = %q", res.text)
 	}
 }
+
+func TestIrreversibleAllowLastsOneTurn(t *testing.T) {
+	t.Parallel()
+	s := &agentSession{a: &Agent{Logf: t.Logf}, id: "s1", provider: nodeproto.ProviderClaude, sandbox: nodeproto.SandboxNone,
+		allowed: []string{"Bash(go test)"}, allowOnce: []string{"Bash(git push origin main)"}}
+	if got := strings.Join(s.turnArgs(), " "); !strings.Contains(got, "Bash(go test),Bash(git push origin main)") {
+		t.Errorf("next turn: %q", got)
+	}
+	if got := strings.Join(s.turnArgs(), " "); strings.Contains(got, "git push") || !strings.Contains(got, "Bash(go test)") {
+		t.Errorf("the turn after: %q", got)
+	}
+}
