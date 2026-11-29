@@ -44,7 +44,8 @@ func fakeAgent() int {
 		emit(map[string]any{"type": "result", "subtype": "success", "result": "I need one thing.\nQUESTION: Which colour?", "session_id": "fake-1"})
 		return 0
 	}
-	if strings.Contains(prompt, "allowed it") {
+	// The yes only counts when it reached Claude Code's --allowedTools.
+	if i := slices.Index(args, "--allowedTools"); strings.Contains(prompt, "allowed it") && i >= 0 && strings.Contains(args[i+1], "Bash(git push origin main)") {
 		_ = os.WriteFile("pushed.txt", []byte("pushed"), 0o600)
 		emit(map[string]any{"type": "result", "subtype": "success", "result": "Pushed.", "session_id": "fake-1"})
 		return 0

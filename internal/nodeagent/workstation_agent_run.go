@@ -72,9 +72,10 @@ func (s *agentSession) turnArgs() []string {
 		// No sandbox (Windows): Claude Code's own permission checks, edits
 		// in the folder allowed, and what they refuse goes to the owner.
 		args = append(args, "--permission-mode", "acceptEdits")
-		if len(s.allowed) > 0 {
-			args = append(args, "--allowedTools", strings.Join(s.allowed, ","))
+		if tools := append(slices.Clone(s.allowed), s.allowOnce...); len(tools) > 0 {
+			args = append(args, "--allowedTools", strings.Join(tools, ","))
 		}
+		s.allowOnce = nil // one turn only: the same step later asks again
 	}
 	return args
 }
