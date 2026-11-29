@@ -170,14 +170,10 @@ func (b *App) callFrideInstances(ctx context.Context, _ mcpCaller, _ json.RawMes
 		for _, t := range open[v.Name] {
 			tv.Threads = append(tv.Threads, t.ID)
 		}
-		for _, nv := range views {
-			in := nv.Effective.FrideHost.Instance(v.Name)
-			if nv.Device != nodeproto.DeviceApproved || in == nil || in.State != nodeproto.FrideInstanceRunning && in.State != nodeproto.FrideInstanceStarting {
-				continue
-			}
-			c := frideCopyToolView{Node: nv.Name, State: in.State, Threads: []int64{}}
+		for _, w := range copies(v.Name, views) {
+			c := frideCopyToolView{Node: w.v.Name, State: w.in.State, Threads: []int64{}}
 			for _, t := range open[v.Name] {
-				if t.Node == nv.ID {
+				if t.Node == w.v.ID {
 					c.Threads = append(c.Threads, t.ID)
 				}
 			}
@@ -197,7 +193,7 @@ func (b *App) callFrideInstances(ctx context.Context, _ mcpCaller, _ json.RawMes
 			h.Problem = "offline"
 		}
 		for _, in := range fh.Instances {
-			if in.State == nodeproto.FrideInstanceRunning || in.State == nodeproto.FrideInstanceStarting {
+			if in.Up() {
 				h.Running = append(h.Running, fmt.Sprintf("%s (%s, %d MB)", in.Name, in.State, in.MemoryMB))
 			}
 		}
@@ -278,7 +274,7 @@ func (i *frideInstances) instanceView(name string, views []nodes.View, open map[
 		Egress: orEmpty(ic.Egress), Nodes: orEmpty(ic.Nodes), MemoryMB: ic.MemoryMB, IdleStopMinutes: ic.IdleStop(), OpenThreads: len(open[name])}
 	if w, ok := locate(name, views); ok {
 		v.State, v.Node, v.NodeID, v.Problem = w.in.State, w.v.Name, w.v.ID, w.in.Problem
-		if w.in.State == nodeproto.FrideInstanceRunning || w.in.State == nodeproto.FrideInstanceStarting {
+		if w.in.Up() {
 			v.RunningMemoryMB = w.in.MemoryMB
 		}
 		if !w.v.Online && v.Problem == "" {

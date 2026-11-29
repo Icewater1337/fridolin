@@ -69,6 +69,11 @@ const (
 	FrideInstanceFailed   = "failed"
 )
 
+// Up reports whether the instance runs or is starting; false for nil.
+func (in *FrideInstance) Up() bool {
+	return in != nil && (in.State == FrideInstanceRunning || in.State == FrideInstanceStarting)
+}
+
 var frideInstanceStates = []string{FrideInstanceStarting, FrideInstanceRunning, FrideInstanceStopped, FrideInstanceFailed}
 
 // FrideInstanceName is what an instance may be called: also the name of

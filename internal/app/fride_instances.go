@@ -182,6 +182,17 @@ func frideStateRank(state string) int {
 	return 3
 }
 
+// copies are the approved nodes on which instance name is up.
+func copies(name string, views []nodes.View) []frideWhere {
+	var out []frideWhere
+	for _, v := range views {
+		if in := v.Effective.FrideHost.Instance(name); v.Device == nodeproto.DeviceApproved && in.Up() {
+			out = append(out, frideWhere{v: v, in: *in})
+		}
+	}
+	return out
+}
+
 // locate finds instance name on the nodes: where it runs, else where it
 // starts, failed or stopped, an online node first.
 func locate(name string, views []nodes.View) (frideWhere, bool) {
@@ -433,7 +444,7 @@ func (i *frideInstances) hosts(name string, ic config.FrideInstanceConfig, views
 		fh := v.Effective.FrideHost
 		h := frideHost{ID: v.ID, Name: v.Name, FreeMB: fh.AvailableMemoryMB - fh.ReserveMB}
 		for _, in := range fh.Instances {
-			up := in.State == nodeproto.FrideInstanceRunning || in.State == nodeproto.FrideInstanceStarting
+			up := in.Up()
 			if in.Name == name {
 				h.Has = true
 				if up {
@@ -627,7 +638,7 @@ func (i *frideInstances) start(ctx context.Context, name, size, by, why string) 
 		if ok && time.Since(p.at) < frideStartDeclared && i.f.b.nodes.Online(p.node) {
 			// Unless its node declares that it did not come up.
 			if v := slices.IndexFunc(views, func(v nodes.View) bool { return v.ID == p.node }); v >= 0 {
-				if in := views[v].Effective.FrideHost.Instance(name); in == nil || in.State == nodeproto.FrideInstanceRunning || in.State == nodeproto.FrideInstanceStarting {
+				if in := views[v].Effective.FrideHost.Instance(name); in == nil || in.Up() {
 					pin = p.node
 				}
 			}
@@ -739,15 +750,7 @@ func (i *frideInstances) stop(ctx context.Context, name, by, why string, force b
 	defer i.mu.Unlock()
 	views := i.views()
 	_, configured := i.configured()[name]
-	var where []frideWhere
-	for _, v := range views {
-		if v.Device != nodeproto.DeviceApproved || !v.Online {
-			continue
-		}
-		if in := v.Effective.FrideHost.Instance(name); in != nil && (in.State == nodeproto.FrideInstanceRunning || in.State == nodeproto.FrideInstanceStarting) {
-			where = append(where, frideWhere{v: v, in: *in})
-		}
-	}
+	where := slices.DeleteFunc(copies(name, views), func(w frideWhere) bool { return !w.v.Online })
 	if _, known := locate(name, views); !configured && !known {
 		return "", i.errUnknown(name)
 	}

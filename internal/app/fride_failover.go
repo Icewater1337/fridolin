@@ -152,11 +152,8 @@ func (f *frideRuntime) cannotRun(id, name string) string {
 		return "is not in the registry"
 	}
 	v := views[k]
-	var in *nodeproto.FrideInstance
-	if h := v.Effective.FrideHost; h != nil {
-		in = h.Instance(name)
-	}
-	if in != nil && (in.State == nodeproto.FrideInstanceRunning || in.State == nodeproto.FrideInstanceStarting) {
+	in := v.Effective.FrideHost.Instance(name)
+	if in.Up() {
 		return ""
 	}
 	if !hostReady(v, f.inst.template(), f.inst.lends(ic)) {
