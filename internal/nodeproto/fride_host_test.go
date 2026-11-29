@@ -228,3 +228,16 @@ func TestFrideInstanceStartCoreToken(t *testing.T) {
 		}
 	}
 }
+
+func TestFrideInstanceUp(t *testing.T) {
+	t.Parallel()
+	var none *FrideInstance
+	if none.Up() {
+		t.Error("nil instance is up")
+	}
+	for state, want := range map[string]bool{FrideInstanceStarting: true, FrideInstanceRunning: true, FrideInstanceStopped: false, FrideInstanceFailed: false} {
+		if got := (&FrideInstance{State: state}).Up(); got != want {
+			t.Errorf("%s: Up = %v, want %v", state, got, want)
+		}
+	}
+}
