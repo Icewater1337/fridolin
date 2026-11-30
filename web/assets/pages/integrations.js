@@ -326,7 +326,7 @@ export default /** @satisfies {PageModule} */ ({
       switch (u.state) {
         case 'waiting': return 'downloaded, waits for a tap on Install update in the app';
         case 'installing': return 'handed to Android to install';
-        case 'confirm': return 'waits for a tap on the phone: open the Plaud Sync notification';
+        case 'confirm': return 'waits for a tap on the phone; Install update asks again';
         case 'not_allowed': return 'waits until Plaud Sync may install apps: Settings → Apps → Special app access → Install unknown apps';
         case 'installed': return 'installed';
         case 'failed': return `failed: ${u.error || 'no reason given'}`;

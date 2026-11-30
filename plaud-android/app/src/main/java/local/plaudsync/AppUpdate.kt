@@ -68,9 +68,11 @@ object UpdatePolicy {
     /** Whether to hand the build that is [UpdateState.ready] to Android now. [forced]: the app was opened. */
     fun install(own: Long, st: UpdateState, now: Long, forced: Boolean): Boolean = when {
         st.ready <= own -> false
+        // A tap on Install update after a declined or missed confirmation asks Android again at once.
+        st.confirm == st.ready && forced -> true
         st.installing == st.ready && now - st.installingAt in 0 until INSTALLING_MS -> false
-        // The tap on the phone it waits for is the owner's; opening the app asks again.
-        st.confirm == st.ready && !forced -> false
+        // The tap on the phone it waits for is the owner's.
+        st.confirm == st.ready -> false
         st.failed == st.ready && !forced && now - st.failedAt in 0 until RETRY_MS -> false
         else -> true
     }

@@ -193,7 +193,8 @@ object Updater {
                     apk.inputStream().use { it.copyTo(out) }
                     s.fsync(out)
                 }
-                prefs(ctx).edit().putLong("installing", code).putLong("installing_at", System.currentTimeMillis()).apply()
+                // Handed over again: no longer waiting for a tap, so a second tap waits out INSTALLING_MS.
+                prefs(ctx).edit().putLong("installing", code).putLong("installing_at", System.currentTimeMillis()).remove("confirm").apply()
                 report(ctx, code, UpdateReport.INSTALLING)
                 // Android fills in the status, so the intent must be mutable; it is explicit.
                 val done = PendingIntent.getBroadcast(ctx, id, Intent(ctx, UpdateReceiver::class.java).putExtra(EXTRA_CODE, code),
@@ -207,7 +208,8 @@ object Updater {
 
     /** Android asks the owner to confirm: on the screen when it is open; else Install in the app asks again. */
     fun confirm(ctx: Context, code: Long, ask: Intent) {
-        prefs(ctx).edit().putLong("confirm", code).apply()
+        // No longer handed over and pending: the build waits for the owner's tap.
+        prefs(ctx).edit().putLong("confirm", code).remove("installing").remove("installing_at").apply()
         report(ctx, code, UpdateReport.CONFIRM)
         ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (foreground) runCatching { ctx.startActivity(ask) }
