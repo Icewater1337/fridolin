@@ -193,7 +193,8 @@ object Updater {
                     apk.inputStream().use { it.copyTo(out) }
                     s.fsync(out)
                 }
-                prefs(ctx).edit().putLong("installing", code).putLong("installing_at", System.currentTimeMillis()).apply()
+                // Handed over again: no longer waiting for a tap, so a second tap waits out INSTALLING_MS.
+                prefs(ctx).edit().putLong("installing", code).putLong("installing_at", System.currentTimeMillis()).remove("confirm").apply()
                 report(ctx, code, UpdateReport.INSTALLING)
                 // Android fills in the status, so the intent must be mutable; it is explicit.
                 val done = PendingIntent.getBroadcast(ctx, id, Intent(ctx, UpdateReceiver::class.java).putExtra(EXTRA_CODE, code),

@@ -38,6 +38,7 @@ class UpdatePolicyTest {
         assertFalse("installed already", UpdatePolicy.install(9, UpdateState(ready = 9), now, forced = false))
         assertTrue(UpdatePolicy.install(8, UpdateState(ready = 9), now, forced = false))
         assertFalse("handed to Android a minute ago", UpdatePolicy.install(8, UpdateState(ready = 9, installing = 9, installingAt = now - 60_000), now, forced = false))
+        assertFalse("a second tap right after handing it over again", UpdatePolicy.install(8, UpdateState(ready = 9, installing = 9, installingAt = now - 60_000), now, forced = true))
         assertTrue("handed over long ago", UpdatePolicy.install(8, UpdateState(ready = 9, installing = 9, installingAt = now - UpdatePolicy.INSTALLING_MS), now, forced = false))
         assertFalse("waits for the tap", UpdatePolicy.install(8, UpdateState(ready = 9, confirm = 9), now, forced = false))
         assertTrue("the app is opened", UpdatePolicy.install(8, UpdateState(ready = 9, confirm = 9), now, forced = true))
