@@ -21,6 +21,9 @@ type APIError struct {
 	Message string
 	// Code is the node protocol's error code of a refused node call.
 	Code string
+	// Body is the answer as the bridge sent it, for a caller that reads
+	// more from a refusal than its error (a 409's report).
+	Body []byte
 }
 
 func (e *APIError) Error() string { return e.Message }
@@ -76,7 +79,7 @@ func API(cfg *config.Settings, method, path string, body, out any) error {
 		if e.Error == "" {
 			e.Error = resp.Status
 		}
-		return &APIError{Status: resp.StatusCode, Message: e.Error, Code: e.Code}
+		return &APIError{Status: resp.StatusCode, Message: e.Error, Code: e.Code, Body: data}
 	}
 	if out == nil {
 		return nil
