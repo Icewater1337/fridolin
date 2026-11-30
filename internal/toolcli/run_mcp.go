@@ -19,7 +19,7 @@ import (
 const runHeader = "X-Fridolin-Run"
 
 // runMCPInstructions go to the model with initialize.
-const runMCPInstructions = "Fridolin's own tools for this run. Which you have depends on your brain and what it is granted, and the bridge decides that: a tool you do not see here is not yours to use."
+const runMCPInstructions = "Fridolin's own tools for this run. Which you have depends on your brain and what it is granted, and the bridge decides that, not what this list shows: some tools are listed only by name until you load them with ToolSearch, so before you tell the person something cannot be done, check the tool list and ToolSearch, and name the tool or rule that blocks it."
 
 // RunMCP is `fridolin mcp --run ID`: the MCP server a brain's run starts
 // over stdio (the bridge puts it in the run's --mcp-config). It serves the

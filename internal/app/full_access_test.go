@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,6 +64,9 @@ func TestFullAccessTakesTheBrainsTrustAndTheNodesWord(t *testing.T) {
 
 	// Another brain trusted: still nothing for core.
 	trust("family")
+	if got := h.b.fullAccessNodes("core"); got != nil {
+		t.Fatalf("fullAccessNodes for an untrusted brain: %v", got)
+	}
 	reply = h.coreSays("other", step("node_exec", shell("mac-mini", "echo hi", "")))
 	if !strings.Contains(reply, "mac-mini does not run this") {
 		t.Fatalf("another brain trusted:\n%s", reply)
@@ -71,6 +75,9 @@ func TestFullAccessTakesTheBrainsTrustAndTheNodesWord(t *testing.T) {
 	// core trusted: the node that offers full access runs the shell; the
 	// one that does not keeps its allowlist.
 	trust("core")
+	if got := h.b.fullAccessNodes("core"); !slices.Equal(got, []string{"mac-mini"}) {
+		t.Fatalf("fullAccessNodes: %v", got)
+	}
 	reply = h.coreSays("trusted", step("node_exec", shell("mac-mini", "echo hi", "")), step("node_exec", shell("laptop", "echo hi", "")))
 	if !strings.Contains(reply, `"stdout": "hi\n"`) || !strings.Contains(reply, "laptop does not run this") {
 		t.Fatalf("trusted:\n%s", reply)

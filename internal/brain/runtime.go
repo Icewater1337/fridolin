@@ -1308,7 +1308,11 @@ func (br *Brain) buildPromptFor(s *Settings, m Inbound, live prompttext.LiveTurn
 	if s.Zone != nil {
 		now = now.In(s.Zone)
 	}
-	in := prompttext.Input{Now: now, BrainID: br.id, Message: m.Inbound, BuildChat: br.input.BuildChat != nil && br.input.BuildChat(m.JID), ObserveOnly: m.Silent, Vault: s.Vault, CodeToFride: s.FrideTools && s.Manifest.IsCore(), FrideInstances: s.FrideInstances, AutoApprove: s.Manifest.AutoApproves(), Live: live}
+	var full []string
+	if br.input.FullAccessNodes != nil && s.FrideTools && s.Manifest.IsCore() {
+		full = br.input.FullAccessNodes(br.id)
+	}
+	in := prompttext.Input{FullAccess: full, Now: now, BrainID: br.id, Message: m.Inbound, BuildChat: br.input.BuildChat != nil && br.input.BuildChat(m.JID), ObserveOnly: m.Silent, Vault: s.Vault, CodeToFride: s.FrideTools && s.Manifest.IsCore(), FrideInstances: s.FrideInstances, AutoApprove: s.Manifest.AutoApproves(), Live: live}
 	if name := s.PromptFile; name != "" {
 		if data, err := br.readFile(name); err != nil {
 			log.Printf("brain %s: could not read prompt file %s: %v", br.id, name, err)

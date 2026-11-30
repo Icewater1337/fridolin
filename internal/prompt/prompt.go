@@ -54,6 +54,10 @@ type Input struct {
 	// AutoApprove marks a run of a brain whose approvals setting is auto:
 	// it is told AutoPolicyNote in place of PolicyNote.
 	AutoApprove bool
+	// FullAccess names the nodes that grant this core brain full access:
+	// a CodeToFride run is told FullAccessMachinesRule in place of
+	// MachinesRule.
+	FullAccess []string
 	// Live is which turn of a live session this prompt is (LiveNone for
 	// a one-off run). A session keeps what it was told, so LiveFollow
 	// leaves out what LiveStart told it: the instructions, the rules and
@@ -115,6 +119,12 @@ type FrideInstanceNote struct {
 // The instances follow it, one JSON object each.
 const FrideInstancesNote = "Coding work for the repositories or the purpose of one of these FrIDE instances goes to that instance: name it as fride_task's instance. Each is a FrIDE of its own for one trust domain, which fridolin starts when work needs it and stops once it idles; its work stays on it. fride_instances shows where each runs; fride_spawn starts one at another size (small for code and unit tests, medium with the project's stack, large for a heavy stack); fride_stop stops one. Work that belongs to none of them goes to fride_task without instance. The instances, each a JSON object (what the owner wrote it is for, and its repositories):"
 
+// FullAccessMachinesRule is MachinesRule for a brain that nodes grants full
+// access (docs/NODES.md, "Full access"), on the nodes named.
+func FullAccessMachinesRule(nodes []string) string {
+	return "<machines_rule>\nIf you have node_exec (it may be listed by name only until you load it with ToolSearch), it runs one command on one of the owner's machines. On the nodes that grant you full access (" + strings.Join(nodes, ", ") + ") node_exec runs any command, a shell included (sh -c '...'), whatever the allowlist says, and terminals open without the sandbox. A command that looks destructive or touches secrets asks the owner first, by itself (unless the owner turned that off); never ask them for that yes in the chat or with request_approval. When node_exec answers pending, wait with check_approval, and once approved call node_exec again with the same command and the approval_id. Every command is audit-logged. Other machines keep their allowlist (node_exec_rules lists it): quick things such as a status, opening an app, an update, a backup script; never try to get a command such a machine does not allow run another way. Work in a folder that takes more than one command goes to node_agent_run, code to FrIDE.\n</machines_rule>"
+}
+
 // MachinesRule is the core brain's rule about the owner's machines
 // (docs/NODES.md, "The core brain runs commands"), told with FrideRule:
 // which of node_exec, node_agent_run and FrIDE does what, and that a
@@ -175,7 +185,11 @@ func Build(in Input) string {
 			}
 			sb.WriteString("</fride_instances>\n\n")
 		}
-		sb.WriteString(MachinesRule + "\n\n")
+		if len(in.FullAccess) > 0 {
+			sb.WriteString(FullAccessMachinesRule(in.FullAccess) + "\n\n")
+		} else {
+			sb.WriteString(MachinesRule + "\n\n")
+		}
 	}
 
 	if len(in.Recall) > 0 {
