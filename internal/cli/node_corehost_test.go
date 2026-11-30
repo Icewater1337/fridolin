@@ -92,3 +92,23 @@ func TestNodeCoreHost(t *testing.T) {
 		t.Fatalf("after untrust and off: %+v", ch)
 	}
 }
+
+// TestNodeCoreHostTrustPrintsPinnedOnlyAfterSave: a failed save prints
+// the error alone, never "Pinned".
+func TestNodeCoreHostTrustPrintsPinnedOnlyAfterSave(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	src, _ := joinedState(t, "mini")
+	_, dstKey := joinedState(t, "icebase")
+	pub := dstKey.Public().(ed25519.PublicKey)
+	if err := os.Chmod(src, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(src, 0o700)
+	var out, errOut bytes.Buffer
+	code := nodeCmd([]string{"core-host", "trust", nodeproto.DeviceIDFor(pub), "--key", hex.EncodeToString(pub), "--state-dir", src}, &out, &errOut)
+	if code != 1 || out.Len() != 0 || errOut.Len() == 0 {
+		t.Fatalf("failed save: %d out=%q err=%q", code, out.String(), errOut.String())
+	}
+}
