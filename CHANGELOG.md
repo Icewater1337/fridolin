@@ -8,6 +8,16 @@ for compatibility.
 
 ## Unreleased
 
+### Changed
+
+- **Voice from your Plaud phone counts as your own chat for errands, and
+  answers approval polls.** An errand to someone Fridolin wrote to before
+  no longer asks when you asked by voice in Plaud Sync's voice mode; new
+  people still do. When a poll waits, the brain reads its question aloud,
+  and a spoken "yes", "no", "ja" or "nein" answers it when exactly one
+  approval waits; the WhatsApp poll keeps working
+  ([docs/PLAUD.md](docs/PLAUD.md#voice-mode)).
+
 ### Fixed
 
 - **A FrIDE instance that runs on two nodes no longer refuses replies.**

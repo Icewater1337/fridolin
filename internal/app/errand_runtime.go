@@ -211,7 +211,18 @@ func (b *App) errandEngineReady(cfg *config.Settings) error {
 // message that started the run; nothing the model says counts.
 func errandByOwner(c runInfo, cfg *config.Settings) bool {
 	owner := ownerChat(cfg)
-	return owner != "" && ownerAsked(c, cfg) && chat.IdentityKey(c.Message.Sender) == chat.IdentityKey(owner)
+	if owner != "" && ownerAsked(c, cfg) && chat.IdentityKey(c.Message.Sender) == chat.IdentityKey(owner) {
+		return true
+	}
+	return owner != "" && ownerVoice(c.Message, owner)
+}
+
+// ownerVoice reports whether m is a question from the owner's paired phone
+// (submitAsk sets OwnerVoice, after the phone's signed assertion) that
+// answers in the owner's own direct chat: it counts as typed there.
+func ownerVoice(m chat.Inbound, owner string) bool {
+	return m.OwnerVoice && m.Source == chat.SourceIngest && !m.IsGroup() && !m.Silent &&
+		chat.IdentityKey(m.JID) == chat.IdentityKey(owner)
 }
 
 // errandRequest is what contact_person hands the bridge.
@@ -366,7 +377,7 @@ func (b *App) openErrand(ctx context.Context, c mcpCaller, r errandRequest) (str
 		why = "the owner did not ask for it in their own chat"
 	}
 	b.auditErrand(e, "asked", "waits for the owner: "+why)
-	return fmt.Sprintf("Errand %s waits for the owner's approval (%s), which they give in the poll that just went to them. Nothing went to %s yet; once they approve, the %s goes out and the errand runs by itself.", e.ID, why, name, map[bool]string{false: "message", true: "call"}[r.Call]), nil
+	return fmt.Sprintf("Errand %s waits for the owner's approval (%s), which they give in the poll that just went to them: %q. If this came by voice, read that question aloud: a spoken yes or no answers it too. Nothing went to %s yet; once they approve, the %s goes out and the errand runs by itself.", e.ID, why, outboundmsg.ApprovalQuestion(a.Action), name, map[bool]string{false: "message", true: "call"}[r.Call]), nil
 }
 
 // errandDecided takes the owner's answer to an errand's approval.
