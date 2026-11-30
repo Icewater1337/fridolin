@@ -79,6 +79,7 @@ func nodeCoreHost(pos []string, o coreHostFlags, dir string, pkg appPackage, std
 		return fail(err)
 	}
 	id := nodeagent.DeviceID(key)
+	var pinned string // printed only once the pin is saved
 	switch sub {
 	case "on":
 		ch.Enabled = true
@@ -102,7 +103,7 @@ func nodeCoreHost(pos []string, o coreHostFlags, dir string, pkg appPackage, std
 		}
 		ch.SendTo = slices.DeleteFunc(ch.SendTo, func(p nodeagent.CoreHostPin) bool { return p.ID == target })
 		ch.SendTo = append(ch.SendTo, nodeagent.CoreHostPin{ID: target, PublicKey: hex.EncodeToString(pub), Name: o.name, PinnedAt: time.Now().UTC().Truncate(time.Second)})
-		fmt.Fprintf(stdout, "Pinned %s with the device key fingerprint\n\n  %s\n\nCompare it with what fridolin node core-host show prints on that machine; if it differs, run fridolin node core-host untrust %s.\n", target, nodeproto.Fingerprint(pub), target)
+		pinned = fmt.Sprintf("Pinned %s with the device key fingerprint\n\n  %s\n\nCompare it with what fridolin node core-host show prints on that machine; if it differs, run fridolin node core-host untrust %s.\n", target, nodeproto.Fingerprint(pub), target)
 	case "untrust":
 		before := len(ch.SendTo)
 		ch.SendTo = slices.DeleteFunc(ch.SendTo, func(p nodeagent.CoreHostPin) bool { return p.ID == args[0] })
@@ -114,6 +115,7 @@ func nodeCoreHost(pos []string, o coreHostFlags, dir string, pkg appPackage, std
 	if err := nodeagent.SaveCoreHost(dir, ch); err != nil {
 		return fail(err)
 	}
+	fmt.Fprint(stdout, pinned)
 	switch {
 	case !ch.Enabled:
 		fmt.Fprintln(stdout, "core-host is off on this machine: the core cannot move here, and it neither reports for a move nor takes or sends host secrets. The agent tells the core within a minute.")
