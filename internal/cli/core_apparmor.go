@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Icewater1337/fridolin/internal/fsx"
 )
 
 // On a Linux host with AppArmor, Docker runs a container under its
@@ -106,7 +108,7 @@ func apparmorOverride(goos, path string, st apparmorState, warn func(string)) (s
 	body := "# Written by fridolin core: the core's AppArmor profile on this host\n" +
 		"# (docs/CORE.md, \"The brains' sandbox in the container\").\n" +
 		"services:\n  core:\n    security_opt:\n      - apparmor=" + profile + "\n"
-	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+	if err := fsx.WriteFileAtomic(p, []byte(body), 0o600, false); err != nil {
 		return "", fmt.Errorf("writing %s: %w", p, err)
 	}
 	return p, nil
@@ -133,7 +135,7 @@ func coreAppArmor(ctx context.Context, args []string, env coreEnv, d hostDeps) i
 		return 1
 	}
 	dst := filepath.Join(d.apparmorDir, apparmorProfileName)
-	if err := os.WriteFile(dst, []byte(apparmorProfile), 0o644); err != nil {
+	if err := fsx.WriteFileAtomic(dst, []byte(apparmorProfile), 0o644, false); err != nil {
 		fmt.Fprintf(env.stderr, "fridolin core apparmor: %v\n", err)
 		return 1
 	}
