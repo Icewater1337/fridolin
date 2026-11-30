@@ -207,7 +207,8 @@ object Updater {
 
     /** Android asks the owner to confirm: on the screen when it is open; else Install in the app asks again. */
     fun confirm(ctx: Context, code: Long, ask: Intent) {
-        prefs(ctx).edit().putLong("confirm", code).apply()
+        // No longer handed over and pending: the build waits for the owner's tap.
+        prefs(ctx).edit().putLong("confirm", code).remove("installing").remove("installing_at").apply()
         report(ctx, code, UpdateReport.CONFIRM)
         ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (foreground) runCatching { ctx.startActivity(ask) }

@@ -17,7 +17,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 Updater.confirm(ctx, code, ask)
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.installed(ctx, code)
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.failed(ctx, code, "it was not confirmed on the phone; opening the app asks again")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.failed(ctx, code, "it was declined on the phone; Install update asks again")
             else -> Updater.failed(ctx, code, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android's status $status")
         }
     }

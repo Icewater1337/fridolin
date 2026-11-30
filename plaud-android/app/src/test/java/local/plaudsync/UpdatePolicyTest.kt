@@ -41,6 +41,7 @@ class UpdatePolicyTest {
         assertTrue("handed over long ago", UpdatePolicy.install(8, UpdateState(ready = 9, installing = 9, installingAt = now - UpdatePolicy.INSTALLING_MS), now, forced = false))
         assertFalse("waits for the tap", UpdatePolicy.install(8, UpdateState(ready = 9, confirm = 9), now, forced = false))
         assertTrue("the app is opened", UpdatePolicy.install(8, UpdateState(ready = 9, confirm = 9), now, forced = true))
+        assertTrue("asked off-screen, handed over just now", UpdatePolicy.install(1, UpdateState(ready = 2, confirm = 2, installing = 2, installingAt = now), now, forced = true))
         assertTrue("a newer build than the one waiting", UpdatePolicy.install(8, UpdateState(ready = 10, confirm = 9), now, forced = false))
         assertFalse("refused an hour ago", UpdatePolicy.install(8, UpdateState(ready = 9, failed = 9, failedAt = now - 3600_000), now, forced = false))
         assertTrue("refused long ago", UpdatePolicy.install(8, UpdateState(ready = 9, failed = 9, failedAt = now - UpdatePolicy.RETRY_MS), now, forced = false))
