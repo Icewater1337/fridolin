@@ -244,3 +244,19 @@ func FuzzDocument(f *testing.F) {
 		}
 	})
 }
+
+// A vague time is settled by the run with a poll, asking only how long
+// when unknown; the owner is asked only for a specific time within
+// 08:00-17:00. Without a calendar the run says it is off, never "no free
+// times".
+func TestInstructionsSettleVagueTimesAndNameAMissingCalendar(t *testing.T) {
+	for _, want := range []string{
+		`settle vague times yourself`, `ask how long to reserve`, `tell them so`,
+		`only when the person asks explicitly for a specific time between 08:00 and 17:00`,
+		`If the document has no calendar`, `errands.calendar is off in brain.json`, `never say you see no free times`,
+	} {
+		if !strings.Contains(Instructions, want) {
+			t.Errorf("the rules lack %q", want)
+		}
+	}
+}

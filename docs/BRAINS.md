@@ -553,6 +553,16 @@ far as brain.json allows:
   `errand_contact`'s `calendar`) and an errand's (`contact_person`'s
   `calendar`) may narrow what brain.json allows, never widen it. A
   conversation they begin uses brain.json's and theirs.
+- **Vague times.** With the calendar on, the run settles "Friday at
+  lunch" itself: it polls the person with concrete free times, asks how
+  long to reserve when that is unknown, and tells them when nothing fits.
+  It asks you only when they ask for a specific time between 08:00 and
+  17:00.
+- **Calendar off.** Without `errands.calendar` (or with `mode` `off`) the
+  run cannot see your calendar. It then asks you about any time question,
+  saying "errands.calendar is off in brain.json", and never tells the
+  person it sees no free times. `contact_person` says the same when you
+  open an errand with `calendar` or `window` while it is off.
 - One booking per errand. The Errands page shows an errand's booking.
 
 #### Asked about your time
