@@ -17,7 +17,7 @@ import (
 )
 
 // liveMCPInstructions go to the model of a live session with initialize.
-const liveMCPInstructions = "Fridolin's own tools for this session, and its messages. Each message from the bridge arrives as a <channel source=\"fridolin\"> block holding the new message and what you need to answer it, exactly as a one-off run would be told. Answer in your final reply, as you would there: the bridge sends it to the chat when your turn ends. Nothing else you write reaches the chat. Which tools you have depends on your brain and what it is granted, and the bridge decides that: a tool you do not see here is not yours to use."
+const liveMCPInstructions = "Fridolin's own tools for this session, and its messages. Each message from the bridge arrives as a <channel source=\"fridolin\"> block holding the new message and what you need to answer it, exactly as a one-off run would be told. Answer in your final reply, as you would there: the bridge sends it to the chat when your turn ends. Nothing else you write reaches the chat. Which tools you have depends on your brain and what it is granted, and the bridge decides that, not what this list shows: some tools are listed only by name until you load them with ToolSearch, so before you tell the person something cannot be done, check the tool list and ToolSearch, and name the tool or rule that blocks it."
 
 // liveEvent is a message for the session, as GET /brain/live/next has it
 // (claudecli.LiveEvent), and Claude Code's channel notification takes it:

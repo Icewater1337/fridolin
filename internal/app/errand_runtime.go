@@ -295,6 +295,11 @@ func (b *App) openErrand(ctx context.Context, c mcpCaller, r errandRequest) (str
 		j, _ := json.Marshal(r.Window)
 		window = string(j)
 	}
+	// The errand cannot use a calendar brain.json does not give it: say so now.
+	var warn string
+	if (r.Window != nil || (r.Calendar != "" && r.Calendar != errand.CalendarOff)) && (s.Calendar == nil || s.Calendar.Level() == errand.CalendarOff) {
+		warn = " Warning: errands.calendar is off in brain.json, so this errand has no access to the owner's calendar and will ask the owner about every time."
+	}
 	days := r.Days
 	if days == 0 {
 		days = errand.DefaultDays
@@ -343,9 +348,9 @@ func (b *App) openErrand(ctx context.Context, c mcpCaller, r errandRequest) (str
 			return "", err
 		}
 		if r.Call {
-			return fmt.Sprintf("Errand %s is open: Fridolin is calling %s now. What they say goes to the errand's own run, not to you; you hear how it ends, and errand_answer passes on what the owner says.", e.ID, name), nil
+			return fmt.Sprintf("Errand %s is open: Fridolin is calling %s now. What they say goes to the errand's own run, not to you; you hear how it ends, and errand_answer passes on what the owner says."+warn, e.ID, name), nil
 		}
-		return fmt.Sprintf("Errand %s is open: the message went to %s. Their answers go to the errand's own run, not to you; you hear how it ends, and errand_answer passes on what the owner says.", e.ID, name), nil
+		return fmt.Sprintf("Errand %s is open: the message went to %s. Their answers go to the errand's own run, not to you; you hear how it ends, and errand_answer passes on what the owner says."+warn, e.ID, name), nil
 	}
 	a := store.Approval{Kind: approvalKind, ID: "a" + randomToken(9), Brain: c.run.Brain, Run: c.run.ID, Thread: target, Chat: target, Notify: errandNotify, Risk: "write",
 		Action: fmt.Sprintf("Write to %s (+%s): %s", name, number, textx.Truncate(goal, 150)), Details: text, CreatedAt: now, ExpiresAt: now.Add(b.approvalTimeout())}
@@ -377,7 +382,7 @@ func (b *App) openErrand(ctx context.Context, c mcpCaller, r errandRequest) (str
 		why = "the owner did not ask for it in their own chat"
 	}
 	b.auditErrand(e, "asked", "waits for the owner: "+why)
-	return fmt.Sprintf("Errand %s waits for the owner's approval (%s), which they give in the poll that just went to them: %q. If this came by voice, read that question aloud: a spoken yes or no answers it too. Nothing went to %s yet; once they approve, the %s goes out and the errand runs by itself.", e.ID, why, outboundmsg.ApprovalQuestion(a.Action), name, map[bool]string{false: "message", true: "call"}[r.Call]), nil
+	return fmt.Sprintf("Errand %s waits for the owner's approval (%s), which they give in the poll that just went to them: %q. If this came by voice, read that question aloud: a spoken yes or no answers it too. Nothing went to %s yet; once they approve, the %s goes out and the errand runs by itself."+warn, e.ID, why, outboundmsg.ApprovalQuestion(a.Action), name, map[bool]string{false: "message", true: "call"}[r.Call]), nil
 }
 
 // errandDecided takes the owner's answer to an errand's approval.

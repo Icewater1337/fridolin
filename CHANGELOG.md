@@ -20,6 +20,12 @@ for compatibility.
 
 ### Fixed
 
+- **Errands settle vague times themselves.** With the calendar on, "Friday
+  at lunch" gets a poll of free times (and a question for how long); the
+  owner is asked only for a specific time between 08:00 and 17:00. With
+  `errands.calendar` off, the errand tells the owner so instead of telling
+  the person it sees no free times, and `contact_person` warns.
+
 - **A FrIDE instance that runs on two nodes no longer refuses replies.**
   The core starts no second copy beside one that runs or starts, even
   before its node has declared it. If two exist, `fride_reply`, `fride_status`,

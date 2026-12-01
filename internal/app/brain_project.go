@@ -91,6 +91,12 @@ func commandBrainInputRules(hooks *BrainHooks) brain.InputRules {
 			}
 			return hooks.Recall(r)
 		},
+		FullAccessNodes: func(id string) []string {
+			if hooks == nil || hooks.FullAccessNodes == nil {
+				return nil
+			}
+			return hooks.FullAccessNodes(id)
+		},
 		Hydrate: func(ctx context.Context, brainID string, paths []string) {
 			if hooks == nil || hooks.Hydrate == nil {
 				return

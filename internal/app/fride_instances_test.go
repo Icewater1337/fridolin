@@ -787,6 +787,11 @@ func twoCopies(t *testing.T) (h *harness, held, other *fakeHost) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The thread starts queued, and the core's retry may place it on
+	// locate's copy meanwhile (#874): under the thread's lock, as the core
+	// writes it, this save comes after that placement or keeps it away.
+	unlock := h.b.fride.lock(id)
+	defer unlock()
 	if err := h.b.store.SaveFrideThread(ctx, store.FrideThread{ID: id, Node: held.ID, FrideThread: 7, TaskID: "t1", State: store.FrideSent}); err != nil {
 		t.Fatal(err)
 	}

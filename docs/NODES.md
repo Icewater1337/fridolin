@@ -2797,7 +2797,8 @@ The owner's own brain may be trusted with a node as fully as the owner:
 any command through `node_exec`, whatever the allowlist says, a shell and
 sudo included, and terminals without the sandbox (so `open -a Parsec`
 reaches LaunchServices, and the shell reads the owner's files). It takes
-two keys, and lacking either, everything stays as above:
+two keys, and lacking either, everything stays as above. The core tells
+the brain in its prompt (the nodes by name), so it does not claim it cannot:
 
 1. **The node offers it.** On the node, then approve it on the core:
 

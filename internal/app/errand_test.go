@@ -607,3 +607,21 @@ func TestErrandStartStoreErrorEndsIt(t *testing.T) {
 		})
 	}
 }
+
+// TestErrandWarnsWhenItsCalendarIsOffInBrainJSON: a brief that grants
+// calendar use is no use when brain.json's errands.calendar is off; the
+// brain hears so when it opens the errand.
+func TestErrandWarnsWhenItsCalendarIsOffInBrainJSON(t *testing.T) {
+	t.Parallel()
+	h, _ := errandHarness(t)
+	req := dinner
+	req.Calendar = errand.CalendarOffer
+	out, err := h.b.openErrand(context.Background(), h.ownerRun(), req)
+	if err != nil || !strings.Contains(out, "errands.calendar is off in brain.json") {
+		t.Fatalf("contact_person: %q %v", out, err)
+	}
+	h2, _ := errandHarness(t)
+	if out, err := h2.b.openErrand(context.Background(), h2.ownerRun(), dinner); err != nil || strings.Contains(out, "errands.calendar") {
+		t.Fatalf("no calendar asked, yet: %q %v", out, err)
+	}
+}
