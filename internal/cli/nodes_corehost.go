@@ -23,10 +23,12 @@ func nodesCoreSecretsTransfer(cfg *config.Settings, src, dst string, yes, replac
 		err := controlcli.API(cfg, http.MethodPost, "/api/nodes/core-secrets-transfer", httpapi.CoreSecretsTransferRequest{Source: src, Target: dst, Run: run, Replace: replace}, &resp)
 		// A 409 carries the report of a transfer that failed part way (its
 		// move id, what was sent): keep it instead of losing it (#863).
+		// Other 409s (an ambiguous, revoked or unapproved node) are only
+		// {"error"}: they decode to an empty report, which is not one (#877).
 		var ae *controlcli.APIError
 		if errors.As(err, &ae) && ae.Status == http.StatusConflict {
 			var rep httpapi.CoreSecretsTransferResponse
-			if json.Unmarshal(ae.Body, &rep) == nil {
+			if json.Unmarshal(ae.Body, &rep) == nil && (rep.Ran || rep.Source.ID != "") {
 				return rep, &transferFailed{err}
 			}
 		}
