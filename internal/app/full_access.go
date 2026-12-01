@@ -29,6 +29,21 @@ func (b *App) fullAccess(c mcpCaller, v nodes.View, method string) bool {
 	return b.cfgs.Get().Live.Nodes.FullAccess(c.run.Brain) && v.Effective.FullExec(method)
 }
 
+// fullAccessNodes names the online nodes on which brain has full access
+// for node_exec, for its prompt.
+func (b *App) fullAccessNodes(brain string) []string {
+	if !b.cfgs.Get().Live.Nodes.FullAccess(brain) {
+		return nil
+	}
+	var out []string
+	for _, v := range b.execNodeViews() {
+		if v.Effective.FullExec(nodeproto.MethodExec) {
+			out = append(out, v.Name)
+		}
+	}
+	return out
+}
+
 // workNode is node id as the core sees it now.
 func (b *App) workNode(id string) (nodes.View, error) {
 	views, err := b.nodes.Views()

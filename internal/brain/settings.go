@@ -26,6 +26,9 @@ type InputRules struct {
 	// Hydrate brings the files of a run's message back from the vault's
 	// cold tier before the run's prompt is built; nil without a vault.
 	Hydrate func(ctx context.Context, brainID string, paths []string)
+	// FullAccessNodes names the nodes that grant brainID full access now
+	// (trusted brain, node offers and the owner approved); nil for none.
+	FullAccessNodes func(brainID string) []string
 }
 
 // RecallRequest is what Recall is asked for one run.

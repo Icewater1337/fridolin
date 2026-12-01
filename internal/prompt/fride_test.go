@@ -55,3 +55,22 @@ func TestFrideInstancesNote(t *testing.T) {
 		t.Error("a delegated run is told the instances")
 	}
 }
+
+// A full-access core brain is told so, with the nodes, and not that the
+// allowlist is all it has; a follow-up turn of a live session is not told again.
+func TestFullAccessMachinesRule(t *testing.T) {
+	in := Input{Now: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), BrainID: "personal", CodeToFride: true, FullAccess: []string{"mac-mini"},
+		Message: chat.Inbound{JID: "15551234567@s.whatsapp.net", Sender: "15551234567", Text: "restart Parsec"}}
+	p := Build(in)
+	if !strings.Contains(p, "mac-mini") || !strings.Contains(p, "sh -c") || strings.Contains(p, "as that machine's allowlist allows it") || strings.Contains(p, MachinesRule) {
+		t.Errorf("full access rule:\n%s", p)
+	}
+	in.FullAccess = nil
+	if p := Build(in); !strings.Contains(p, MachinesRule) || strings.Contains(p, "full access") {
+		t.Error("a normal core brain changed")
+	}
+	in.FullAccess, in.Live = []string{"mac-mini"}, LiveFollow
+	if p := Build(in); strings.Contains(p, "<machines_rule>") {
+		t.Error("a follow turn repeats the rules")
+	}
+}
