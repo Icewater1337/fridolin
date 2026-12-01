@@ -175,3 +175,32 @@ func TestCoreSecretsTransferFailureKeepsReport(t *testing.T) {
 		}
 	}
 }
+
+// TestCoreSecretsTransferPlain409PrintsNoReport: a 409 without a report
+// (an ambiguous, revoked or unapproved node) prints the error alone, no
+// empty "holds: none" report, also with --json (#877).
+func TestCoreSecretsTransferPlain409PrintsNoReport(t *testing.T) {
+	data := t.TempDir()
+	layout := config.Layout{Root: data}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/nodes/core-secrets-transfer", func(w http.ResponseWriter, r *http.Request) {
+		httpapi.WriteErr(w, http.StatusConflict, "more than one node has that name")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	if err := os.WriteFile(layout.DashboardToken(), []byte("test-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := writeConfig(t, `{"data_dir": "`+filepath.ToSlash(data)+`", "http_listen": "`+strings.TrimPrefix(srv.URL, "http://")+`"}`)
+	for _, asJSON := range []bool{false, true} {
+		args := []string{"core-secrets-transfer", "a", "b", "--yes", "--config", cfg}
+		if asJSON {
+			args = append(args, "--json")
+		}
+		var stdout, stderr bytes.Buffer
+		code := nodesCmd(args, &stdout, &stderr)
+		if code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "more than one node has that name") {
+			t.Errorf("json=%v: %d\nstdout: %s\nstderr: %s", asJSON, code, stdout.String(), stderr.String())
+		}
+	}
+}
