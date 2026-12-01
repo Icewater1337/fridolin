@@ -15,7 +15,7 @@
 
 ARG GO_IMAGE=golang:1.26.10-bookworm
 ARG NODE_IMAGE=node:26.13.1-bookworm-slim
-ARG RUNTIME_IMAGE=debian:bookworm-20261104-slim
+ARG RUNTIME_IMAGE=debian:bookworm-20261123-slim
 
 # ── the bridge ────────────────────────────────────────────────────────────
 FROM ${GO_IMAGE} AS build
@@ -63,7 +63,7 @@ ARG LITESTREAM_VERSION=0.5.18
 # renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=2.105.0
 # renovate: datasource=github-releases depName=cloudflare/cloudflared
-ARG CLOUDFLARED_VERSION=2026.11.1
+ARG CLOUDFLARED_VERSION=2026.11.2
 # Google's Antigravity CLI (agy), for brains on agent_provider or provider
 # "antigravity". Its installer (antigravity.google/cli/install.sh) reads
 # https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_<amd64|arm64>.json,
