@@ -235,6 +235,25 @@ While it is on:
   list, a table or code, or longer than 60 words, is not read: the phone
   says its opening sentence, when that is short, and "The details are in
   WhatsApp." (in English, whatever the question's language).
+- **A voice question counts as typed in your own chat, for errands.** A
+  question or a pin recording that comes from your paired phone (its
+  signed request, the same one that carries the answer back), answered in
+  your own direct chat, is treated like a message you typed there when
+  `contact_person` decides whether to ask: an errand to someone Fridolin
+  wrote to before goes out without a poll. Someone new still waits for
+  your approval. Nothing else gets this: not a Plaud sync's recordings
+  (`plaud` hand-offs, which may hold other people's words), not `/ingest`,
+  not another chat, not a group.
+- **Answer an approval poll by voice.** When a poll waits for you and the
+  request came by voice, the brain reads its question aloud and says that a
+  spoken yes or no answers it. A following question from your phone that is
+  only "yes", "no", "ja", "nein" or a close equivalent (at most three words)
+  votes on the poll as a tap in WhatsApp does; whichever comes first wins.
+  It counts only when exactly one approval waits in your chat. With
+  several, or a question (not a yes/no approval) waiting, the phone says it
+  is not sure which and changes nothing: answer in WhatsApp. With nothing
+  waiting, the words go to the brain as any question. The spoken answer is
+  in English.
 - **Neither the question nor the recording goes to WhatsApp.** The brain is
   told to keep a question with its notes, as a voice question with the
   day's date, the way its `skills/plaud.md` files recordings (without that

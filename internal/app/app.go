@@ -482,6 +482,7 @@ func New(opts Options) (_ *App, err error) {
 		}
 		return ""
 	}, newPlaudFleet(b.nodes, b.locked))
+	b.plaud.SetVoiceVote(b.voiceVote)
 	b.site = NewSiteManager(sitesvc.SiteOptions{DataDir: cfg.DataDir, GoogleClient: b.google.ClientPath, Builder: b.siteBuilderHooks(), Container: opts.Container && !opts.Box,
 		Host: siteHostFor(b.env, func() string { return cfgs.Boot().Home })})
 	// What builder brains say in the Build page's chats goes there, not to WhatsApp.

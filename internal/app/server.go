@@ -111,7 +111,7 @@ func (b *App) submitHandOff(br *brain.Brain, jid, sender, text string, media []s
 // GitHub grant, as the owner's direct messages do (githubGrantOf).
 func (b *App) submitAsk(br *brain.Brain, jid, sender, text string, media []string, quiet bool, answer func(string) string, done func(error)) error {
 	m := brain.Inbound{Inbound: chat.Inbound{JID: jid, Brain: br.ID(), Sender: sender, Text: text, Media: media, Source: chat.SourceIngest, At: time.Now(),
-		Done: done, Answer: answer, AnswerOnly: quiet, GitHub: br.Manifest().GitHub}}
+		Done: done, Answer: answer, AnswerOnly: quiet, GitHub: br.Manifest().GitHub, OwnerVoice: true}}
 	_, _, _, err := b.brainMgr.Submit(m)
 	return err
 }

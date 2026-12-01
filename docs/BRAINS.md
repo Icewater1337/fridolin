@@ -666,7 +666,9 @@ bridge's, not a model's judgement:
     block, with `!unblock <number>` in your own chat or **Unblock** on the
     Errands page. They are someone Fridolin knows again, whose messages
     are passed on to you until you let it talk with them again, and an
-    errand you ask for in your own chat reaches them without a poll.
+    errand you ask for in your own chat reaches them without a poll,
+    also one you ask for by voice from your paired Plaud phone
+    ([docs/PLAUD.md](PLAUD.md#voice-mode)).
   - Telling an attempt from an odd message is a model's judgement, so it
     can miss one or see one where there is none; the points above hold
     either way.

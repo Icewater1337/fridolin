@@ -52,6 +52,11 @@ type Inbound struct {
 	// the message (docs/GITHUB.md): a scheduled agent's grant, or the
 	// brain's own for a voice question from the owner's phone.
 	GitHub *GitHubGrant
+	// OwnerVoice marks a question from the owner's paired Plaud Sync phone
+	// (its signed voice mode), which counts as the owner's own message in
+	// their DM when errands decide whether to ask (errandByOwner). Only
+	// App.submitAsk sets it; no wire format carries it.
+	OwnerVoice bool
 	// RunTimeout, when set, stops the run that answers the message after
 	// that long, in place of run_timeout_minutes, shorter or longer: a
 	// scheduled agent's timeout_minutes. A merged message keeps the

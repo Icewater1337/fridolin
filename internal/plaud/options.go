@@ -74,6 +74,11 @@ type Options struct {
 	// A failed build returns the end of Gradle's output with its error.
 	BuildOnNode func(ctx context.Context, id string, source []byte, props map[string]string, apk io.Writer) (log string, err error)
 	Runner      RunFunc
+	// VoiceVote takes a spoken yes or no from the owner's paired phone,
+	// asked in chat jid, as a vote on the approval waiting there. It
+	// returns what the phone reads aloud and whether it took the words as
+	// a vote (false: they go to the brain as any question). Nil for none.
+	VoiceVote func(jid string, yes bool) (spoken string, took bool)
 }
 
 // AppBuilder is a node that builds the phone app (android-build).

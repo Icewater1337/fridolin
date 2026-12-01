@@ -2254,3 +2254,6 @@ func removeLogin(home string) {
 		_ = os.Remove(f)
 	}
 }
+
+// SetVoiceVote sets Options.VoiceVote, once, before the manager serves.
+func (p *Manager) SetVoiceVote(f func(jid string, yes bool) (string, bool)) { p.options.VoiceVote = f }
