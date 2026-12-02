@@ -386,7 +386,7 @@ func ParseAnswer(out string) (Answer, error) {
 var schema = map[string]any{
 	"type":                 "object",
 	"additionalProperties": false,
-	"required":             []string{"action", "text", "summary", "question", "reason", "note", "severe", "stop", "book_start", "book_minutes", "slots"},
+	"required":             []string{"action", "text", "summary", "question", "reason", "note", "severe", "stop", "book_start", "book_minutes", "slots", "meeting"},
 	"properties": map[string]any{
 		"action":       map[string]any{"type": "string", "enum": []string{Reply, Done, AskOwner, Abort, Book, Poll}},
 		"slots":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -399,6 +399,7 @@ var schema = map[string]any{
 		"note":         map[string]any{"type": "string"},
 		"severe":       map[string]any{"type": "boolean"},
 		"stop":         map[string]any{"type": "boolean"},
+		"meeting":      map[string]any{"type": "string", "enum": []string{"", "in_person", "remote", "unclear"}},
 	},
 }
 
