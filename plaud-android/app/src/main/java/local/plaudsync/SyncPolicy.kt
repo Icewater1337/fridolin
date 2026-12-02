@@ -127,6 +127,17 @@ object SyncPolicy {
     }
 
     /**
+     * After a connect that failed or timed out with the pin in sight, the next check-in goes through
+     * the SDK's own scan and the device object it builds, not the app's cached one: whatever the
+     * cached object or the SDK kept from the failed attempt is then not reused.
+     */
+    fun sdkScanNext(connectFails: Int) = connectFails > 0
+
+    /** How long past its planned time the next check-in is, beyond [grace]; null when none is planned (0) or it is not late. */
+    fun overdueBy(now: Long, nextCheckIn: Long, grace: Long = 5 * 60_000L): Long? =
+        if (nextCheckIn > 0 && now > nextCheckIn + grace) now - nextCheckIn else null
+
+    /**
      * What may be deleted on the pin: only what the app saved before (the synced set is written
      * after the file is safe on the phone, see SyncService.onExported). Nothing else is ever deleted.
      */

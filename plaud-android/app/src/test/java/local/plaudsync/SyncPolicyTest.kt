@@ -196,4 +196,18 @@ class SyncPolicyTest {
         val synced = setOf(2L)
         assertTrue(SyncPolicy.deletable(on, synced).none { it in SyncPolicy.fresh(on, synced, emptyList()) })
     }
+
+    @Test
+    fun aCheckInAfterAFailedConnectUsesTheSdkScan() {
+        assertFalse(SyncPolicy.sdkScanNext(0))
+        assertTrue(SyncPolicy.sdkScanNext(1))
+    }
+
+    @Test
+    fun overdueIsADurationNotTheDeadline() {
+        val next = 1_796_225_949_284L
+        assertNull(SyncPolicy.overdueBy(next + 5 * min, next)) // within grace
+        assertNull(SyncPolicy.overdueBy(next + 99 * min, 0)) // nothing planned
+        assertEquals(7 * min, SyncPolicy.overdueBy(next + 7 * min, next))
+    }
 }
