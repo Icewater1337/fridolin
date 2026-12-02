@@ -642,3 +642,117 @@ func TestErrandSlotPollFitsWhatsApp(t *testing.T) {
 		t.Errorf("a full slot poll has %d options; WhatsApp takes %d", errand.MaxSlots+1, outboundmsg.MaxPollOptions)
 	}
 }
+
+// TestErrandPollVoteChangedAfterAFailedBooking: #891. A vote for a time
+// taken since the poll books nothing and keeps the poll's times, so a vote
+// changed to another offered time is booked.
+func TestErrandPollVoteChangedAfterAFailedBooking(t *testing.T) {
+	t.Parallel()
+	h, runs, f := calendarErrandHarness(t, manifest.ErrandCalendar{Mode: errand.CalendarBook, Days: everyDay, DaysAhead: 5})
+	if _, err := h.b.openErrand(context.Background(), h.ownerRun(), dinner); err != nil {
+		t.Fatal(err)
+	}
+	e := h.onlyErrand()
+	loc := RuntimeConfig(h.b.cfgs).Location()
+	a, b := h.inTwoDays(14), h.inTwoDays(16)
+	whenA := errand.FormatSpan(errand.Span{Start: a, End: a.Add(time.Hour)}, loc)
+	whenB := errand.FormatSpan(errand.Span{Start: b, End: b.Add(time.Hour)}, loc)
+	runs.say(pollAnswer("Pick one:", 60, a, b), `{"action":"reply","text":"Sorry, that one just went."}`, `{"action":"reply","text":"Booked, see you!"}`)
+	h.theyWrite("ok")
+	poll := h.waitPoll(errandJID, outboundmsg.ErrandSlotsQuestion)
+	f.mu.Lock()
+	f.busy["you@example.com"] = []google.BusySlot{{Start: a.Format(time.RFC3339), End: a.Add(time.Hour).Format(time.RFC3339)}}
+	f.mu.Unlock()
+	h.vote(poll.ID, errandNumber, whenA)
+	h.WaitSent(errandJID, "Sorry, that one just went.")
+	if got := h.errandOf(e.ID); got.Slots == "" || got.Booked != "" {
+		t.Fatalf("after a failed booking: booked %q, slots %q", got.Booked, got.Slots)
+	}
+	h.vote(poll.ID, errandNumber, whenB)
+	h.WaitSent(harnessDM, outboundmsg.ErrandBookedNotice("Alex", e.ID, whenB))
+	h.WaitSent(errandJID, "Booked, see you!")
+	if got := h.errandOf(e.ID); got.Slots != "" {
+		t.Errorf("the poll's times outlive the booking: %q", got.Slots)
+	}
+	f.mu.Lock()
+	n := len(f.inserted)
+	f.mu.Unlock()
+	if n != 1 {
+		t.Errorf("%d events made", n)
+	}
+}
+
+// TestErrandPollVoteChangedWhileTheOwnerIsAsked: #891. With book_after_yes
+// one time is asked at a time: a vote changed while the owner is asked
+// asks nothing more, and the run hears it; after the owner's no the poll's
+// times are still there, and a vote for another one asks for that.
+func TestErrandPollVoteChangedWhileTheOwnerIsAsked(t *testing.T) {
+	t.Parallel()
+	h, runs, f := calendarErrandHarness(t, manifest.ErrandCalendar{Mode: errand.CalendarAsk, Days: everyDay, DaysAhead: 5})
+	if _, err := h.b.openErrand(context.Background(), h.ownerRun(), dinner); err != nil {
+		t.Fatal(err)
+	}
+	e := h.onlyErrand()
+	loc := RuntimeConfig(h.b.cfgs).Location()
+	a, b := h.inTwoDays(14), h.inTwoDays(16)
+	whenA := errand.FormatSpan(errand.Span{Start: a, End: a.Add(time.Hour)}, loc)
+	whenB := errand.FormatSpan(errand.Span{Start: b, End: b.Add(time.Hour)}, loc)
+	runs.say(pollAnswer("Pick one:", 60, a, b), `{"action":"reply","text":"I'll ask Sam."}`, `{"action":"reply","text":"Still waiting for Sam."}`,
+		`{"action":"reply","text":"Sam can't then."}`, `{"action":"reply","text":"I'll ask Sam about that one."}`)
+	h.theyWrite("ok")
+	poll := h.waitPoll(errandJID, outboundmsg.ErrandSlotsQuestion)
+	h.vote(poll.ID, errandNumber, whenA)
+	askA := h.waitPoll(harnessDM, "Book "+whenA+" with Alex")
+	h.WaitSent(errandJID, "I'll ask Sam.")
+	h.vote(poll.ID, errandNumber, whenB)
+	h.WaitSent(errandJID, "Still waiting for Sam.")
+	handed := runs.handed()
+	if l := handed[len(handed)-1].Lines; !strings.Contains(l[len(l)-1].Text, whenB) || !strings.Contains(l[len(l)-1].Text, whenA) {
+		t.Errorf("what the run heard of the changed vote: %+v", l[len(l)-1])
+	}
+	for _, m := range h.Outbox() {
+		if m.ID != "" && strings.Contains(m.Text, "Book "+whenB) {
+			t.Fatal("a second time was asked for while the first one waits")
+		}
+	}
+	h.vote(askA.ID, "15551234567", outboundmsg.ApprovalNo)
+	h.WaitSent(errandJID, "Sam can't then.")
+	if got := h.errandOf(e.ID); got.Slots == "" || got.Booked != "" {
+		t.Fatalf("after the owner's no: booked %q, slots %q", got.Booked, got.Slots)
+	}
+	h.vote(poll.ID, errandNumber, whenB)
+	h.waitPoll(harnessDM, "Book "+whenB+" with Alex")
+	h.WaitSent(errandJID, "I'll ask Sam about that one.")
+	f.mu.Lock()
+	n := len(f.inserted)
+	f.mu.Unlock()
+	if n != 0 {
+		t.Errorf("%d events made without a yes", n)
+	}
+}
+
+// TestErrandPollVoteChangedAfterTheChoiceWasPassedOn: #891. In offer mode
+// the choice is passed on once; a vote changed after that is no new
+// choice, but it is not dropped either: the run hears of it.
+func TestErrandPollVoteChangedAfterTheChoiceWasPassedOn(t *testing.T) {
+	t.Parallel()
+	h, runs, _ := calendarErrandHarness(t, manifest.ErrandCalendar{Mode: errand.CalendarOffer, Days: everyDay, DaysAhead: 5})
+	if _, err := h.b.openErrand(context.Background(), h.ownerRun(), dinner); err != nil {
+		t.Fatal(err)
+	}
+	loc := RuntimeConfig(h.b.cfgs).Location()
+	a, b := h.inTwoDays(14), h.inTwoDays(16)
+	whenA := errand.FormatSpan(errand.Span{Start: a, End: a.Add(time.Hour)}, loc)
+	whenB := errand.FormatSpan(errand.Span{Start: b, End: b.Add(time.Hour)}, loc)
+	runs.say(pollAnswer("Pick one:", 60, a, b), `{"action":"reply","text":"Sam will confirm."}`, `{"action":"reply","text":"Noted, I'll tell Sam."}`)
+	h.theyWrite("ok")
+	poll := h.waitPoll(errandJID, outboundmsg.ErrandSlotsQuestion)
+	h.vote(poll.ID, errandNumber, whenA)
+	h.WaitSent(errandJID, "Sam will confirm.")
+	h.vote(poll.ID, errandNumber, whenB)
+	h.WaitSent(errandJID, "Noted, I'll tell Sam.")
+	handed := runs.handed()
+	if l := handed[len(handed)-1].Lines; l[len(l)-1].From != errand.FromCalendar || !strings.Contains(l[len(l)-1].Text, whenB) {
+		t.Errorf("what the run heard: %+v", l[len(l)-1])
+	}
+}

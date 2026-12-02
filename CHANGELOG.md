@@ -20,6 +20,16 @@ for compatibility.
 
 ### Fixed
 
+- **Errands on Codex can arrange meetings the person asked for.** The
+  answer format a Codex run is held to lacked `meeting`, so every time it
+  offered or booked in a conversation the other person began was refused.
+
+- **A changed vote in an errand's poll still counts after a failed
+  booking.** A time taken meanwhile, or one you said no to, left the poll
+  dead: a vote changed to another offered time did nothing. It now books
+  (or asks you about) that time; a vote that cannot be used reaches the
+  run instead of being dropped.
+
 - **Errands settle vague times themselves.** With the calendar on, "Friday
   at lunch" gets a poll of free times (and a question for how long); the
   owner is asked only for a specific time between 08:00 and 17:00. With

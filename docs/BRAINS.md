@@ -610,10 +610,13 @@ times.
   (📅 Booked …); `book_after_yes` asks you in a poll first; `offer` books
   nothing and the run says you will confirm. A time taken meanwhile goes
   back to the run, which offers other free times; "none" goes back to
-  it too, to ask what suits them or poll again. The person is told in
-  their chat by the run. Once the errand has its booking (agreed in
-  text, say), a vote in the older poll books nothing and only reaches the
-  run as news.
+  it too, to ask what suits them or poll again. The poll's times stay
+  until a time is booked (or, in `offer`, the choice is passed on), so a
+  vote changed after a failed booking or your no still counts. One time
+  is asked of you at a time: a vote changed while you are asked only
+  reaches the run. The person is told in their chat by the run. Once the
+  errand has its booking (agreed in text, say), a vote in the older poll
+  books nothing and only reaches the run as news.
 - **Owner setup.** brain.json of the core brain needs `errands`
   (with `owner_name`) and `errands.calendar`, e.g. `{"mode": "book"}`
   (or `book_after_yes` to confirm each one), plus a Google calendar
