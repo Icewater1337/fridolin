@@ -141,6 +141,8 @@ class SyncService : Service() {
     private var runJob: Job? = null
     private var pulled = 0
     private var misses = 0
+    // Connects in a row that failed or timed out with the pin in sight (SyncPolicy.sdkScanNext)
+    private var connectFails = 0
     private var lastCheckIn = -SyncPolicy.UNLOCK_GAP_MS
     private var nextCheckIn = 0L
     private var leaving = false
@@ -232,12 +234,11 @@ class SyncService : Service() {
                 exporting != null -> { key = "exporting $exporting ${queue.size}"; limit = 45 * 60_000L }
                 connected && SyncPolicy.stayConnected(SyncPrefs.mode(this), recordingSid != null, unpairing) -> continue
                 busy -> { key = "busy $connecting $searching $connected ${queue.size} $leaving"; limit = 8 * 60_000L }
-                savedSn != null && nextCheckIn > 0 && now > nextCheckIn + 5 * 60_000L -> { key = "overdue $nextCheckIn"; limit = 5 * 60_000L }
+                savedSn != null && SyncPolicy.overdueBy(now, nextCheckIn) != null -> { key = "overdue"; limit = 5 * 60_000L }
                 else -> { key = "idle"; limit = Long.MAX_VALUE }
             }
             if (!stall.stalled(key, limit)) continue
-            // The overdue key holds the planned time (it restarts the clock when the plan changes); say how late it is instead
-            val what = if (key.startsWith("overdue")) "overdue by ${(now - nextCheckIn) / 60_000} min" else key
+            val what = if (key == "overdue") "overdue by ${SyncPolicy.overdueBy(now, nextCheckIn)!! / 60_000} min" else key
             AppLog.i("watchdog: the sync stood still ($what), starting over")
             setStatus("Sync stalled, restarted ${clock(now)}")
             if (!sdkReady) {
@@ -436,7 +437,7 @@ class SyncService : Service() {
         // Look for the pin with the app's own scan (it runs with the screen off) and connect to the
         // address it uses now; the SDK's scan only when the company id is not known yet
         val code = dev?.getManufacturerCode()?.takeIf { it >= 0 }
-        if (code != null && watch.start(code, fast = true)) seek() else scan()
+        if (!SyncPolicy.sdkScanNext(connectFails) && code != null && watch.start(code, fast = true)) seek() else scan()
     }
 
     private fun seek() {
@@ -558,7 +559,18 @@ class SyncService : Service() {
     }
 
     private fun onBind(sn: String?, status: Int) {
-        if (status != 0 || sn == null) return AppLog.i("device bind failed (status $status)")
+        if (status != 0 || sn == null) {
+            AppLog.i("device bind failed (status $status)")
+            // Not left "connecting" until the 60 s timeout: close what the SDK half opened and plan the next try
+            if (connecting && !connected) {
+                connecting = false
+                connectTimeout?.cancel()
+                closeLink()
+                missed(seen = true)
+            }
+            return
+        }
+        connectFails = 0
         connecting = false
         connected = true
         pairing = false
@@ -658,6 +670,7 @@ class SyncService : Service() {
             return
         }
         misses++
+        if (seen) connectFails++
         lastMissUnseen = !seen
         val wait = SyncPolicy.backoff(SyncPrefs.mode(this), SyncPrefs.seconds(this), voice, misses)
         if (seen || misses == 1 || misses % 10 == 0) {
