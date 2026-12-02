@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/chat"
-	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/store"
 )
 
@@ -57,46 +56,110 @@ func TestErrandByVoiceCountsAsTheOwnersOwnChat(t *testing.T) {
 	}
 }
 
-// TestSpokenYesAnswersTheOnePendingApproval: a spoken yes or no votes on
-// the one approval waiting in the owner's chat; with several waiting, or
-// from another chat, nothing is decided.
-func TestSpokenYesAnswersTheOnePendingApproval(t *testing.T) {
+// TestSpokenYesVotesOnlyOnWhatTheOwnerJustHeard: a spoken yes or no
+// votes only on the one approval raised by a run that answered a voice
+// question, within voiceVoteWindow of that spoken answer, and says what it
+// decided. An older, unrelated approval in the owner's chat is never
+// voted on, and the yes goes on to the brain (took false), #889.
+func TestSpokenYesVotesOnlyOnWhatTheOwnerJustHeard(t *testing.T) {
 	t.Parallel()
 	h, _ := errandHarness(t)
 	ctx := context.Background()
-	scheduled := func(number string) {
+	ids := map[string]string{} // run → the approval it raised
+	ask := func(c mcpCaller, number string) {
 		t.Helper()
+		defer func() {
+			p, _, _ := h.b.store.Approvals(ctx, 0)
+			for _, a := range p {
+				if a.Run == c.run.ID {
+					ids[c.run.ID] = a.ID
+				}
+			}
+		}()
 		r := dinner
 		r.Number = number
-		c := h.errandCaller("core", chat.Inbound{JID: harnessDM, Brain: "core", Sender: "fridolin", Text: "check-in", Source: chat.SourceSchedule})
 		if out, err := h.b.openErrand(ctx, c, r); err != nil || !strings.Contains(out, "waits for the owner") {
 			t.Fatalf("%q %v", out, err)
 		}
 	}
-	pending := func() int {
-		p, _, _ := h.b.store.Approvals(ctx, 0)
-		return len(p)
+	status := func(run string) string {
+		t.Helper()
+		if id := ids[run]; id != "" {
+			if a, err := h.b.store.ApprovalByID(ctx, id); err == nil {
+				return a.Status
+			}
+		}
+		return "none"
 	}
+	voiceRun := func() (mcpCaller, time.Time) {
+		at := time.Now()
+		c := h.errandCaller("core", chat.Inbound{JID: harnessDM, Sender: "voice", Source: chat.SourceIngest, OwnerVoice: true, At: at})
+		h.b.voiceTurns.started(c.run.ID, at, time.Now())
+		return c, at
+	}
+
+	// Hours ago a scheduled run asked; nobody answered the poll.
+	scheduled := h.errandCaller("core", chat.Inbound{JID: harnessDM, Brain: "core", Sender: "fridolin", Text: "check-in", Source: chat.SourceSchedule})
+	ask(scheduled, errandWritten)
+	// Now a voice question whose answer asks nothing of the bridge.
+	_, at := voiceRun()
+	h.b.voiceTurns.answered(at, time.Now())
+	if said, took := h.b.voiceVote(harnessDM, true); took {
+		t.Fatalf("a yes after an unrelated voice answer voted: %q", said)
+	}
+	if got := status(scheduled.run.ID); got != store.ApprovalPending {
+		t.Fatalf("the older approval is %s", got)
+	}
+
+	// A voice run raises an approval: not before the phone heard it.
+	voice, at := voiceRun()
+	ask(voice, secondNumber)
 	if _, took := h.b.voiceVote(harnessDM, true); took {
-		t.Error("a yes with nothing waiting was taken")
+		t.Error("a yes before the spoken answer voted")
 	}
-	scheduled(errandWritten)
-	if _, took := h.b.voiceVote(errandJID, true); took || pending() != 1 {
-		t.Error("a yes from another chat counted")
+	h.b.voiceTurns.answered(at, time.Now())
+	if _, took := h.b.voiceVote(errandJID, true); took {
+		t.Error("a yes from another chat voted")
 	}
-	scheduled(secondNumber)
-	if said, took := h.b.voiceVote(harnessDM, true); !took || !strings.Contains(said, "not sure which") || pending() != 2 {
-		t.Errorf("with two waiting: %q %v, %d pending", said, took, pending())
+	if said, took := h.b.voiceVote(harnessDM, false); !took || !strings.HasPrefix(said, "Declined: ") || len(said) <= len("Declined: ") {
+		t.Errorf("with the heard one waiting: %q %v", said, took)
 	}
-	p, _, _ := h.b.store.Approvals(ctx, 0)
-	h.b.decide(ctx, p[1].ID, store.ApprovalDenied, "", "test", answerAsMessage)
-	if said, took := h.b.voiceVote(harnessDM, true); !took || said != "Approved." {
-		t.Errorf("with one waiting: %q %v", said, took)
+	if got := status(voice.run.ID); got != store.ApprovalDenied {
+		t.Errorf("the heard approval is %s", got)
 	}
-	if a, _ := h.b.store.ApprovalByID(ctx, p[0].ID); a.Status != store.ApprovalApproved || a.Answer != outboundmsg.ApprovalYes {
-		t.Errorf("approval = %+v", a)
+	if got := status(scheduled.run.ID); got != store.ApprovalPending {
+		t.Errorf("the older approval is %s", got)
 	}
 	if said, took := h.b.voiceVote(harnessDM, true); took {
 		t.Errorf("a second yes was taken: %q", said)
+	}
+
+	// Two heard approvals: no vote, the words go to the brain.
+	two, at := voiceRun()
+	ask(two, secondNumber)
+	ask(two, "+15550001236") // personal-data:ignore (a fictional 555 number)
+	h.b.voiceTurns.answered(at, time.Now())
+	if said, took := h.b.voiceVote(harnessDM, true); took {
+		t.Errorf("with two heard: %q", said)
+	}
+
+	// Past the window: no vote.
+	late, at := voiceRun()
+	p, _, _ := h.b.store.Approvals(ctx, 0)
+	for _, a := range p {
+		h.b.decide(ctx, a.ID, store.ApprovalDenied, "", "test", answerAsMessage)
+	}
+	ask(late, "+15550001237") // personal-data:ignore (a fictional 555 number)
+	h.b.voiceTurns.answered(at, time.Now().Add(-voiceVoteWindow-time.Minute))
+	if said, took := h.b.voiceVote(harnessDM, true); took {
+		t.Errorf("a yes past the window voted: %q", said)
+	}
+	// Within it, it votes and names the action.
+	h.b.voiceTurns.answered(at, time.Now())
+	if said, took := h.b.voiceVote(harnessDM, true); !took || !strings.HasPrefix(said, "Approved: ") {
+		t.Errorf("within the window: %q %v", said, took)
+	}
+	if a, _, _ := h.b.store.Approvals(ctx, 0); len(a) != 0 {
+		t.Errorf("still pending: %+v", a)
 	}
 }
