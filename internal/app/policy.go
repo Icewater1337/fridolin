@@ -220,6 +220,9 @@ func (b *App) admitRun(spec brainruntime.RunSpec) (*runPolicy, error) {
 	}
 	b.audit.Append(audit.Entry{Kind: audit.RunStart, Thread: p.Thread, Chat: p.Chat, Brain: p.Brain, Run: p.ID, Skill: p.Skill, Risk: string(p.Risk), Detail: detail})
 	p.files = b.runFiles.begin(p, spec)
+	if owner := ownerChat(b.cfgs.Get()); owner != "" && ownerVoice(spec.Message, owner) {
+		b.voiceTurns.started(p.ID, spec.Message.At, now)
+	}
 	return p, nil
 }
 

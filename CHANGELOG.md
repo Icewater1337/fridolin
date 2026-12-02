@@ -14,9 +14,12 @@ for compatibility.
   answers approval polls.** An errand to someone Fridolin wrote to before
   no longer asks when you asked by voice in Plaud Sync's voice mode; new
   people still do. When a poll waits, the brain reads its question aloud,
-  and a spoken "yes", "no", "ja" or "nein" answers it when exactly one
-  approval waits; the WhatsApp poll keeps working
-  ([docs/PLAUD.md](docs/PLAUD.md#voice-mode)).
+  and a spoken "yes", "no", "ja" or "nein" answers it, and says what it
+  approved or declined. It answers only an approval you just heard about:
+  one raised by the voice question's own run, within 10 minutes of its
+  spoken answer. Anything else waiting, an older poll above all, is never
+  answered by voice; the words then go to the brain. The WhatsApp poll
+  keeps working ([docs/PLAUD.md](docs/PLAUD.md#voice-mode)).
 
 ### Fixed
 
