@@ -177,4 +177,23 @@ class SyncPolicyTest {
     fun connectStateTwoIsAFailureNotAndroidsConnected() {
         assertEquals("the SDK's connect attempt failed", SyncPolicy.connectState(2))
     }
+
+    @Test
+    fun onlyWhatWasSavedIsDeletedOnThePin() {
+        assertEquals(listOf(2L), SyncPolicy.deletable(listOf(1, 2, 3), setOf(2, 9)))
+        assertEquals(emptyList<Long>(), SyncPolicy.deletable(listOf(1, 2, 3), emptySet()))
+    }
+
+    @Test
+    fun whatWaitsOnThePinIsFetchedOnceOldestFirst() {
+        assertEquals(listOf(1L, 4L), SyncPolicy.fresh(listOf(4, 3, 2, 1, 4), setOf(2), setOf(3)))
+        assertEquals(emptyList<Long>(), SyncPolicy.fresh(listOf(1, 2), setOf(1), listOf(2)))
+    }
+
+    @Test
+    fun noRecordingIsBothDeletableAndFresh() {
+        val on = listOf(1L, 2L, 3L)
+        val synced = setOf(2L)
+        assertTrue(SyncPolicy.deletable(on, synced).none { it in SyncPolicy.fresh(on, synced, emptyList()) })
+    }
 }

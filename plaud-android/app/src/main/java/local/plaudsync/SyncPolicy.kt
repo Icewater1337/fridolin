@@ -126,6 +126,16 @@ object SyncPolicy {
         else -> "unknown"
     }
 
+    /**
+     * What may be deleted on the pin: only what the app saved before (the synced set is written
+     * after the file is safe on the phone, see SyncService.onExported). Nothing else is ever deleted.
+     */
+    fun deletable(onDevice: List<Long>, synced: Set<Long>) = onDevice.filter { it in synced }
+
+    /** What still has to be fetched: on the pin, not saved, and not already being fetched or queued ([busy]); oldest first, once each. */
+    fun fresh(onDevice: List<Long>, synced: Set<Long>, busy: Collection<Long>) =
+        onDevice.filter { it !in synced && it !in busy }.distinct().sorted()
+
     /** The positions at which two advertisements differ (a length change counts from the shorter end). */
     fun changedBytes(old: ByteArray, new: ByteArray): List<Int> =
         (0 until maxOf(old.size, new.size)).filter { i -> old.getOrNull(i) != new.getOrNull(i) }
