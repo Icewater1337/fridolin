@@ -161,6 +161,9 @@ type App struct {
 	// that wait for the owner's answer (approvals.go).
 	policy  policyState
 	waiters approvalWaiters
+	// voiceTurns are the runs that answer a voice question from the
+	// owner's paired phone, for the spoken yes or no (voice_vote.go).
+	voiceTurns voiceTurns
 	// ownerAsks counts the owner's !join and !dashboard (owner_commands.go).
 	ownerAsks ownerCommandRate
 	// errands are the errands' turns in flight (errand_runtime.go).

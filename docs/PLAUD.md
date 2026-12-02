@@ -249,11 +249,17 @@ While it is on:
   spoken yes or no answers it. A following question from your phone that is
   only "yes", "no", "ja", "nein" or a close equivalent (at most three words)
   votes on the poll as a tap in WhatsApp does; whichever comes first wins.
-  It counts only when exactly one approval waits in your chat. With
-  several, or a question (not a yes/no approval) waiting, the phone says it
-  is not sure which and changes nothing: answer in WhatsApp. With nothing
-  waiting, the words go to the brain as any question. The spoken answer is
-  in English.
+  The phone then says what it decided ("Approved: …" or "Declined: …").
+  It votes only on an approval you just heard about by voice: one raised
+  by the run that answered a voice question from your phone, and only
+  within 10 minutes after the phone got that answer. Exactly one such
+  approval must wait. With none (an older poll, one a scheduled agent or a
+  WhatsApp message raised, one whose answer you heard more than 10 minutes
+  ago), with several, or with a question (not a yes/no approval), nothing
+  is voted on and the words go to the brain as any question. Fridolin
+  keeps which runs answered by voice in memory only: after a restart a
+  spoken yes votes again only after the next voice question. The spoken
+  answer is in English.
 - **Neither the question nor the recording goes to WhatsApp.** The brain is
   told to keep a question with its notes, as a voice question with the
   day's date, the way its `skills/plaud.md` files recordings (without that

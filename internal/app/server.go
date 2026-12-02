@@ -110,8 +110,14 @@ func (b *App) submitHandOff(br *brain.Brain, jid, sender, text string, media []s
 // It comes from the owner's paired phone, so its run gets the brain's
 // GitHub grant, as the owner's direct messages do (githubGrantOf).
 func (b *App) submitAsk(br *brain.Brain, jid, sender, text string, media []string, quiet bool, answer func(string) string, done func(error)) error {
-	m := brain.Inbound{Inbound: chat.Inbound{JID: jid, Brain: br.ID(), Sender: sender, Text: text, Media: media, Source: chat.SourceIngest, At: time.Now(),
-		Done: done, Answer: answer, AnswerOnly: quiet, GitHub: br.Manifest().GitHub, OwnerVoice: true}}
+	at := time.Now()
+	// The spoken answer opens the window for a spoken yes (voiceVote).
+	heard := func(text string) string {
+		b.voiceTurns.answered(at, time.Now())
+		return answer(text)
+	}
+	m := brain.Inbound{Inbound: chat.Inbound{JID: jid, Brain: br.ID(), Sender: sender, Text: text, Media: media, Source: chat.SourceIngest, At: at,
+		Done: done, Answer: heard, AnswerOnly: quiet, GitHub: br.Manifest().GitHub, OwnerVoice: true}}
 	_, _, _, err := b.brainMgr.Submit(m)
 	return err
 }
