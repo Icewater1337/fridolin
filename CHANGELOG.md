@@ -14,11 +14,24 @@ for compatibility.
   answers approval polls.** An errand to someone Fridolin wrote to before
   no longer asks when you asked by voice in Plaud Sync's voice mode; new
   people still do. When a poll waits, the brain reads its question aloud,
-  and a spoken "yes", "no", "ja" or "nein" answers it when exactly one
-  approval waits; the WhatsApp poll keeps working
-  ([docs/PLAUD.md](docs/PLAUD.md#voice-mode)).
+  and a spoken "yes", "no", "ja" or "nein" answers it, and says what it
+  approved or declined. It answers only an approval you just heard about:
+  one raised by the voice question's own run, within 10 minutes of its
+  spoken answer. Anything else waiting, an older poll above all, is never
+  answered by voice; the words then go to the brain. The WhatsApp poll
+  keeps working ([docs/PLAUD.md](docs/PLAUD.md#voice-mode)).
 
 ### Fixed
+
+- **Errands on Codex can arrange meetings the person asked for.** The
+  answer format a Codex run is held to lacked `meeting`, so every time it
+  offered or booked in a conversation the other person began was refused.
+
+- **A changed vote in an errand's poll still counts after a failed
+  booking.** A time taken meanwhile, or one you said no to, left the poll
+  dead: a vote changed to another offered time did nothing. It now books
+  (or asks you about) that time; a vote that cannot be used reaches the
+  run instead of being dropped.
 
 - **Errands settle vague times themselves.** With the calendar on, "Friday
   at lunch" gets a poll of free times (and a question for how long); the
