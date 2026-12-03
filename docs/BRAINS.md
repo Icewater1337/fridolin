@@ -1553,7 +1553,10 @@ it opened, the one you moved aside, while runs start in the new one. The
 reload stops the brain's run in progress and starts it afresh in the new
 folder, which then answers the messages that were waiting for it. Their
 lines go into the new folder's history, unless it has them already: a
-folder you moved, rather than swapped, keeps its history.
+folder you moved, rather than swapped, keeps its history. A message
+deleted or edited while the old run still stops is treated as one that
+waits: deleted, it is not answered and gets no line in the new folder;
+edited, it runs with the new text.
 
 ## Removing a brain
 

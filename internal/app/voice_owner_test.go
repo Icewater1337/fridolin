@@ -136,7 +136,8 @@ func TestSpokenYesVotesOnlyOnWhatTheOwnerJustHeard(t *testing.T) {
 
 	// Two heard approvals: no vote, the words go to the brain.
 	two, at := voiceRun()
-	ask(two, secondNumber)
+	// Own numbers: the declined errand above ends on a goroutine (errandDecided), so secondNumber may still be live.
+	ask(two, "+15550001238") // personal-data:ignore (a fictional 555 number)
 	ask(two, "+15550001236") // personal-data:ignore (a fictional 555 number)
 	h.b.voiceTurns.answered(at, time.Now())
 	if said, took := h.b.voiceVote(harnessDM, true); took {

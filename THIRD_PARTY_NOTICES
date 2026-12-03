@@ -60,7 +60,7 @@ github.com/mitchellh/go-ps v1.0.0 (MIT)
 github.com/ncruces/go-strftime v1.1.0 (MIT)
 github.com/petermattis/goid v0.0.0-20261109124353-7cfa343ad0ab (Apache-2.0)
 github.com/pion/datachannel v1.6.0 (MIT)
-github.com/pion/dtls/v3 v3.1.13 (MIT)
+github.com/pion/dtls/v3 v3.1.14 (MIT)
 github.com/pion/logging v0.2.4 (MIT)
 github.com/pion/opus v0.1.0 (MIT)
 github.com/pion/randutil v0.1.0 (MIT)
@@ -2170,7 +2170,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 
 ==============================================================================
-github.com/pion/dtls/v3 v3.1.13: LICENSE
+github.com/pion/dtls/v3 v3.1.14: LICENSE
 ==============================================================================
 
 MIT License
