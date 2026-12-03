@@ -311,6 +311,9 @@ func (br *Brain) submit(m *Inbound) (pos int, busy bool, err error) {
 		// the next run there reads it.
 		queues = false
 	}
+	if queues {
+		q.reserved++ // given back under the lock below, before admit
+	}
 	br.mu.Unlock()
 
 	// The files go into this brain's inbox, the only part of the media
@@ -325,6 +328,7 @@ func (br *Brain) submit(m *Inbound) (pos int, busy bool, err error) {
 	}
 
 	br.mu.Lock()
+	q.reserved--
 	if br.retired {
 		br.mu.Unlock()
 		return 0, false, ErrRetired
@@ -341,12 +345,13 @@ func (br *Brain) submit(m *Inbound) (pos int, busy bool, err error) {
 	// of it within the message's lane: a chat's message and a scheduled
 	// agent's never replace or interrupt each other.
 	next, gone, interrupting, err := admit(q.pending, *m, s.QueueMode, s.MaxPending)
-	q.pending = next
-	defer Dropped(gone)
 	if err != nil {
+		// A refused message changes nothing in the queue.
 		br.mu.Unlock()
 		return 0, true, err
 	}
+	q.pending = next
+	defer Dropped(gone)
 	_, replaces := supersedes(*m, s.QueueMode)
 	// Work addressed to the brain does not wait for an observe-only run: it
 	// stops the one in flight and goes ahead of those waiting. Their chatter
