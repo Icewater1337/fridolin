@@ -23,6 +23,15 @@ for compatibility.
 
 ### Fixed
 
+- **Plaud Sync (0.12) pulls recordings again after a connect that timed
+  out.** The SDK threw a NullPointerException when the app closed a link
+  it did not hold; that aborted the check-in before it planned the next
+  one, so nothing was ever pulled and the watchdog repeated the same
+  failure. The disconnect, a failing download start and a failing delete
+  retry can no longer end a check-in, and the watchdog says how late a
+  check-in is instead of printing a timestamp. Nothing is deleted on the
+  pin before it is saved ([docs/PLAUD.md](docs/PLAUD.md#a-check-in-that-cannot-reach-the-pin)).
+
 - **Errands on Codex can arrange meetings the person asked for.** The
   answer format a Codex run is held to lacked `meeting`, so every time it
   offered or booked in a conversation the other person began was refused.

@@ -141,6 +141,8 @@ class SyncService : Service() {
     private var runJob: Job? = null
     private var pulled = 0
     private var misses = 0
+    // Connects in a row that failed or timed out with the pin in sight (SyncPolicy.sdkScanNext)
+    private var connectFails = 0
     private var lastCheckIn = -SyncPolicy.UNLOCK_GAP_MS
     private var nextCheckIn = 0L
     private var leaving = false
@@ -232,11 +234,12 @@ class SyncService : Service() {
                 exporting != null -> { key = "exporting $exporting ${queue.size}"; limit = 45 * 60_000L }
                 connected && SyncPolicy.stayConnected(SyncPrefs.mode(this), recordingSid != null, unpairing) -> continue
                 busy -> { key = "busy $connecting $searching $connected ${queue.size} $leaving"; limit = 8 * 60_000L }
-                savedSn != null && nextCheckIn > 0 && now > nextCheckIn + 5 * 60_000L -> { key = "overdue $nextCheckIn"; limit = 5 * 60_000L }
+                savedSn != null && SyncPolicy.overdueBy(now, nextCheckIn) != null -> { key = "overdue"; limit = 5 * 60_000L }
                 else -> { key = "idle"; limit = Long.MAX_VALUE }
             }
             if (!stall.stalled(key, limit)) continue
-            AppLog.i("watchdog: the sync stood still ($key), starting over")
+            val what = if (key == "overdue") "overdue by ${SyncPolicy.overdueBy(now, nextCheckIn)!! / 60_000} min" else key
+            AppLog.i("watchdog: the sync stood still ($what), starting over")
             setStatus("Sync stalled, restarted ${clock(now)}")
             if (!sdkReady) {
                 runJob = scope.launch { run() }
@@ -434,7 +437,7 @@ class SyncService : Service() {
         // Look for the pin with the app's own scan (it runs with the screen off) and connect to the
         // address it uses now; the SDK's scan only when the company id is not known yet
         val code = dev?.getManufacturerCode()?.takeIf { it >= 0 }
-        if (code != null && watch.start(code, fast = true)) seek() else scan()
+        if (!SyncPolicy.sdkScanNext(connectFails) && code != null && watch.start(code, fast = true)) seek() else scan()
     }
 
     private fun seek() {
@@ -498,7 +501,7 @@ class SyncService : Service() {
             if (connecting && !connected) {
                 connecting = false
                 AppLog.i("connect timed out")
-                PlaudDeviceAgent.disconnect()
+                closeLink() // the SDK throws when it holds no link object; missed() must still plan the next try
                 missed(seen = true)
             }
         }
@@ -515,6 +518,11 @@ class SyncService : Service() {
         if (!force && !SyncPolicy.staleLink(up, connected, connecting)) return
         if (up) AppLog.i("stale link to the NotePin ($why): closing it")
         runCatching { PlaudDeviceAgent.disconnect() }
+    }
+
+    /** Disconnects; the SDK throws (a null object inside) when it holds no link, which is as good as closed. */
+    private fun closeLink() {
+        runCatching { PlaudDeviceAgent.disconnect() }.onFailure { AppLog.i("disconnect: ${it.javaClass.simpleName}, the SDK holds no link") }
     }
 
     private fun onConnectState(state: Int) {
@@ -551,7 +559,18 @@ class SyncService : Service() {
     }
 
     private fun onBind(sn: String?, status: Int) {
-        if (status != 0 || sn == null) return AppLog.i("device bind failed (status $status)")
+        if (status != 0 || sn == null) {
+            AppLog.i("device bind failed (status $status)")
+            // Not left "connecting" until the 60 s timeout: close what the SDK half opened and plan the next try
+            if (connecting && !connected) {
+                connecting = false
+                connectTimeout?.cancel()
+                closeLink()
+                missed(seen = true)
+            }
+            return
+        }
+        connectFails = 0
         connecting = false
         connected = true
         pairing = false
@@ -605,7 +624,7 @@ class SyncService : Service() {
                 leaving = false
                 return@launch
             }
-            PlaudDeviceAgent.disconnect()
+            closeLink()
             delay(10_000)
             if (leaving && connected) {
                 // The SDK said nothing: close the link again before counting it as gone, or it leaks
@@ -651,6 +670,7 @@ class SyncService : Service() {
             return
         }
         misses++
+        if (seen) connectFails++
         lastMissUnseen = !seen
         val wait = SyncPolicy.backoff(SyncPrefs.mode(this), SyncPrefs.seconds(this), voice, misses)
         if (seen || misses == 1 || misses % 10 == 0) {
@@ -747,7 +767,7 @@ class SyncService : Service() {
             PlaudDeviceAgent.depair(false)
             delay(3_000)
             leaving = true
-            PlaudDeviceAgent.disconnect()
+            closeLink()
             AppLog.i("unpaired; the NotePin can be added in the Plaud app again")
         }
     }
@@ -767,12 +787,13 @@ class SyncService : Service() {
         val onDevice = files.map { it.sessionId }
         val synced = prefs.getStringSet("synced", emptySet())!!.map { it.toLong() }.toSet()
         // Saved earlier but the delete didn't stick: retry the delete instead of downloading again
-        onDevice.filter { it in synced }.forEach { PlaudDeviceAgent.deleteFile(it) }
+        // (a throw here would drop the whole listing, so the new recordings would never be queued)
+        SyncPolicy.deletable(onDevice, synced).forEach { sid ->
+            runCatching { PlaudDeviceAgent.deleteFile(sid) }.onFailure { AppLog.i("delete of $sid failed, will retry: ${it.message}") }
+        }
         prefs.edit().putStringSet("synced", synced.filter { it in onDevice }.map { it.toString() }.toSet()).apply()
         AppLog.i("files listed: ${onDevice.size} on device")
-        val fresh = onDevice
-            .filter { it !in synced && it != exporting && it != recordingSid && it !in queue }
-            .sorted()
+        val fresh = SyncPolicy.fresh(onDevice, synced, setOfNotNull(exporting, recordingSid) + queue)
         if (fresh.isNotEmpty()) {
             AppLog.i("${fresh.size} new recording(s) on device")
             advertHit = true
@@ -793,6 +814,7 @@ class SyncService : Service() {
         exporting = sid
         wakeLock.acquire(30 * 60_000L)
         setStatus("Downloading recording")
+        try {
         PlaudDeviceAgent.exportAudio(sid, exportDir, AudioExportFormat.MP3, 1, object : AudioExporter.ExportCallback {
             override fun onProgress(progress: Int, message: String) {}
             override fun onComplete(outputFile: File) {
@@ -806,6 +828,12 @@ class SyncService : Service() {
                 }
             }
         })
+        } catch (e: Exception) {
+            // Left on the pin: nothing was saved, so nothing is deleted; the next check-in lists it again
+            AppLog.i("download of $sid could not start: ${e.javaClass.simpleName}: ${e.message}")
+            exporting = null
+            exportNext()
+        }
     }
 
     private suspend fun onExported(sid: Long, file: File) {

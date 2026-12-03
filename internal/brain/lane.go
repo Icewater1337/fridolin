@@ -65,6 +65,11 @@ type lane struct {
 	turns   map[string]uint64
 	turn    uint64
 	working bool // a worker goroutine is draining pending
+	// reserved counts the places held for messages that passed hasRoom
+	// and are on their way to admit (Brain.submit), so that a second
+	// message does not count on the same place and is turned away only
+	// after its history line and files were written.
+	reserved int
 	// slotWait is set while the worker waits for a run slot.
 	slotWait *slotWait
 	// last is the last run that finished in this lane.
@@ -155,19 +160,23 @@ func (q *lane) order() []int {
 }
 
 // hasRoom reports whether the lane takes m: it has a free place, or one m
-// makes by what it replaces, or untagged chatter to drop. Each lane has
-// max_pending places of its own, so that agents' work waiting never turns
-// a chat's message away, nor the other way round.
+// makes by what it replaces, or untagged chatter to drop, once every place
+// reserved for a message on its way in (lane.reserved) is taken. Each lane
+// has max_pending places of its own, so that agents' work waiting never
+// turns a chat's message away, nor the other way round.
 func (q *lane) hasRoom(m Inbound, s *Settings) bool {
 	_, replaces := supersedes(m, s.QueueMode)
-	n, silent := 0, false
+	n, silent := 0, 0
 	for _, p := range q.pending {
 		if !replaces(p) {
 			n++
-			silent = silent || p.Silent
+			if p.Silent {
+				silent++
+			}
 		}
 	}
-	return n < s.MaxPending || silent
+	// Each message admitted takes a free place, or else drops chatter.
+	return q.reserved < max(s.MaxPending-n, 0)+silent
 }
 
 // takeWhereLocked takes the messages waiting in either lane that match
