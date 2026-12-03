@@ -126,6 +126,27 @@ object SyncPolicy {
         else -> "unknown"
     }
 
+    /**
+     * After a connect that failed or timed out with the pin in sight, the next check-in goes through
+     * the SDK's own scan and the device object it builds, not the app's cached one: whatever the
+     * cached object or the SDK kept from the failed attempt is then not reused.
+     */
+    fun sdkScanNext(connectFails: Int) = connectFails > 0
+
+    /** How long past its planned time the next check-in is, beyond [grace]; null when none is planned (0) or it is not late. */
+    fun overdueBy(now: Long, nextCheckIn: Long, grace: Long = 5 * 60_000L): Long? =
+        if (nextCheckIn > 0 && now > nextCheckIn + grace) now - nextCheckIn else null
+
+    /**
+     * What may be deleted on the pin: only what the app saved before (the synced set is written
+     * after the file is safe on the phone, see SyncService.onExported). Nothing else is ever deleted.
+     */
+    fun deletable(onDevice: List<Long>, synced: Set<Long>) = onDevice.filter { it in synced }
+
+    /** What still has to be fetched: on the pin, not saved, and not already being fetched or queued ([busy]); oldest first, once each. */
+    fun fresh(onDevice: List<Long>, synced: Set<Long>, busy: Collection<Long>) =
+        onDevice.filter { it !in synced && it !in busy }.distinct().sorted()
+
     /** The positions at which two advertisements differ (a length change counts from the shorter end). */
     fun changedBytes(old: ByteArray, new: ByteArray): List<Int> =
         (0 until maxOf(old.size, new.size)).filter { i -> old.getOrNull(i) != new.getOrNull(i) }
