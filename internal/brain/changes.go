@@ -32,14 +32,10 @@ func (br *Brain) Change(c chat.Change) (waiting bool, edited *Inbound) {
 			continue
 		}
 		waiting = true
-		if next, _, keep := p.ApplyChange(c); keep {
+		next, ed, keep := changed(p, c)
+		edited = ed
+		if keep {
 			q.pending[i] = next
-			if c.Kind == chat.ChangeEdit {
-				if j := slices.IndexFunc(next.ownParts(), func(p Inbound) bool { return c.Names(p.Inbound) }); j >= 0 {
-					part := next.ownParts()[j]
-					edited = &part
-				}
-			}
 		} else {
 			gone = append(gone, p)
 			q.pending = append(q.pending[:i], q.pending[i+1:]...)
@@ -63,6 +59,99 @@ func (br *Brain) Change(c chat.Change) (waiting bool, edited *Inbound) {
 		br.interruptRun(stop)
 	}
 	return waiting, edited
+}
+
+// changed is m, which waits for a run, with c applied: for an edit also
+// the part edited, as edited; keep is false when nothing is left of m.
+func changed(m Inbound, c chat.Change) (next Inbound, edited *Inbound, keep bool) {
+	next, _, keep = m.ApplyChange(c)
+	if keep && c.Kind == chat.ChangeEdit {
+		if j := slices.IndexFunc(next.ownParts(), func(p Inbound) bool { return c.Names(p.Inbound) }); j >= 0 {
+			part := next.ownParts()[j]
+			edited = &part
+		}
+	}
+	return next, edited, keep
+}
+
+// handed is a message a reload took out of a retired brain's queue, until
+// requeue hands it on (Manager.handover); gone once it was deleted.
+type handed struct {
+	m    Inbound
+	gone bool
+}
+
+// handOver lists ms, what from had waiting, as being handed on, under
+// each of its chat's IDs, so that ChangeHandedOver finds them while from
+// stops (fridolin#901). requeue takes each out again.
+func (bm *Manager) handOver(from *Brain, ms []Inbound) []*handed {
+	hs := make([]*handed, len(ms))
+	bm.handoverMu.Lock()
+	defer bm.handoverMu.Unlock()
+	if bm.handover == nil {
+		bm.handover = map[string][]*handed{}
+	}
+	for i, m := range ms {
+		hs[i] = &handed{m: m}
+		for _, id := range from.input.Chats(m.Inbound) {
+			bm.handover[id] = append(bm.handover[id], hs[i])
+		}
+	}
+	return hs
+}
+
+// takeHandedOver takes h out of the list of messages being handed on and
+// returns it as it is now; ok is false for one deleted meanwhile.
+func (bm *Manager) takeHandedOver(h *handed) (m Inbound, ok bool) {
+	bm.handoverMu.Lock()
+	defer bm.handoverMu.Unlock()
+	bm.dropHandedLocked(h)
+	return h.m, !h.gone
+}
+
+// dropHandedLocked removes h from every chat's list. handoverMu is held.
+func (bm *Manager) dropHandedLocked(h *handed) {
+	for id, hs := range bm.handover {
+		if i := slices.Index(hs, h); i >= 0 {
+			hs = slices.Delete(hs, i, i+1)
+			if len(hs) == 0 {
+				delete(bm.handover, id)
+			} else {
+				bm.handover[id] = hs
+			}
+		}
+	}
+}
+
+// ChangeHandedOver applies c to a message a retired brain is handing on
+// to the brain that takes its chat now, as Brain.Change does to one that
+// waits: deleted, it is dropped and not answered; edited, it goes on with
+// the new text. It reports whether it found the message, and for an edit
+// the message as edited.
+func (bm *Manager) ChangeHandedOver(c chat.Change) (found bool, edited *Inbound) {
+	bm.handoverMu.Lock()
+	var gone []Inbound
+	for _, id := range []string{c.Chat, c.ChatAlt} {
+		i := slices.IndexFunc(bm.handover[id], func(h *handed) bool { return h.m.Changes(c) })
+		if id == "" || i < 0 {
+			continue
+		}
+		h := bm.handover[id][i]
+		found = true
+		next, ed, keep := changed(h.m, c)
+		edited = ed
+		if keep {
+			h.m = next
+		} else {
+			h.gone = true
+			gone = append(gone, h.m)
+			bm.dropHandedLocked(h)
+		}
+		break
+	}
+	bm.handoverMu.Unlock()
+	Dropped(gone)
+	return found, edited
 }
 
 // RecordChange writes c into the brain's history. A deletion takes the

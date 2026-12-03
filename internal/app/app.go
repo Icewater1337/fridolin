@@ -723,7 +723,12 @@ func (b *App) handleChange(c chat.Change) {
 	if br == nil {
 		return
 	}
-	waiting, edited := br.Change(c)
+	// A message a reload is handing on from a retired brain to br waits
+	// too, in neither brain's queue until it is handed on.
+	waiting, edited := b.brainMgr.ChangeHandedOver(c)
+	if !waiting {
+		waiting, edited = br.Change(c)
+	}
 	br.RecordChange(c, waiting, edited)
 	// The dashboard's feed shows the history's lines: a deleted message
 	// must not linger there either.
