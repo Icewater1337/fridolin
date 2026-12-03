@@ -61,7 +61,7 @@ ARG LITESTREAM_VERSION=0.5.18
 # What brains' skills run besides: GitHub's CLI and Cloudflare's tunnel
 # (quick tunnels to a dev server).
 # renovate: datasource=github-releases depName=cli/cli
-ARG GH_VERSION=2.105.0
+ARG GH_VERSION=2.106.0
 # renovate: datasource=github-releases depName=cloudflare/cloudflared
 ARG CLOUDFLARED_VERSION=2026.11.2
 # Google's Antigravity CLI (agy), for brains on agent_provider or provider
