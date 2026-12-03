@@ -120,7 +120,7 @@ phone is paired), or ask the core brain, which has `plaud_app_update` and
 
 1. Fridolin builds the app as above. The build's versionCode is past the
    build before and past what each phone runs; its versionName is the
-   source's (`0.11`). Fridolin keeps it with its SHA-256 and the certificate
+   source's (`0.12`). Fridolin keeps it with its SHA-256 and the certificate
    it is signed with (`<data_dir>/plaud/app/release.json`).
 2. Only when the app is opened (never at a background check-in), the app asks for the release through the
    site, at `/_fridolin/devices/app/release` with a JWT (aud
@@ -328,6 +328,22 @@ after a restart the app hears that the question is unknown, and the answer
 is in WhatsApp. A question sent again with the same id, after its answer got
 lost, asks nothing new. A phone offline keeps its questions and sends them
 later.
+
+### A check-in that cannot reach the pin
+
+Recordings are never deleted on the pin before they are saved: the app
+deletes a recording there only when its session id is in the "synced" list,
+which is written after the MP3 is in Documents/PlaudSync and kept for
+transcription (`SyncPolicy.deletable`, tested). A connect that times out, a
+throw inside Plaud's SDK (it throws a NullPointerException when it holds no
+link to close) or a download that cannot start deletes nothing; the
+recording is listed and fetched again at the next check-in, once. Every one
+of those paths ends in a planned next check-in; the watchdog logs how late a
+check-in is ("overdue by N min"), not the planned time. What lives where: the
+recordings on the pin, the paired pin and the "synced" list in the app's
+data. So do not clear the app's data, uninstall it or unpair/reset the pin
+while recordings wait; force-stopping the app, toggling Bluetooth or
+restarting the pin is harmless.
 
 ### Through a synced folder
 

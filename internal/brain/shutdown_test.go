@@ -32,7 +32,7 @@ func TestRetirementKeepsItsQueueWhenStopHasBegun(t *testing.T) {
 		defer mgr.reloadMu.Unlock()
 		return mgr.stopped
 	})
-	mgr.requeue(mgr.Get("a"), []Inbound{dm("still waiting")})
+	mgr.requeue(mgr.Get("a"), mgr.handOver(mgr.Get("a"), []Inbound{dm("still waiting")}))
 	testutil.WaitFor(t, 5*time.Second, "the retired queue to be handled", func() bool { return started.Load()+kept.Load() > 0 })
 	if started.Load() != 0 || kept.Load() != 1 {
 		t.Errorf("retirement during stop: started=%d, kept=%d; want zero runs and one kept message", started.Load(), kept.Load())
