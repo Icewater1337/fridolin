@@ -47,4 +47,20 @@ class UpdatePolicyTest {
         assertFalse("refused an hour ago", UpdatePolicy.install(8, UpdateState(ready = 9, failed = 9, failedAt = now - 3600_000), now, forced = false))
         assertTrue("refused long ago", UpdatePolicy.install(8, UpdateState(ready = 9, failed = 9, failedAt = now - UpdatePolicy.RETRY_MS), now, forced = false))
     }
+
+    @Test
+    fun aTapInstallsWhenIdleOrStuckAndNeverHangsLong() {
+        val t = 1_000_000_000L
+        fun may(at: Long, now: Long, transfer: Boolean = false, linking: Boolean = false, retrying: Boolean = false, bt: Boolean = true) =
+            UpdatePolicy.mayInstall(at, now, transfer, linking, retrying, bt)
+        assertFalse("no tap", may(0, t))
+        assertTrue("idle", may(t, t))
+        assertFalse("connecting", may(t, t + 1, linking = true))
+        assertTrue("connecting but only retrying", may(t, t + 1, linking = true, retrying = true))
+        assertTrue("Bluetooth off", may(t, t + 1, linking = true, bt = false))
+        assertFalse("transfer is not skipped early", may(t, t + 1, transfer = true, retrying = true))
+        assertTrue("busy but waited long enough", may(t, t + UpdatePolicy.TAP_WAIT_MS, transfer = true, linking = true))
+        assertFalse("stale tap", may(t, t + UpdatePolicy.TAP_VALID_MS, transfer = false))
+        assertFalse("clock set back", may(t, t - 1))
+    }
 }
