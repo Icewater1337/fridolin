@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -26,6 +27,25 @@ type NativeCore struct {
 	ReadyURL string
 }
 
+// coreStopGrace is how long a cancelled `fridolin core` child gets to stop
+// after the interrupt before it is killed: it must reach docker compose,
+// which then stops and removes its one-off container (#908). A variable so
+// a test can shorten it.
+var coreStopGrace = 30 * time.Second
+
+// InterruptOnCancel makes a cancelled cmd get os.Interrupt, and a kill only
+// coreStopGrace later (which also bounds Wait on pipes a grandchild holds).
+// Where the interrupt is not supported (Windows) or fails, it kills at once.
+func InterruptOnCancel(cmd *exec.Cmd) {
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(os.Interrupt); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = coreStopGrace
+}
+
 // run runs `Exe args...` and returns its standard output; the error
 // carries the end of its standard error, which names no secret (the
 // core commands never print one).
@@ -36,6 +56,7 @@ func (n NativeCore) run(ctx context.Context, timeout time.Duration, args ...stri
 	stderr := &limitedBuffer{max: 64 << 10}
 	cmd := exec.CommandContext(ctx, n.Exe, args...)
 	cmd.Stdout, cmd.Stderr = &stdout, stderr
+	InterruptOnCancel(cmd)
 	if err := cmd.Run(); err != nil {
 		what := "fridolin " + strings.Join(args[:min(len(args), 4)], " ")
 		if tail := lastLine(stderr.String()); tail != "" {
@@ -234,6 +255,7 @@ func (n NativeCore) ImportFiles(ctx context.Context, dir string, files map[strin
 	stderr := &limitedBuffer{max: 64 << 10}
 	cmd := exec.CommandContext(ctx, n.Exe, "core", "run", "core", "files", "import")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(in), &stdout, stderr
+	InterruptOnCancel(cmd)
 	runErr := cmd.Run()
 	var res struct {
 		Stored []string `json:"stored"`
@@ -263,6 +285,7 @@ func (n NativeCore) ForgetFiles(ctx context.Context, dir string, names []string)
 	stderr := &limitedBuffer{max: 64 << 10}
 	cmd := exec.CommandContext(ctx, n.Exe, "core", "run", "core", "files", "forget")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(in), &stdout, stderr
+	InterruptOnCancel(cmd)
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("fridolin core run core files forget: %v: %s", err, lastLine(stderr.String()))
 	}
