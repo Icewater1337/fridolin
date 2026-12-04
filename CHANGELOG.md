@@ -16,6 +16,13 @@ for compatibility.
   `GET /api/selfheal` lists the failures and repair attempts it logged.
   Nothing detects or repairs a failure yet, so nothing changes
   ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
+- **Scheduled agents can report to the dashboard only.** `report:
+  "dashboard"` keeps a run's report on the Schedules page (new "Recent
+  runs" list per brain, with the full report; `GET
+  /api/schedules/{brain}/runs`) and sends no WhatsApp message, but a
+  failure, and a reply starting `NEEDS_DECISION`, still go to the chat.
+  Reports are kept up to 20000 characters, not 2000
+  ([docs/BRAINS.md](docs/BRAINS.md)).
 
 ### Changed
 

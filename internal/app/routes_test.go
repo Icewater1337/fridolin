@@ -326,6 +326,7 @@ var routeInventory = []httpRoute{
 	{"POST", "/api/schedules/{brain}/{name}/run", classAPI, "/api/schedules/main/brief/run"},
 	{"POST", "/api/schedules/{brain}/{name}/pause", classAPI, "/api/schedules/main/brief/pause"},
 	{"POST", "/api/schedules/{brain}/{name}/resume", classAPI, "/api/schedules/main/brief/resume"},
+	{"GET", "/api/schedules/{brain}/runs", classAPI, "/api/schedules/main/runs"},
 	{"GET", "/api/schedules/{brain}/{name}/runs", classAPI, "/api/schedules/main/brief/runs"},
 	{"GET", "/api/schedules/{brain}/{name}/runs/{run}/log", classAPI, "/api/schedules/main/brief/runs/20261023T060000-abcdef/log"},
 	{"PUT", "/api/schedules/{brain}/{name}", classAPI, "/api/schedules/main/brief"},
