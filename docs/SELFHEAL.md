@@ -24,6 +24,11 @@ Each detector builds a `Record` with `Action: "failure"` and asks
 `selfheal.Decide`; the notice is sent only when the answer is `Off` or
 `Escalate`.
 
+A `scheduled_run` detector also reads `sched.Run.ToolSignal()`: how many
+of the run's tool calls failed and the last tool that failed (the run's
+`tool_errors`, `last_failed_tool`, #858). It joins the failure's text, so
+a run that failed on a 403 from `gh` reads as that, not as "no result".
+
 ## Repair ladder
 
 Tried in order, the first that fits; each attempt is one log record.
