@@ -221,6 +221,18 @@
   "script_api": {
     "tokenless_send": false
   },
+  "selfheal": {
+    "backoff_max_minutes": 120,
+    "backoff_seconds": 30,
+    "critical": [
+      "data_loss",
+      "security"
+    ],
+    "escalate_after_hours": 12,
+    "keep_days": 14,
+    "max_attempts": 5,
+    "mode": "log"
+  },
   "startup_checks": {
     "hint": "Restore the credentials from the backup.",
     "notify_jid": "15551234567@s.whatsapp.net",

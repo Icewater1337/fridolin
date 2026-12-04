@@ -108,6 +108,20 @@
   "script_api": {
     "tokenless_send": true
   },
+  "selfheal": {
+    "backoff_max_minutes": 240,
+    "backoff_seconds": 60,
+    "critical": [
+      "data_loss",
+      "security",
+      "money",
+      "outbound"
+    ],
+    "escalate_after_hours": 24,
+    "keep_days": 30,
+    "max_attempts": 3,
+    "mode": "off"
+  },
   "startup_checks": {},
   "triggers": [
     "@claude"

@@ -1867,6 +1867,21 @@ found a problem it cannot fix, never in a dry run. The Overview page shows
 its last report, `fridolin housekeeping status` too, and `fridolin doctor`
 checks that it ran.
 
+### `selfheal`
+
+The self-heal watcher ([docs/SELFHEAL.md](SELFHEAL.md)): a failure is
+recorded and goes to a repair step before it reaches you. Off by default.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `mode` | `off` | `off` does nothing; `log` records each failure and what repair would do, and does nothing; `on` repairs |
+| `max_attempts` | `3` | repairs tried for one failure before it is escalated |
+| `backoff_seconds` | `60` | wait before the second attempt; each next one waits twice as long |
+| `backoff_max_minutes` | `240` | the longest wait between attempts |
+| `escalate_after_hours` | `24` | a failure still unrepaired after this long goes to you |
+| `critical` | all four | classes that always go to you, never repaired alone: `data_loss`, `security`, `money`, `outbound` |
+| `keep_days` | `30` | how long the log is kept |
+
 ### `schedules`
 
 The scheduled agents of every brain ([BRAINS.md](BRAINS.md#scheduled-agents)):

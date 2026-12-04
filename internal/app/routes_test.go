@@ -319,6 +319,7 @@ var routeInventory = []httpRoute{
 	{"PUT", "/api/files/node-policy", classAPI, ""},
 	{"GET", "/api/housekeeping", classAPI, ""},
 	{"POST", "/api/housekeeping/run", classAPI, ""},
+	{"GET", "/api/selfheal", classAPI, ""},
 	{"GET", "/api/schedules", classAPI, ""},
 	{"GET", "/api/schedules/preview", classAPI, "/api/schedules/preview?when=daily+07:00"},
 	{"POST", "/api/schedules/{brain}/{name}/approve", classAPI, "/api/schedules/main/brief/approve"},

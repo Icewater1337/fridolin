@@ -8,6 +8,15 @@ for compatibility.
 
 ## Unreleased
 
+### Added
+
+- **A self-heal watcher's log and settings (off by default).** The new
+  `selfheal` settings say when a failure goes to you (critical classes,
+  too many failed repairs, over 24 hours) and how repairs back off, and
+  `GET /api/selfheal` lists the failures and repair attempts it logged.
+  Nothing detects or repairs a failure yet, so nothing changes
+  ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
+
 ### Changed
 
 - **Voice from your Plaud phone counts as your own chat for errands, and
