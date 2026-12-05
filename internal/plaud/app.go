@@ -71,6 +71,9 @@ const (
 	AudioMax = 256 << 20
 )
 
+// audioMax is AudioMax; a variable so a test need not allocate 256 MB.
+var audioMax = AudioMax
+
 // plaudAudioExts are the formats of audio a phone may upload, and so the
 // extensions of the file kept next to a transcript. The phone app sends mp3,
 // what the pin exports; the rest is for what Plaud may export later.
@@ -409,8 +412,8 @@ func (p *Manager) takeAudio(assertion string, body []byte, now time.Time) error 
 	if !slices.Contains(plaudAudioExts, c.Ext) {
 		return errors.New("the audio's format is not one Fridolin keeps")
 	}
-	if len(body) == 0 || len(body) > AudioMax {
-		return fmt.Errorf("the audio is empty or longer than %d MB", AudioMax>>20)
+	if len(body) == 0 || len(body) > audioMax {
+		return fmt.Errorf("the audio is empty or longer than %d MB", audioMax>>20)
 	}
 	dir := plaudPhoneDir(cfg)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

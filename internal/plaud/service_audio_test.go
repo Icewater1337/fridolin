@@ -151,8 +151,10 @@ func TestPlaudTranscriptArrivesWhenTheAudioUploadFailed(t *testing.T) {
 func TestPlaudAudioUploadLimits(t *testing.T) {
 	a := newAudioPhone(t)
 	name := "2026-10-18_10-00-00"
-	if err := a.send(t, plaudAudioAud, name, make([]byte, AudioMax+1), plaudClaims{Ext: "mp3"}); err == nil {
-		t.Error("audio over AudioMax was taken")
+	defer func(was int) { audioMax = was }(audioMax)
+	audioMax = 2 * TranscriptMax
+	if err := a.send(t, plaudAudioAud, name, make([]byte, audioMax+1), plaudClaims{Ext: "mp3"}); err == nil {
+		t.Error("audio over the limit was taken")
 	}
 	if err := a.send(t, plaudAudioAud, name, make([]byte, TranscriptMax+1), plaudClaims{Ext: "mp3"}); err != nil {
 		t.Errorf("audio over a transcript's limit: %v", err)
