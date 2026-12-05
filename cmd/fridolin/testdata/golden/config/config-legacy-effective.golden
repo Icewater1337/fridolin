@@ -117,6 +117,9 @@
       "money",
       "outbound"
     ],
+    "doctor_interval_minutes": 60,
+    "doctor_offline_hours": 3,
+    "doctor_queue_hours": 6,
     "escalate_after_hours": 24,
     "keep_days": 30,
     "max_attempts": 3,
