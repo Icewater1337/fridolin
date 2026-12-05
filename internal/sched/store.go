@@ -167,6 +167,9 @@ type AgentState struct {
 	// Paused keeps it from running on its schedule until it is resumed.
 	Paused   bool      `json:"paused,omitempty"`
 	PausedAt time.Time `json:"paused_at,omitzero"`
+	// PausedBy is "selfheal" when the watcher paused it after repeated
+	// failures: only then a successful manual run resumes it.
+	PausedBy string `json:"paused_by,omitempty"`
 	// LastRun is its latest run, a running one included.
 	LastRun *Run `json:"last_run,omitempty"`
 }
@@ -533,7 +536,7 @@ func (s *Store) OpenLog(brain, agent, id string, max int64) (*Log, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Log{f: f, max: max}, nil
+	return &Log{f: f, max: max, last: time.Now()}, nil
 }
 
 // ReadLog returns run id's log, its last max bytes when it is longer
@@ -575,6 +578,17 @@ type Log struct {
 	max     int64
 	written int64
 	cut     bool
+	last    time.Time // the last line, or the opening
+}
+
+// Idle is how long ago the log last got a line.
+func (l *Log) Idle(now time.Time) time.Duration {
+	if l == nil {
+		return 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return now.Sub(l.last)
 }
 
 // Line appends one line (several, when it holds newlines).
@@ -584,6 +598,7 @@ func (l *Log) Line(text string) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.last = time.Now()
 	if l.f == nil || l.cut {
 		return
 	}

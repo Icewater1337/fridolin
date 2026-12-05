@@ -25,6 +25,12 @@ type SelfHealConfig struct {
 	// Critical lists the classes of failure that always go to the owner,
 	// never repaired alone (default: data_loss, security, money, outbound).
 	Critical []string `json:"critical,omitempty"`
+	// PauseAfterFailures pauses a scheduled agent after this many failed
+	// runs in a row (default 3), and SilentRunMinutes stops a brain run
+	// that wrote no log line (output or tool use) for this long (default
+	// 15). Both act only in mode "on"; "log" records what they would do.
+	PauseAfterFailures int `json:"pause_after_failures,omitempty"`
+	SilentRunMinutes   int `json:"silent_run_minutes,omitempty"`
 	// KeepDays is how long the attempt log is kept (default 30).
 	KeepDays int `json:"keep_days,omitempty"`
 }
@@ -39,6 +45,8 @@ const (
 	DefaultSelfHealBackoffMaxMinutes  = 240
 	DefaultSelfHealEscalateAfterHours = 24
 	DefaultSelfHealKeepDays           = 30
+	DefaultSelfHealPauseAfterFailures = 3
+	DefaultSelfHealSilentRunMinutes   = 15
 )
 
 func fillSelfHealDefaults(s *SelfHealConfig) {
@@ -57,6 +65,8 @@ func fillSelfHealDefaults(s *SelfHealConfig) {
 		{&s.BackoffMaxMinutes, DefaultSelfHealBackoffMaxMinutes},
 		{&s.EscalateAfterHours, DefaultSelfHealEscalateAfterHours},
 		{&s.KeepDays, DefaultSelfHealKeepDays},
+		{&s.PauseAfterFailures, DefaultSelfHealPauseAfterFailures},
+		{&s.SilentRunMinutes, DefaultSelfHealSilentRunMinutes},
 	} {
 		if *d.p == 0 {
 			*d.p = d.v
@@ -83,6 +93,8 @@ func (s SelfHealConfig) validate() error {
 		{"selfheal.backoff_max_minutes", s.BackoffMaxMinutes, 1, 7 * 24 * 60},
 		{"selfheal.escalate_after_hours", s.EscalateAfterHours, 1, 24 * 30},
 		{"selfheal.keep_days", s.KeepDays, 1, 3650},
+		{"selfheal.pause_after_failures", s.PauseAfterFailures, 1, 100},
+		{"selfheal.silent_run_minutes", s.SilentRunMinutes, 1, 24 * 60},
 	} {
 		if n.value < n.min || n.value > n.max {
 			return fmt.Errorf("%s must be between %d and %d, or 0 for the default, not %d", n.name, n.min, n.max, n.value)

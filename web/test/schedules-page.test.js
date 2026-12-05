@@ -84,10 +84,6 @@ function bridge(state) {
         { id: '20261022T054500-fedcba', trigger: 'schedule', started: '2026-10-22T05:45:00Z', duration_ms: 300, status: 'gated', exit_code: 0 },
       ];
     }
-    if (path.startsWith('/api/schedules/main/runs')) {
-      return [{ id: '20261022T060000-abcdef', agent: 'brief', status: 'failed', started: '2026-10-22T06:00:00Z', tool_calls: 5, tool_errors: 2, tools: { Bash: { calls: 3, failures: 2 }, Read: { calls: 2 } }, result: 'gave up' }];
-    }
-    if (/^\/api\/schedules\/[a-z]+\/runs/.test(path)) return [];
     const putPath = /^\/api\/schedules\/([a-z]+)\/([a-z-]+)$/.exec(path);
     if (putPath && method === 'PUT') { state.put = { brain: putPath[1], body: JSON.parse(init.body) }; return { status: 200, body: { status: 'saved' } }; }
     if (putPath && method === 'DELETE') { state.deleted = putPath[2]; return { status: 200, body: { status: 'removed' } }; }

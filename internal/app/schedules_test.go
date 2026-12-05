@@ -274,7 +274,8 @@ func TestScheduledAgentsThroughTheAPI(t *testing.T) {
 // switched off alone.
 func TestScheduledAgentsOnTheirSchedule(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, "")
+	// Its ticks jump hours ahead of the real run; the silent-run watcher would call that silent.
+	h := newHarness(t, `{"selfheal":{"mode":"off"}}`)
 	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
 		{Name: "often", When: "every 6h", Prompt: "Look around.", Report: manifest.ReportSilent, JitterMinutes: new(0)},
 		{Name: "skipper", When: "every 6h", Prompt: "Look around.", Report: manifest.ReportSilent, Missed: manifest.MissedSkip, JitterMinutes: new(0)},

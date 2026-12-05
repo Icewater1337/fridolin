@@ -231,7 +231,9 @@
     "escalate_after_hours": 12,
     "keep_days": 14,
     "max_attempts": 5,
-    "mode": "log"
+    "mode": "log",
+    "pause_after_failures": 4,
+    "silent_run_minutes": 20
   },
   "startup_checks": {
     "hint": "Restore the credentials from the backup.",

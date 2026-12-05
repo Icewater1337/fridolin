@@ -342,7 +342,7 @@ func (a *agents) setPaused(_ context.Context, brain, name string, paused bool) (
 			return false
 		}
 		st.Paused, changed = paused, true
-		st.PausedAt = time.Time{}
+		st.PausedAt, st.PausedBy = time.Time{}, ""
 		if paused {
 			st.PausedAt = time.Now()
 		}

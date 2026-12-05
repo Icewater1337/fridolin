@@ -1,0 +1,147 @@
+package app
+
+import (
+	"fmt"
+	"log"
+	"time"
+
+	brainruntime "github.com/Icewater1337/fridolin/internal/brain"
+	"github.com/Icewater1337/fridolin/internal/chat"
+	"github.com/Icewater1337/fridolin/internal/config"
+	"github.com/Icewater1337/fridolin/internal/sched"
+	"github.com/Icewater1337/fridolin/internal/selfheal"
+)
+
+// The self-heal watcher's hooks into the scheduled agents (docs/SELFHEAL.md):
+// a repeatedly failing agent is paused, a run gone silent is stopped, and
+// both are logged to the attempt log. Mode "off" does nothing, "log" only
+// records what would happen.
+
+// healLog adds r to the attempt log; a failure to write it is logged, never
+// raised: the watcher must not break a run.
+func (a *agents) healLog(r selfheal.Record) {
+	if err := a.b.selfhealStore().Add(r); err != nil {
+		log.Printf("self-heal: %v", err)
+	}
+}
+
+func healOutcome(cfg config.SelfHealConfig) string {
+	if cfg.Mode == "on" {
+		return selfheal.OutcomeOK
+	}
+	return selfheal.OutcomeDryRun
+}
+
+// healAfter is called when run r ended and was recorded in the history:
+// a successful manual run resumes an agent the watcher paused; a failed
+// one is logged, and pauses the agent once it failed
+// selfheal.pause_after_failures runs in a row.
+func (a *agents) healAfter(r sched.Run) {
+	cfg := a.b.cfgs.Get().SelfHeal
+	key := "scheduled_run:" + sched.Key(r.Brain, r.Agent)
+	if (r.Status == sched.StatusOK || r.Status == sched.StatusNothing) && r.Trigger == sched.TriggerManual {
+		// Undoing the watcher's own pause is allowed in any mode.
+		resumed := false
+		if err := a.store.Update(r.Brain, r.Agent, func(st *sched.AgentState) bool {
+			if !st.Paused || st.PausedBy != "selfheal" {
+				return false
+			}
+			st.Paused, st.PausedAt, st.PausedBy, resumed = false, time.Time{}, "", true
+			return true
+		}); err != nil {
+			log.Printf("self-heal: %v", err)
+		}
+		if resumed {
+			a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "resume", Outcome: selfheal.OutcomeOK,
+				Detail: "a manual run " + r.ID + " succeeded"})
+		}
+		return
+	}
+	if cfg.Mode == "off" || cfg.Mode == "" || r.Status != sched.StatusFailed {
+		return
+	}
+	detail := r.Error
+	if sig := r.ToolSignal(); sig != "" {
+		detail += " (" + sig + ")"
+	}
+	a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "failure", Outcome: selfheal.OutcomeFailed, Detail: detail})
+	runs, err := a.store.Runs(r.Brain, r.Agent, cfg.PauseAfterFailures+10)
+	if err != nil {
+		log.Printf("self-heal: %v", err)
+		return
+	}
+	statuses := make([]string, len(runs))
+	for i, run := range runs {
+		statuses[i] = run.Status
+	}
+	n := selfheal.ConsecutiveFailed(statuses)
+	if n < cfg.PauseAfterFailures {
+		return
+	}
+	paused := false
+	if err := a.store.Update(r.Brain, r.Agent, func(st *sched.AgentState) bool {
+		if st.Paused {
+			return false
+		}
+		paused = true
+		if cfg.Mode != "on" {
+			return false
+		}
+		st.Paused, st.PausedAt, st.PausedBy = true, time.Now(), "selfheal"
+		return true
+	}); err != nil {
+		log.Printf("self-heal: %v", err)
+		return
+	}
+	if paused {
+		a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "pause", Outcome: healOutcome(cfg),
+			Detail: fmt.Sprintf("%d failed runs in a row; it resumes after a successful manual run", n)})
+	}
+}
+
+// healSilent stops the brain runs that wrote no log line for
+// selfheal.silent_run_minutes (mode "on"; "log" notes them once). The run
+// ends as failed, which healAfter then counts.
+func (a *agents) healSilent(now time.Time) {
+	cfg := a.b.cfgs.Get().SelfHeal
+	if cfg.Mode == "off" || cfg.Mode == "" {
+		return
+	}
+	limit := time.Duration(cfg.SilentRunMinutes) * a.b.waits.runTimeoutUnit
+	a.mu.Lock()
+	var silent []*agentRun
+	for _, ar := range a.running {
+		if ar.run.Kind == sched.KindBrain && !ar.silentSeen && ar.log.Idle(now) > limit {
+			ar.silentSeen = true
+			silent = append(silent, ar)
+		}
+	}
+	a.mu.Unlock()
+	for _, ar := range silent {
+		key := "scheduled_run:" + sched.Key(ar.run.Brain, ar.run.Agent)
+		detail := fmt.Sprintf("no output or tool use for %d minutes", cfg.SilentRunMinutes)
+		if cfg.Mode == "on" && a.stopSilent(ar) {
+			a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "stop_silent", Outcome: selfheal.OutcomeOK, Detail: detail})
+		} else if cfg.Mode != "on" {
+			a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "stop_silent", Outcome: selfheal.OutcomeDryRun, Detail: detail})
+		}
+	}
+}
+
+// stopSilent stops ar's run in its brain's background lane, if that lane
+// runs it (not another agent's), and marks it so that it ends as failed.
+func (a *agents) stopSilent(ar *agentRun) bool {
+	br := a.b.brainMgr.Get(ar.run.Brain)
+	if br == nil {
+		return false
+	}
+	cur := br.Snapshot().Background
+	if cur == nil || cur.Chat != chat.ScheduleChatPrefix+ar.run.Agent || cur.Source != chat.SourceScheduled {
+		return false
+	}
+	a.mu.Lock()
+	ar.silentStop = true
+	a.mu.Unlock()
+	_, err := br.StopLaneRun(brainruntime.LaneBackground, cur.Started)
+	return err == nil
+}
