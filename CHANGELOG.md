@@ -33,6 +33,15 @@ for compatibility.
 
 ### Fixed
 
+- **Plaud Sync (0.13): Install update can no longer hang on "once the
+  sync is idle".** A sync that kept retrying a failing connection never
+  became idle, so a tapped update waited for hours and then installed from
+  the background, with Android's question appearing on its own. Now a
+  sync that only retries, or Bluetooth off, counts as idle, the update
+  installs at the latest a minute after the tap, and the screen says
+  "install requested" meanwhile. Reaches the phone through the in-app
+  update, which checks when the app is opened
+  ([docs/PLAUD.md](docs/PLAUD.md#updates)).
 - **Plaud Sync (0.12) pulls recordings again after a connect that timed
   out.** The SDK threw a NullPointerException when the app closed a link
   it did not hold; that aborted the check-in before it planned the next
