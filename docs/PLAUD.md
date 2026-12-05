@@ -107,6 +107,37 @@ below. A phone offline meanwhile keeps its transcripts and sends them later:
 with each check-in with the pin, and when the app is opened, it tries again
 what still waits, recordings to transcribe as well as transcripts to send.
 
+#### Audio
+
+A transcript alone loses what was said how. So a recording **longer than 5
+minutes** also sends its audio: the MP3 the app took off the pin (what Plaud's
+SDK exports; it is the file the app sends to Plaud for transcription too). The
+threshold is the app's own setting, **Send the audio too, for recordings
+longer than (minutes)**, 5 by default; a recording of exactly that length or
+shorter sends the transcript only, as before. The length is read from the
+transcript's last timestamp. Voice mode's recordings from the pin go to the
+voice brain as before, without audio.
+
+The audio goes first, to `/_fridolin/devices/plaud/audio` (a JWT of its own,
+naming the recording, the format and the audio's SHA-256), and is kept in the
+same folder as the transcript (`<data_dir>/plaud/inbox/<start>.mp3`); the
+transcript follows. When the transcript is handed over, the audio comes
+with it as a second attachment next to the `.txt`, under the same name but
+for the extension (`YYYY-MM-DD - Phone recording - phone_<start>.mp3`), and
+the message says so. Up to 256 MB of audio is taken (a 1-hour MP3 is some 30
+MB); the site's request timeout is 15 minutes and the app gives an upload 8,
+so a very slow network fails the upload rather than hanging.
+
+If the audio cannot be sent, the transcript must still arrive. The app tries
+the audio on three passes (a network failure may pass); a no from Fridolin, such as
+a file over the limit, is not tried again. Then the transcript goes with a
+flag, and the message to the brain says *The original audio is missing: the
+phone could not upload it*. The audio itself is still in the phone's
+`Documents/PlaudSync`. The brain can then ask you for it.
+
+Fridolin does not delete the audio kept in `plaud/inbox/` (`phone_dir` is
+yours to clean up too); the brain's copy is in its inbox until it files it.
+
 The card lists the paired phones; **Unpair** refuses a phone's uploads from
 then on. The developer keys are inside the app too, so keep the APK to
 yourself; the key a phone pairs with is not.
@@ -120,7 +151,7 @@ phone is paired), or ask the core brain, which has `plaud_app_update` and
 
 1. Fridolin builds the app as above. The build's versionCode is past the
    build before and past what each phone runs; its versionName is the
-   source's (`0.12`). Fridolin keeps it with its SHA-256 and the certificate
+   source's (`0.14`). Fridolin keeps it with its SHA-256 and the certificate
    it is signed with (`<data_dir>/plaud/app/release.json`).
 2. Only when the app is opened (never at a background check-in), the app asks for the release through the
    site, at `/_fridolin/devices/app/release` with a JWT (aud
@@ -471,7 +502,9 @@ transcript to the `plaud` folder of that brain's media inbox,
 `~/.fridolin/media/<brain id>/plaud/` (as
 `YYYY-MM-DD - <name> - <Plaud ID>.txt`, by the day it was recorded; a
 recording handed over again rewrites its file rather than adding a copy),
-and gives it to the brain like a WhatsApp attachment. The message with it
+and gives it to the brain like a WhatsApp attachment; when the phone app
+sent the recording's audio too ([Audio](#audio)), that is attached as a second
+file next to the `.txt`. The message with it
 starts with a fixed line, `[Plaud] New recording "<name>" (<when>,
 <duration>)…`, so skills can recognise it, and then gives an instruction:
 `plaud.message` (`{name}`, `{when}` and `{duration}` are filled in), or a

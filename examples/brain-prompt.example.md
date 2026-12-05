@@ -119,7 +119,7 @@ of each. The inbox is staging only — move files somewhere sensible:
 
 - audio or video whose content matters → `skills/transcription.md`
 - a message from **plaud** (it starts with `[Plaud] New recording`) →
-  `skills/plaud.md`
+  `skills/plaud.md` (a long recording's audio is a second attachment: file it with the transcript)
 - photos, clips, voice memos kept as-is → `skills/media-management.md`
 - formal documents (PDFs, spreadsheets, contracts) → `documents/<category>/`
 

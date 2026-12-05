@@ -69,6 +69,23 @@ object SyncPolicy {
 
     fun seconds(n: Int) = n.coerceIn(MIN_SECONDS, MAX_SECONDS)
 
+    /** Audio goes to Fridolin with a recording longer than this many minutes (docs/PLAUD.md, "Audio"). */
+    const val DEFAULT_AUDIO_MINUTES = 5
+    const val MAX_AUDIO_MINUTES = 24 * 60
+    /** Passes that may fail to upload a recording's audio before its transcript goes without it. */
+    const val AUDIO_TRIES = 3
+
+    fun audioMinutes(n: Int) = n.coerceIn(1, MAX_AUDIO_MINUTES)
+
+    private val segmentEnd = Regex("""(?m)^\[[0-9:]+ - ([0-9:]+)]""")
+
+    /** The recording's length in seconds: the end of the last "[mm:ss - mm:ss]" line of its transcript; null without one. */
+    fun transcriptSeconds(transcript: String): Int? = segmentEnd.findAll(transcript).lastOrNull()?.groupValues?.get(1)
+        ?.split(':')?.fold(0) { acc, part -> acc * 60 + (part.toIntOrNull() ?: return null) }
+
+    /** Whether the audio goes along: only a recording longer than [minutes] (so 5 minutes exactly is transcript only). */
+    fun wantsAudio(transcript: String, minutes: Int) = (transcriptSeconds(transcript) ?: 0) > minutes * 60
+
     /** Time between check-ins while the pin is in range; null in instant mode, where the link stays. */
     fun interval(mode: SyncMode, seconds: Int, voice: Boolean): Long? {
         val s = when (mode) {

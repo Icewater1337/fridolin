@@ -8,6 +8,18 @@ for compatibility.
 
 ## Unreleased
 
+### Added
+
+- **Plaud Sync (0.14) sends the audio of long recordings too.** A
+  recording longer than 5 minutes (a setting in the app) now reaches the
+  brain with its MP3 as a second attachment next to the transcript, so the
+  brain can file both under the same name. Shorter ones are transcript only,
+  as before. Fridolin takes up to 256 MB of audio per recording. If the
+  audio cannot be uploaded the transcript still arrives, with a note
+  that the audio is missing. Update the brain's `skills/plaud.md` to file
+  the audio ([docs/PLAUD.md](docs/PLAUD.md#audio)). Rebuild the phone app
+  and open it once to get the update.
+
 ### Changed
 
 - **Voice from your Plaud phone counts as your own chat for errands, and
