@@ -168,8 +168,6 @@ class SyncService : Service() {
     private val updating = RunAgain()
     // A check for updates, and an install, that the app's opening asked for, still to come
     private var updateForced = false
-    /** The owner tapped Install in the app: the only thing that installs an update. */
-    private var installRequested = false
     private val pendingDir by lazy { File(filesDir, "pending").apply { mkdirs() } }
     // Transcripts waiting to reach Fridolin (Fridolin.kt), when the app was built for it
     private val outboxDir by lazy { File(filesDir, "outbox").apply { mkdirs() } }
@@ -279,8 +277,10 @@ class SyncService : Service() {
                 if (t == Trigger.OPENED) scope.launch { updates(true) }
             }
             ACTION_INSTALL_UPDATE -> {
-                installRequested = true
+                Updater.tap(this)
                 installUpdate()
+                // A busy sync is waited for only so long.
+                scope.launch { delay(UpdatePolicy.TAP_WAIT_MS); installUpdate() }
             }
             ACTION_UNPAIR -> unpair()
             ACTION_ASK -> intent.getStringExtra(EXTRA_TEXT)?.let { queueQuestion(it) }
@@ -358,17 +358,20 @@ class SyncService : Service() {
      * Installs a build that was fetched, unless that would cut something off: the update ends this
      * process. Not while the app looks for the pin, connects to it, fetches from it or the pin
      * records, nor while an answer is read aloud; the link itself may stay up in instant mode, and
-     * the new version connects again. Only after the owner's tap ([installRequested]); called again
+     * the new version connects again. Only after the owner's tap (the tap, [Updater.tap]); called again
      * whenever the sync goes idle, so a tap during a busy sync installs once it is idle.
      */
     private fun installUpdate() {
-        if (!installRequested || !Fridolin.enabled || connecting || searching || leaving || exporting != null || queue.isNotEmpty() || recordingSid != null || speaker.busy) return
-        if (connected && SyncPrefs.mode(this) != SyncMode.INSTANT) return
-        installRequested = false
+        if (!Fridolin.enabled) return
+        val now = System.currentTimeMillis()
+        val bt = getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled != false
+        val transfer = exporting != null || queue.isNotEmpty() || speaker.busy
+        val linking = connecting || searching || leaving || recordingSid != null || (connected && SyncPrefs.mode(this) != SyncMode.INSTANT)
+        if (!UpdatePolicy.mayInstall(Updater.tappedAt(this), now, transfer, linking, misses > 0, bt)) return
         scope.launch(Dispatchers.IO) {
             if (!Updater.due(this@SyncService, forced = true)) return@launch
-            AppLog.i("update: the owner asked and the sync is idle, installing")
-            Updater.install(this@SyncService)
+            AppLog.i("update: the owner asked, installing")
+            Updater.install(this@SyncService) // clears the tap
         }
     }
 
@@ -891,7 +894,15 @@ class SyncService : Service() {
                     if (Fridolin.enabled && VoicePrefs.enabled(this@SyncService)) {
                         if (SpeechText.question(text).isBlank()) AppLog.i("voice: nothing said in $name, so nothing sent")
                         else writePin(name, text)
-                    } else if (Fridolin.enabled) File(outboxDir, "$name.txt").writeBytes(text.toByteArray())
+                    } else if (Fridolin.enabled) {
+                        // A long recording's audio goes along (docs/PLAUD.md, "Audio"): in the outbox before the
+                        // transcript, which is what the upload pass looks for.
+                        if (SyncPolicy.wantsAudio(text, SyncPrefs.audioMinutes(this@SyncService))) {
+                            mp3.copyTo(File(outboxDir, "$name.mp3.part"), overwrite = true)
+                            check(File(outboxDir, "$name.mp3.part").renameTo(File(outboxDir, "$name.mp3"))) { "could not keep $name.mp3 for upload" }
+                        }
+                        File(outboxDir, "$name.txt").writeBytes(text.toByteArray())
+                    }
                 }
                 AppLog.i("transcript saved: $name.txt")
                 if (!mp3.delete()) {
@@ -930,10 +941,34 @@ class SyncService : Service() {
     }
 
     private suspend fun uploadPass() {
-        for (txt in outboxDir.listFiles().orEmpty().sortedBy { it.name }) {
+        for (txt in outboxDir.listFiles { f -> f.name.endsWith(".txt") }.orEmpty().sortedBy { it.name }) {
+            val name = txt.nameWithoutExtension
+            // The audio first, so Fridolin has it when the transcript arrives. If it cannot be sent
+            // the transcript goes without it and says so: the audio stays in Documents/PlaudSync.
+            val mp3 = File(outboxDir, "$name.mp3")
+            val gaveUp = File(outboxDir, "$name.audio-missing")
+            if (mp3.exists()) {
+                try {
+                    withContext(Dispatchers.IO) { Fridolin.uploadAudio(this@SyncService, name, mp3) }
+                    mp3.delete()
+                    AppLog.i("sent $name.mp3 to Fridolin (${mp3.length() / 1024} KB)")
+                } catch (e: Exception) {
+                    SyncPrefs.addAudioTry(this, name)
+                    // A no (too big, refused) does not change by trying again; a network failure may.
+                    val no = e is Fridolin.Refused && e.code != 401 && e.code < 500 && e.code != 429
+                    if (!no && SyncPrefs.audioTries(this, name) < SyncPolicy.AUDIO_TRIES) {
+                        AppLog.i("sending $name.mp3 to Fridolin failed, will retry: ${e.message}")
+                        break
+                    }
+                    AppLog.i("sending $name.mp3 to Fridolin failed, its transcript goes without it: ${e.message}")
+                    check(mp3.renameTo(gaveUp)) { "could not note that $name.mp3 is missing" }
+                }
+            }
             try {
-                withContext(Dispatchers.IO) { Fridolin.upload(this@SyncService, txt.nameWithoutExtension, txt.readBytes()) }
+                withContext(Dispatchers.IO) { Fridolin.upload(this@SyncService, name, txt.readBytes(), audioMissing = gaveUp.exists()) }
                 txt.delete()
+                gaveUp.delete()
+                SyncPrefs.clearAudioTries(this, name)
                 AppLog.i("sent ${txt.name} to Fridolin")
             } catch (e: Fridolin.Refused) {
                 // Longer than Fridolin takes: trying again would not change that, and it must not

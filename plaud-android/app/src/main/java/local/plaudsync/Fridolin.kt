@@ -7,8 +7,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.File
 import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
@@ -46,6 +48,10 @@ object Fridolin {
     private val http = OkHttpClient.Builder().callTimeout(60, TimeUnit.SECONDS).build()
     // A build is megabytes: it may take minutes on a slow network, as long as bytes keep coming.
     private val download = http.newBuilder().callTimeout(15, TimeUnit.MINUTES).readTimeout(60, TimeUnit.SECONDS).build()
+
+    // Audio is tens of MB: minutes on a slow network. Under 10 minutes in all, since the upload's JWT
+    // must still be current when the site and Fridolin check it after the body (the JWT lives 590 s).
+    private val audioClient = http.newBuilder().callTimeout(8, TimeUnit.MINUTES).readTimeout(2, TimeUnit.MINUTES).writeTimeout(60, TimeUnit.SECONDS).build()
 
     /** An answer other than 2xx from the site, with its reason. */
     class Refused(val code: Int, message: String) : Exception(message)
@@ -179,15 +185,29 @@ object Fridolin {
     private fun voiceJwk(): JSONObject = jwkOf(voiceKeys().second)
 
     /** Uploads one transcript, pairing first if need be. Throws when it did not arrive. */
-    fun upload(ctx: Context, name: String, text: ByteArray) {
+    fun upload(ctx: Context, name: String, text: ByteArray, audioMissing: Boolean = false) {
         val device = device(ctx) ?: pair(ctx)
         val now = System.currentTimeMillis() / 1000
         val sha256 = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest(text))
         val jwt = sign(
             JSONObject().put("iss", device).put("aud", "fridolin:plaud-transcript")
                 .put("iat", now).put("exp", now + 300).put("name", name).put("sha256", sha256)
+                .apply { if (audioMissing) put("audio", "missing") } // the audio could not be uploaded: Fridolin tells the brain
         )
         unpairedOn401(ctx) { post("/_fridolin/devices/plaud/transcripts", text.toRequestBody("text/plain; charset=utf-8".toMediaType()), jwt) }
+    }
+
+    /** Uploads the audio of recording [name] (an mp3), pairing first if need be; send it before the transcript. Throws when it did not arrive. */
+    fun uploadAudio(ctx: Context, name: String, mp3: File) {
+        val device = device(ctx) ?: pair(ctx)
+        val now = System.currentTimeMillis() / 1000
+        val md = MessageDigest.getInstance("SHA-256")
+        mp3.inputStream().use { input -> val buf = ByteArray(64 * 1024); while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) } }
+        val jwt = sign(
+            JSONObject().put("iss", device).put("aud", "fridolin:plaud-audio").put("iat", now).put("exp", now + 590)
+                .put("name", name).put("ext", "mp3").put("sha256", b64.encodeToString(md.digest()))
+        )
+        unpairedOn401(ctx) { post("/_fridolin/devices/plaud/audio", mp3.asRequestBody("audio/mpeg".toMediaType()), jwt, audioClient) }
     }
 
     private fun pair(ctx: Context): String {
@@ -204,10 +224,10 @@ object Fridolin {
     }
 
     /** The site's errors are Fridolin's own words; any other body (a proxy's page) is left out. */
-    private fun post(path: String, body: RequestBody, bearer: String?): JSONObject {
+    private fun post(path: String, body: RequestBody, bearer: String?, client: OkHttpClient = http): JSONObject {
         val req = Request.Builder().url(BuildConfig.SITE_URL.trimEnd('/') + path).post(body)
             .apply { if (bearer != null) header("Authorization", "Bearer $bearer") }.build()
-        http.newCall(req).execute().use { r ->
+        client.newCall(req).execute().use { r ->
             val json = runCatching { JSONObject(r.body.string()) }.getOrNull()
             if (!r.isSuccessful) throw Refused(r.code, "HTTP ${r.code}" + (json?.optString("error")?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""))
             return json ?: JSONObject()

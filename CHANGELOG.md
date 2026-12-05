@@ -10,18 +10,28 @@ for compatibility.
 
 ### Added
 
-- **A self-heal doctor checks hourly for what events miss (off unless
-  `selfheal.mode` is `log` or `on`).** It records a node offline for 3
+- **A self-heal doctor checks hourly for what events miss (not when
+  `selfheal.mode` is `off`).** It records a node offline for 3
   hours and a FrIDE inbox thread queued for 6 on the dashboard's
   self-heal list, once a day each. It fixes nothing yet and never merges
   a pull request ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
+- **Plaud Sync (0.14) sends the audio of long recordings too.** A
+  recording longer than 5 minutes (a setting in the app) now reaches the
+  brain with its MP3 as a second attachment next to the transcript, so the
+  brain can file both under the same name. Shorter ones are transcript only,
+  as before. Fridolin takes up to 256 MB of audio per recording. If the
+  audio cannot be uploaded the transcript still arrives, with a note
+  that the audio is missing. Update the brain's `skills/plaud.md` to file
+  the audio ([docs/PLAUD.md](docs/PLAUD.md#audio)). Rebuild the phone app
+  and open it once to get the update.
+
 - **A scheduled run's log and record say which tools failed.** A failed
   tool call now shows in the run's log as `⚠️ Tool failed: <tool>:
   <first line>` (secrets scrubbed), and each run in the history keeps its
   tool calls and failures, per tool (`tool_calls`, `tool_errors`, `tools`,
   `last_failed_tool`); the Schedules page shows them on each run. Works
   for Claude and Codex runs (#858).
-- **A self-heal watcher's log and settings (off by default).** The new
+- **A self-heal watcher's log and settings (on by default).** The new
   `selfheal` settings say when a failure goes to you (critical classes,
   too many failed repairs, over 24 hours) and how repairs back off, and
   `GET /api/selfheal` lists the failures and repair attempts it logged.
@@ -50,6 +60,15 @@ for compatibility.
 
 ### Fixed
 
+- **Plaud Sync (0.13): Install update can no longer hang on "once the
+  sync is idle".** A sync that kept retrying a failing connection never
+  became idle, so a tapped update waited for hours and then installed from
+  the background, with Android's question appearing on its own. Now a
+  sync that only retries, or Bluetooth off, counts as idle, the update
+  installs at the latest a minute after the tap, and the screen says
+  "install requested" meanwhile. Reaches the phone through the in-app
+  update, which checks when the app is opened
+  ([docs/PLAUD.md](docs/PLAUD.md#updates)).
 - **Plaud Sync (0.12) pulls recordings again after a connect that timed
   out.** The SDK threw a NullPointerException when the app closed a link
   it did not hold; that aborted the check-in before it planned the next
@@ -74,6 +93,19 @@ for compatibility.
   owner is asked only for a specific time between 08:00 and 17:00. With
   `errands.calendar` off, the errand tells the owner so instead of telling
   the person it sees no free times, and `contact_person` warns.
+
+- **A `git config --global` on the core's machine no longer stops every
+  brain.** The core binds `~/.gitconfig` (and any single file in
+  `sandbox.allow_paths`) into its container file by file. Git rewrites
+  that file by renaming a new one over it, and Docker keeps the bind on
+  the old file, whose last name is gone. bubblewrap then refused it
+  (`Can't bind mount … .gitconfig … No such file or directory`), and
+  every run, scheduled agents included, failed at its start until the
+  core restarted. A run now goes without such a file, the log says so,
+  and the owner gets one message naming the file and the fix,
+  `docker restart fridolin-core`. The core does not restart itself:
+  a restart while a bound file is missing on the host fails, and the core
+  would then not start at all.
 
 - **A FrIDE instance that runs on two nodes no longer refuses replies.**
   The core starts no second copy beside one that runs or starts, even

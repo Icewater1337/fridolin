@@ -62,6 +62,8 @@ func catalogue() []struct{ name, text string } {
 		{"plaudExpiredAlert", outboundmsg.PlaudExpiredAlert},
 		{"calendarGrantBrokenAlert(revoked)", outboundmsg.CalendarGrantBrokenAlert("Family", true)},
 		{"calendarGrantBrokenAlert(reconsent)", outboundmsg.CalendarGrantBrokenAlert("Family", false)},
+		{"hostFileReplacedAlert(one)", outboundmsg.HostFileReplacedAlert([]string{"~/.gitconfig"})},
+		{"hostFileReplacedAlert(two)", outboundmsg.HostFileReplacedAlert([]string{"~/.gitconfig", "~/shared/notes.md"})},
 		{"fleetGroupNotice", outboundmsg.FleetGroupNotice},
 		{"fleetReply(false)", outboundmsg.FleetReply(false, nil, fleetNow)},
 		{"fleetReply(true, none)", outboundmsg.FleetReply(true, nil, fleetNow)},
