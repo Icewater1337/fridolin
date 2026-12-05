@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Icewater1337/fridolin/internal/audit"
 	"github.com/Icewater1337/fridolin/internal/textx"
 )
 
@@ -47,6 +48,32 @@ type streamContent struct {
 	Text  string          `json:"text"`
 	Name  string          `json:"name"`
 	Input json.RawMessage `json:"input"`
+	// ID names a tool_use; a tool_result carries it as ToolUseID.
+	ID        string          `json:"id"`
+	ToolUseID string          `json:"tool_use_id"`
+	IsError   bool            `json:"is_error"`
+	Content   json.RawMessage `json:"content"`
+	// Failed is set by the Codex adapter on a tool_use whose item failed:
+	// what it failed with.
+	Failed string `json:"-"`
+}
+
+// toolResultText is the text of a tool_result's content, a string or a
+// list of text blocks.
+func toolResultText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var blocks []streamContent
+	if json.Unmarshal(raw, &blocks) != nil {
+		return ""
+	}
+	var parts []string
+	for _, b := range blocks {
+		parts = append(parts, b.Text)
+	}
+	return strings.Join(parts, "\n")
 }
 
 type askInput struct {
@@ -203,13 +230,33 @@ type streamParser struct {
 	codex    codexStream
 	agy      antigravityStream
 	sink     StreamSink
-	done     bool            // the first result arrived
-	result   string          // the first result's
-	lastText string          // the last text the model wrote
-	asked    bool            // a question went out
-	err      error           // the run's error result
-	usage    Usage           // what the result says the run cost
-	unknown  map[string]bool // the event types logged as unknown
+	done     bool                // the first result arrived
+	result   string              // the first result's
+	lastText string              // the last text the model wrote
+	asked    bool                // a question went out
+	err      error               // the run's error result
+	usage    Usage               // what the result says the run cost
+	unknown  map[string]bool     // the event types logged as unknown
+	toolIDs  map[string]string   // tool_use id -> tool name
+	tools    map[string]ToolStat // calls and failures by tool
+	lastFail string              // the last tool that failed
+}
+
+// toolFailed counts a failure of tool and logs it: its first line of
+// error text, scrubbed, since tool output can hold secrets.
+func (p *streamParser) toolFailed(tool, text string) {
+	if tool == "AskUserQuestion" {
+		return // a -p run always answers it with an error: that is no failure
+	}
+	st := p.tools[tool]
+	st.Failures++
+	p.tools[tool], p.lastFail = st, tool
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	msg := "⚠️ Tool failed: " + tool
+	if line != "" {
+		msg += ": " + textx.Truncate(audit.Scrub(line), 200)
+	}
+	p.sink.Log(msg)
 }
 
 // event handles one line of the output. Lines that are no JSON object,
@@ -251,6 +298,18 @@ func (p *streamParser) event(line []byte) {
 				}
 			case "tool_use":
 				p.sink.Log("🔧 Tool: " + content.Name)
+				if p.tools == nil {
+					p.tools, p.toolIDs = map[string]ToolStat{}, map[string]string{}
+				}
+				st := p.tools[content.Name]
+				st.Calls++
+				p.tools[content.Name] = st
+				if content.ID != "" {
+					p.toolIDs[content.ID] = content.Name
+				}
+				if content.Failed != "" {
+					p.toolFailed(content.Name, content.Failed)
+				}
 				if content.Name == "AskUserQuestion" {
 					// Only a question on its way counts as asked.
 					if question := AskQuestion(content.Input); question != "" && p.sink.Question(question) {
@@ -299,9 +358,26 @@ func (p *streamParser) event(line []byte) {
 		p.sink.Log("✅ Result: " + textx.Truncate(p.result, 2000))
 		p.sink.Result(p.outcome())
 
-	case "user", "system":
-		// Tool results, and the CLI's own notes (its settings, a
-		// compaction): nothing the run says.
+	case "user":
+		// Tool results: only a failed one is logged and counted.
+		if event.Message != nil {
+			for _, c := range event.Message.Content {
+				if c.Type == "tool_result" && c.IsError {
+					name := p.toolIDs[c.ToolUseID]
+					if name == "" {
+						name = "unknown"
+					}
+					if p.tools == nil {
+						p.tools = map[string]ToolStat{}
+					}
+					p.toolFailed(name, toolResultText(c.Content))
+				}
+			}
+		}
+
+	case "system":
+		// The CLI's own notes (its settings, a compaction): nothing the
+		// run says.
 
 	default:
 		// A kind of event the bridge does not know, from a newer CLI say.
@@ -320,7 +396,7 @@ func (p *streamParser) event(line []byte) {
 // outcome is the run's outcome once its output ended.
 func (p *streamParser) outcome() Result {
 	if p.err != nil {
-		return Result{Err: p.err, Asked: p.asked, Usage: p.usage, LastText: p.lastText}
+		return Result{Err: p.err, Asked: p.asked, Usage: p.usage, LastText: p.lastText, Tools: p.tools, LastFailedTool: p.lastFail}
 	}
 	// A -p run is stateless and nobody answers its AskUserQuestion, so the
 	// model goes on after asking, often to an answer of its own ("I booked
@@ -332,5 +408,5 @@ func (p *streamParser) outcome() Result {
 		}
 		return Result{Err: ErrNoResult}
 	}
-	return Result{Text: p.result, Asked: p.asked, Usage: p.usage}
+	return Result{Text: p.result, Asked: p.asked, Usage: p.usage, Tools: p.tools, LastFailedTool: p.lastFail}
 }

@@ -80,9 +80,11 @@ func (s *codexStream) event(line []byte) streamEvent {
 			Message string `json:"message"`
 		} `json:"error"`
 		Item struct {
-			Type  string `json:"type"`
-			Text  string `json:"text"`
-			Phase string `json:"phase"`
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Phase    string `json:"phase"`
+			Status   string `json:"status"`
+			ExitCode *int   `json:"exit_code"`
 		} `json:"item"`
 		Usage *streamUsage `json:"usage"`
 	}
@@ -97,7 +99,13 @@ func (s *codexStream) event(line []byte) streamEvent {
 			}
 			return streamEvent{Type: "assistant", Message: &streamMsg{Content: []streamContent{{Type: "text", Text: e.Item.Text}}}}
 		}
-		return streamEvent{Type: "assistant", Message: &streamMsg{Content: []streamContent{{Type: "tool_use", Name: e.Item.Type}}}}
+		var failed string
+		if e.Item.Status == "failed" {
+			failed = "status failed"
+		} else if e.Item.ExitCode != nil && *e.Item.ExitCode != 0 {
+			failed = fmt.Sprintf("exit code %d", *e.Item.ExitCode)
+		}
+		return streamEvent{Type: "assistant", Message: &streamMsg{Content: []streamContent{{Type: "tool_use", Name: e.Item.Type, Failed: failed}}}}
 	case "turn.completed":
 		return streamEvent{Type: "result", Result: s.text, Usage: e.Usage}
 	case "error":

@@ -10,6 +10,12 @@ for compatibility.
 
 ### Added
 
+- **A scheduled run's log and record say which tools failed.** A failed
+  tool call now shows in the run's log as `⚠️ Tool failed: <tool>:
+  <first line>` (secrets scrubbed), and each run in the history keeps its
+  tool calls and failures, per tool (`tool_calls`, `tool_errors`, `tools`,
+  `last_failed_tool`); the Schedules page shows them on each run. Works
+  for Claude and Codex runs (#858).
 - **A self-heal watcher's log and settings (on by default).** The new
   `selfheal` settings say when a failure goes to you (critical classes,
   too many failed repairs, over 24 hours) and how repairs back off, and
