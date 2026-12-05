@@ -52,6 +52,26 @@ object UpdatePolicy {
     /** A build Android refused is tried again after this long, or when the app is opened. */
     const val RETRY_MS = 6 * 3600_000L
 
+    /** After a tap on Install, a busy sync is waited for this long at most; then the update installs anyway. */
+    const val TAP_WAIT_MS = 60_000L
+    /** A tap older than this is stale (the app was killed meanwhile): nothing installs from it. */
+    const val TAP_VALID_MS = 10 * 60_000L
+
+    /** Whether a tap made at [tappedAt] (0: none) still counts; the screen and [mayInstall] agree on it. */
+    fun tapLive(tappedAt: Long, now: Long) = tappedAt > 0 && now - tappedAt in 0 until TAP_VALID_MS
+
+    /**
+     * Whether the tap on Install, made at [tappedAt] (0: none), installs now. [transfer]: a download from
+     * the pin, a queued one or an answer read aloud, which an update would cut off. [linking]: connecting,
+     * searching or letting go; it counts as idle while the sync is only retrying ([retrying]) or
+     * Bluetooth is off, since it would never end then. After [TAP_WAIT_MS] nothing holds it back.
+     */
+    fun mayInstall(tappedAt: Long, now: Long, transfer: Boolean, linking: Boolean, retrying: Boolean, bluetoothOn: Boolean): Boolean {
+        val waited = now - tappedAt
+        if (!tapLive(tappedAt, now)) return false
+        return waited >= TAP_WAIT_MS || (!transfer && (!linking || retrying || !bluetoothOn))
+    }
+
     fun due(lastCheck: Long, now: Long, forced: Boolean) = forced || now - lastCheck >= CHECK_EVERY_MS || now < lastCheck
 
     enum class Fetch { NONE, OTHER_KEY, DOWNLOAD }

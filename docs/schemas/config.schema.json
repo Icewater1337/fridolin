@@ -314,7 +314,7 @@
       "additionalProperties": false,
       "description": "The self-heal watcher (docs/SELFHEAL.md): a failure goes to a repair step before it reaches the owner. Off by default.",
       "properties": {
-        "mode": {"type": "string", "enum": ["off", "log", "on"], "description": "off: nothing recorded or done; log: failures and what repair would do are recorded, nothing is done; on: repair acts. Default off."},
+        "mode": {"type": "string", "enum": ["off", "log", "on"], "description": "off: nothing recorded or done; log: failures and what repair would do are recorded, nothing is done; on: repair acts. Default on."},
         "max_attempts": {"type": "integer", "minimum": 0, "maximum": 20, "description": "The repairs tried for one failure. Default 3."},
         "backoff_seconds": {"type": "integer", "minimum": 0, "maximum": 86400, "description": "The wait before the second attempt; each next one waits twice as long. Default 60."},
         "backoff_max_minutes": {"type": "integer", "minimum": 0, "maximum": 10080, "description": "The longest wait between attempts. Default 240."},

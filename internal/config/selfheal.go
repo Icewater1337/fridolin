@@ -6,11 +6,11 @@ import (
 )
 
 // SelfHealConfig is the self-heal watcher (internal/selfheal): a failure
-// goes to a repair step before it reaches the owner. Off by default.
+// goes to a repair step before it reaches the owner. On by default.
 type SelfHealConfig struct {
-	// Mode is "off" (default: nothing is recorded or done), "log" (every
+	// Mode is "off" (nothing is recorded or done), "log" (every
 	// failure and what repair would do is recorded, nothing is done, the
-	// owner is told as before) or "on" (repair acts, and the owner is told
+	// owner is told as before) or "on" (the default: repair acts, and the owner is told
 	// only what Escalate says).
 	Mode string `json:"mode,omitempty"`
 	// MaxAttempts bounds the repairs tried for one failure (default 3).
@@ -51,7 +51,7 @@ const (
 
 func fillSelfHealDefaults(s *SelfHealConfig) {
 	if s.Mode == "" {
-		s.Mode = "off"
+		s.Mode = "on"
 	}
 	if s.Critical == nil {
 		s.Critical = slices.Clone(SelfHealClasses)
