@@ -320,7 +320,9 @@
         "backoff_max_minutes": {"type": "integer", "minimum": 0, "maximum": 10080, "description": "The longest wait between attempts. Default 240."},
         "escalate_after_hours": {"type": "integer", "minimum": 0, "maximum": 720, "description": "Tell the owner of a failure still unrepaired after this long. Default 24."},
         "critical": {"type": "array", "items": {"type": "string", "enum": ["data_loss", "security", "money", "outbound"]}, "description": "The classes of failure that always go to the owner. Default all four."},
-        "keep_days": {"type": "integer", "minimum": 0, "maximum": 3650, "description": "Drop log records older than this. Default 30."}
+        "keep_days": {"type": "integer", "minimum": 0, "maximum": 3650, "description": "Drop log records older than this. Default 30."},
+        "pause_after_failures": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Pause a scheduled agent after this many failed runs in a row (mode on). Default 3."},
+        "silent_run_minutes": {"type": "integer", "minimum": 0, "maximum": 1440, "description": "Stop a brain run that wrote no log line for this long (mode on). Default 15."}
       }
     },
     "calls": {

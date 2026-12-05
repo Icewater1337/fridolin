@@ -145,3 +145,19 @@ func TestEngine(t *testing.T) {
 		t.Fatalf("off logs nothing: %v", h)
 	}
 }
+
+func TestConsecutiveFailed(t *testing.T) {
+	for _, c := range []struct {
+		in   []string
+		want int
+	}{
+		{nil, 0},
+		{[]string{"failed", "failed", "ok", "failed"}, 2},
+		{[]string{"failed", "stopped", "failed", "nothing", "failed"}, 2},
+		{[]string{"ok", "failed"}, 0},
+	} {
+		if got := ConsecutiveFailed(c.in); got != c.want {
+			t.Errorf("%v: %d, want %d", c.in, got, c.want)
+		}
+	}
+}

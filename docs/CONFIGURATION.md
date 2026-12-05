@@ -1881,6 +1881,8 @@ recorded and goes to a repair step before it reaches you. On by default.
 | `escalate_after_hours` | `24` | a failure still unrepaired after this long goes to you |
 | `critical` | all four | classes that always go to you, never repaired alone: `data_loss`, `security`, `money`, `outbound` |
 | `keep_days` | `30` | how long the log is kept |
+| `pause_after_failures` | `3` | a scheduled agent that failed this many runs in a row is paused (`on`), or the pause is only logged (`log`) |
+| `silent_run_minutes` | `15` | a brain run that wrote no log line (text or tool use) for this long is stopped (`on`) or the stop is only logged (`log`) |
 
 ### `schedules`
 

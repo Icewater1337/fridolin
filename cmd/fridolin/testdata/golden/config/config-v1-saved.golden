@@ -229,6 +229,8 @@
       "data_loss",
       "security"
     ],
+    "pause_after_failures": 4,
+    "silent_run_minutes": 20,
     "keep_days": 14
   },
   "schedules": {
