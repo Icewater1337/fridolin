@@ -473,3 +473,50 @@ func (c *Client) LatestIssue(ctx context.Context, token, repo string) (*Issue, e
 	}
 	return &got[0], nil
 }
+
+// WorkflowRun is a GitHub Actions run of a pull request, as Runs lists it.
+type WorkflowRun struct {
+	ID         int64     `json:"id"`
+	Name       string    `json:"name"`
+	Branch     string    `json:"head_branch"`
+	SHA        string    `json:"head_sha"`
+	URL        string    `json:"html_url"`
+	Attempt    int       `json:"run_attempt"`
+	Status     string    `json:"status"`
+	Conclusion string    `json:"conclusion"`
+	Updated    time.Time `json:"updated_at"`
+}
+
+// Runs lists repo's newest 50 workflow runs of pull requests, newest first
+// (GET /repos/{owner}/{repo}/actions/runs).
+func (c *Client) Runs(ctx context.Context, token, repo string) ([]WorkflowRun, error) {
+	if _, _, err := SplitRepo(repo); err != nil {
+		return nil, err
+	}
+	var got struct {
+		Runs []WorkflowRun `json:"workflow_runs"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/repos/"+repo+"/actions/runs?event=pull_request&per_page=50", token, nil, http.StatusOK, &got); err != nil {
+		return nil, err
+	}
+	return got.Runs, nil
+}
+
+// RerunFailed reruns the failed jobs of run id (POST
+// /repos/{owner}/{repo}/actions/runs/{id}/rerun-failed-jobs).
+func (c *Client) RerunFailed(ctx context.Context, token, repo string, id int64) error {
+	if _, _, err := SplitRepo(repo); err != nil {
+		return err
+	}
+	return c.do(ctx, http.MethodPost, "/repos/"+repo+"/actions/runs/"+strconv.FormatInt(id, 10)+"/rerun-failed-jobs", token, nil, http.StatusCreated, nil)
+}
+
+// CreateIssue opens an issue in repo (POST /repos/{owner}/{repo}/issues).
+func (c *Client) CreateIssue(ctx context.Context, token, repo, title, body string) (Issue, error) {
+	var out Issue
+	if _, _, err := SplitRepo(repo); err != nil {
+		return out, err
+	}
+	err := c.do(ctx, http.MethodPost, "/repos/"+repo+"/issues", token, map[string]string{"title": title, "body": body}, http.StatusCreated, &out)
+	return out, err
+}

@@ -1879,6 +1879,7 @@ recorded and goes to a repair step before it reaches you. On by default.
 | `backoff_seconds` | `60` | wait before the second attempt; each next one waits twice as long |
 | `backoff_max_minutes` | `240` | the longest wait between attempts |
 | `escalate_after_hours` | `24` | a failure still unrepaired after this long goes to you |
+| `repos` | `fridolin`, `fride` | repositories (names, under the GitHub app owner) where repair may rerun failed CI and file an issue; nowhere else |
 | `critical` | all four | classes that always go to you, never repaired alone: `data_loss`, `security`, `money`, `outbound` |
 | `doctor_interval_minutes` | `60` | how often the doctor backstop checks (`log` or `on`) |
 | `doctor_offline_hours` | `3` | the doctor reports a node offline this long |

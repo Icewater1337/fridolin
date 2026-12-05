@@ -10,6 +10,15 @@ for compatibility.
 
 ### Added
 
+- **Red CI on a pull request is rerun, and filed as an issue if it stays
+  red.** With the self-heal watcher on, the doctor reruns the failed jobs
+  of a pull request's red GitHub Actions run (up to 3 runs), and opens one
+  issue when it is still red, so the fix-bugs agent can take it. Only in
+  the repositories of the new `selfheal.repos` (default `fridolin` and
+  `fride`), with a short-lived token of the GitHub app that needs its
+  `actions: write` permission; a workflow that reads as security-related is
+  never rerun
+  ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
 - **A scheduled agent that fails is retried before you hear of it.**
   With the self-heal watcher on (the default), a failed brain run of a
   schedule is retried after a backoff (60 s, doubling, up to 3 tries),

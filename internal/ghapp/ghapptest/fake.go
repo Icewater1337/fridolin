@@ -44,6 +44,12 @@ type Server struct {
 	Minted   []Minted // every token made, in order
 	Revoked  []string // tokens revoked
 	perms    map[string]string
+	// RunsJSON is the "workflow_runs" array GET .../actions/runs answers
+	// with; Reruns and Issues record the runs reran (owner/name#id) and
+	// the issues opened (owner/name: title).
+	RunsJSON string
+	Reruns   []string
+	Issues   []string
 }
 
 // Minted is one token the fake made, and what it was asked for.
@@ -311,6 +317,43 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, []map[string]any{{"number": 7, "title": "A test issue", "html_url": s.URL + "/" + full + "/issues/7"}})
+	case strings.HasPrefix(p, "/repos/") && strings.Contains(p, "/actions/runs") || r.Method == "POST" && strings.HasPrefix(p, "/repos/") && strings.HasSuffix(p, "/issues"):
+		s.repoActions(w, r)
+	default:
+		fail(w, http.StatusNotFound, "Not Found")
+	}
+}
+
+// repoActions answers the Actions runs of a repository and opening an
+// issue, for a token that reaches the repository.
+func (s *Server) repoActions(w http.ResponseWriter, r *http.Request) {
+	m, ok := s.installationToken(r)
+	rest := strings.TrimPrefix(r.URL.Path, "/repos/")
+	owner, rest, _ := strings.Cut(rest, "/")
+	name, rest, _ := strings.Cut(rest, "/")
+	full := owner + "/" + name
+	if !ok || !m.reaches(full) {
+		fail(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case r.Method == "GET" && rest == "actions/runs":
+		js := s.RunsJSON
+		if js == "" {
+			js = "[]"
+		}
+		_, _ = w.Write([]byte(`{"workflow_runs":` + js + `}`))
+	case r.Method == "POST" && strings.HasPrefix(rest, "actions/runs/") && strings.HasSuffix(rest, "/rerun-failed-jobs"):
+		id := strings.TrimSuffix(strings.TrimPrefix(rest, "actions/runs/"), "/rerun-failed-jobs")
+		s.Reruns = append(s.Reruns, full+"#"+id)
+		w.WriteHeader(http.StatusCreated)
+	case r.Method == "POST" && rest == "issues":
+		var in struct{ Title string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		s.Issues = append(s.Issues, full+": "+in.Title)
+		writeJSON(w, http.StatusCreated, map[string]any{"number": 8, "title": in.Title, "html_url": s.URL + "/" + full + "/issues/8"})
 	default:
 		fail(w, http.StatusNotFound, "Not Found")
 	}
