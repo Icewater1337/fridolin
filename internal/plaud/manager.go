@@ -870,6 +870,14 @@ func (p *Manager) forward(ctx context.Context, cfg *Snapshot, id string, item *p
 	if err != nil {
 		return nil, err
 	}
+	paths := []string{path}
+	if rec.audio != "" {
+		audio, err := p.inboxAudio(cfg, br, path, rec.audio)
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, audio)
+	}
 	text := recordingMessage(cfg, rec)
 	// Marked as handed before the brain gets it, so that a run that ends
 	// at once finds it so.
@@ -877,7 +885,7 @@ func (p *Manager) forward(ctx context.Context, cfg *Snapshot, id string, item *p
 	if err := p.markHanded(fw, read); err != nil {
 		return nil, err
 	}
-	if err := p.submit(br, jid, "plaud", text, []string{path}, p.runEnded(id)); err != nil {
+	if err := p.submit(br, jid, "plaud", text, paths, p.runEnded(id)); err != nil {
 		p.unmarkHanded(id)
 		return nil, fmt.Errorf("brain %s did not take it: %w", br.ID(), err)
 	}
@@ -891,6 +899,10 @@ func (p *Manager) forward(ctx context.Context, cfg *Snapshot, id string, item *p
 type plaudRecording struct {
 	name, day, when, duration string
 	transcript, summary, note string
+	// audio is the original recording's file in the phone folder, "" when
+	// there is none; audioMissing says the phone could not upload it.
+	audio        string
+	audioMissing bool
 }
 
 // inboxRecording writes rec, recording id, into the plaud folder of br's
@@ -908,14 +920,34 @@ func (p *Manager) inboxRecording(cfg *Snapshot, br *Target, id string, rec *plau
 	return p.options.Inbox(cfg.MediaDir).Write(br.ID(), filepath.Join("plaud", filepath.Base(file)), []byte(body.String()))
 }
 
-// recordingMessage is what a brain is told of rec, whose file comes with
-// it: plaudMessageHead, then plaud.message or defaultPlaudMessage.
+// inboxAudio copies the recording's audio, file audio in the phone folder,
+// into the inbox next to its transcript txt, under the same name but for
+// the extension, and returns its path.
+func (p *Manager) inboxAudio(cfg *Snapshot, br *Target, txt, audio string) (string, error) {
+	data, err := os.ReadFile(audio)
+	if err != nil {
+		return "", err
+	}
+	rel := filepath.Join("plaud", strings.TrimSuffix(filepath.Base(txt), ".txt")+filepath.Ext(audio))
+	return p.options.Inbox(cfg.MediaDir).Write(br.ID(), rel, data)
+}
+
+// recordingMessage is what a brain is told of rec, whose files come with
+// it: plaudMessageHead, what is to know of its audio, then plaud.message
+// or defaultPlaudMessage.
 func recordingMessage(cfg *Snapshot, rec *plaudRecording) string {
 	instruction := cfg.Plaud.Message
 	if strings.TrimSpace(instruction) == "" {
 		instruction = defaultPlaudMessage
 	}
-	return strings.NewReplacer("{name}", rec.name, "{when}", rec.when, "{duration}", rec.duration).Replace(plaudMessageHead + "\n\n" + strings.TrimSpace(instruction))
+	head := plaudMessageHead
+	switch {
+	case rec.audio != "":
+		head += " The original audio is attached too, as a second file next to the .txt."
+	case rec.audioMissing:
+		head += " The original audio is missing: the phone could not upload it, so there is only the transcript."
+	}
+	return strings.NewReplacer("{name}", rec.name, "{when}", rec.when, "{duration}", rec.duration).Replace(head + "\n\n" + strings.TrimSpace(instruction))
 }
 
 // fetchCloud fetches recording id from Plaud's cloud through the CLI: nil
@@ -1069,7 +1101,21 @@ func fetchPhone(_ context.Context, cfg *Snapshot, id string, item *plaudPending)
 		transcript = "(Plaud heard no speech in this recording.)"
 	}
 	item.Name = "Phone recording"
-	return phoneRecording(item.Name, t, transcript), nil
+	rec := phoneRecording(item.Name, t, transcript)
+	dir := plaudPhoneDir(cfg)
+	for _, ext := range plaudAudioExts {
+		if f := filepath.Join(dir, stem+"."+ext); fileExists(f) {
+			rec.audio = f
+			return rec, nil
+		}
+	}
+	rec.audioMissing = fileExists(filepath.Join(dir, stem+plaudAudioMissing))
+	return rec, nil
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular()
 }
 
 // phoneRecording is a transcript the phone app wrote of a recording that
