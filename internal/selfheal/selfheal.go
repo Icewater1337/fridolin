@@ -1,0 +1,150 @@
+// Package selfheal decides what happens to a failure before the owner
+// hears of it: repair it, wait to repair it again, or escalate. It keeps
+// the log of every failure and repair attempt, which the dashboard lists.
+// It does no repair itself: the detectors and repair actions call it.
+package selfheal
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Icewater1337/fridolin/internal/config"
+)
+
+// Sources of failure events.
+const (
+	SourceScheduledRun = "scheduled_run"
+	SourceThreadStall  = "thread_stall"
+	SourceCI           = "ci_red"
+	SourceNodeOffline  = "node_offline"
+	SourceLoginExpired = "login_expired"
+)
+
+// Record is one line of the log: a failure seen (Action "failure") or a
+// repair attempt and how it ended.
+type Record struct {
+	Time    time.Time `json:"time"`
+	Key     string    `json:"key"`    // one failure: source + subject, e.g. "ci_red:owner/repo#12"
+	Source  string    `json:"source"` // one of the Source constants
+	Action  string    `json:"action"` // "failure", "retry", "rerun_ci", "restart", "move", "file_issue", "escalate"
+	Outcome string    `json:"outcome"`
+	Detail  string    `json:"detail,omitempty"`
+}
+
+// Outcomes of a record.
+const (
+	OutcomeOK     = "ok"
+	OutcomeFailed = "failed"
+	OutcomeDryRun = "dry_run" // log mode: what repair would have done
+)
+
+// Step is what Decide tells the caller to do.
+type Step int
+
+const (
+	Off      Step = iota // watcher off: behave as before
+	Repair               // try the next repair now
+	Wait                 // backing off, try later (see Decision.Next)
+	Escalate             // tell the owner
+)
+
+// Decision is Decide's answer.
+type Decision struct {
+	Step   Step
+	Reason string
+	Next   time.Time // when Wait ends
+}
+
+// criticalWords maps a class to the words that mark a failure as that
+// class. A match is deliberately broad: a false alarm asks the owner, a
+// miss repairs something that should have been asked.
+var criticalWords = map[string][]string{
+	"data_loss": {"data loss", "corrupt", "disk full", "no space left", "bridge.db", "restore failed", "backup failed", "database is locked"},
+	"security":  {"secret", "token leak", "unauthorized", "forbidden", "permission denied", "credential", "intrusion", "vulnerab"},
+	"money":     {"payment", "invoice", "billing", "charge", "refund", "purchase", "quota exceeded", "budget"},
+	"outbound":  {"sent to", "send to", "email to", "whatsapp to", "message to", "post to", "reply to", "send_email"},
+}
+
+// Classify returns the critical classes that text, the failure's
+// description, falls in, in the order of config.SelfHealClasses.
+func Classify(text string) []string {
+	t := strings.ToLower(text)
+	var out []string
+	for _, class := range config.SelfHealClasses {
+		for _, w := range criticalWords[class] {
+			if strings.Contains(t, w) {
+				out = append(out, class)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// Backoff is the wait after the nth failed attempt (n >= 1): base, then
+// double each time, capped.
+func Backoff(cfg config.SelfHealConfig, n int) time.Duration {
+	d := time.Duration(cfg.BackoffSeconds) * time.Second
+	limit := time.Duration(cfg.BackoffMaxMinutes) * time.Minute
+	for i := 1; i < n && d < limit; i++ {
+		d *= 2
+	}
+	return min(d, limit)
+}
+
+// Decide says what to do with a failure described by text, given the log
+// records of that one failure (oldest first) and the time now.
+func Decide(cfg config.SelfHealConfig, text string, history []Record, now time.Time) Decision {
+	if cfg.Mode == "off" || cfg.Mode == "" {
+		return Decision{Step: Off, Reason: "self-heal is off"}
+	}
+	for _, c := range Classify(text) {
+		if slices.Contains(cfg.Critical, c) {
+			return Decision{Step: Escalate, Reason: "critical: " + c}
+		}
+	}
+	var first, last time.Time
+	failed := 0
+	for _, r := range history {
+		if first.IsZero() {
+			first = r.Time
+		}
+		switch r.Action {
+		case "failure", "escalate":
+		default:
+			if r.Outcome == OutcomeFailed {
+				failed++
+				last = r.Time
+			}
+		}
+	}
+	if !first.IsZero() && now.Sub(first) >= time.Duration(cfg.EscalateAfterHours)*time.Hour {
+		return Decision{Step: Escalate, Reason: "still broken after the time limit"}
+	}
+	if failed >= cfg.MaxAttempts {
+		return Decision{Step: Escalate, Reason: "repair failed after the attempt limit"}
+	}
+	if failed > 0 {
+		if next := last.Add(Backoff(cfg, failed)); now.Before(next) {
+			return Decision{Step: Wait, Reason: "backing off", Next: next}
+		}
+	}
+	return Decision{Step: Repair}
+}
+
+// protected names what no repair may touch, however it got the path.
+var protected = []string{"bridge.db", ".fridolin", ".fridolin-secrets", "secrets", ".env", "vault"}
+
+// Protected reports whether path is, or lies under, a protected path.
+func Protected(path string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(path)), "/") {
+		for _, p := range protected {
+			if strings.EqualFold(part, p) || strings.HasPrefix(strings.ToLower(part), "bridge.db") {
+				return true
+			}
+		}
+	}
+	return false
+}

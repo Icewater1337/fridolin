@@ -18,8 +18,14 @@ for compatibility.
   audio cannot be uploaded the transcript still arrives, with a note
   that the audio is missing. Update the brain's `skills/plaud.md` to file
   the audio ([docs/PLAUD.md](docs/PLAUD.md#audio)). Rebuild the phone app
-  and open it once to get the update.
 
+
+- **A self-heal watcher's log and settings (on by default).** The new
+  `selfheal` settings say when a failure goes to you (critical classes,
+  too many failed repairs, over 24 hours) and how repairs back off, and
+  `GET /api/selfheal` lists the failures and repair attempts it logged.
+  Nothing detects or repairs a failure yet, so nothing changes
+  ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
 - **Scheduled agents can report to the dashboard only.** `report:
   "dashboard"` keeps a run's report on the Schedules page (new "Recent
   runs" list per brain, with the full report; `GET

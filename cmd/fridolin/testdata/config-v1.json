@@ -209,6 +209,15 @@
     "rss_mb": 4096,
     "min_age_minutes": 30
   },
+  "selfheal": {
+    "mode": "log",
+    "max_attempts": 5,
+    "backoff_seconds": 30,
+    "backoff_max_minutes": 120,
+    "escalate_after_hours": 12,
+    "critical": ["data_loss", "security"],
+    "keep_days": 14
+  },
   "schedules": {
     "enabled": true,
     "jitter_minutes": 5,
