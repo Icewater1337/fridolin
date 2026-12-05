@@ -123,7 +123,7 @@
     "escalate_after_hours": 24,
     "keep_days": 30,
     "max_attempts": 3,
-    "mode": "off",
+    "mode": "on",
     "pause_after_failures": 3,
     "silent_run_minutes": 15
   },

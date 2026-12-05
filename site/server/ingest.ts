@@ -85,9 +85,9 @@ export class RefusedError extends Error {
  * throws a RefusedError with the bridge's reason when it says no, and an
  * Error when it does not answer in time.
  */
-export async function awaitAnswer(dir: string, refused: string): Promise<Record<string, unknown>> {
+export async function awaitAnswer(dir: string, refused: string, waitMs = ANSWER_MS): Promise<Record<string, unknown>> {
   const result = join(dir, 'result.json')
-  for (const deadline = Date.now() + ANSWER_MS; Date.now() < deadline;) {
+  for (const deadline = Date.now() + waitMs; Date.now() < deadline;) {
     await new Promise(r => setTimeout(r, 200))
     if (!existsSync(result)) continue
     const r = JSON.parse(readFileSync(result, 'utf8')) as { ok?: boolean; error?: string }
@@ -96,7 +96,7 @@ export async function awaitAnswer(dir: string, refused: string): Promise<Record<
     err.temporary = (r as { temporary?: boolean }).temporary === true
     throw err
   }
-  throw new Error(`Fridolin did not answer within ${ANSWER_MS / 1000} seconds; is the bridge running?`)
+  throw new Error(`Fridolin did not answer within ${waitMs / 1000} seconds; is the bridge running?`)
 }
 
 export type SearchRequest = {

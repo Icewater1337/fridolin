@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         // Updates install only on this tap; nothing in the background does (Updater.kt).
         installUpdate = button("Install update") {
             SyncService.installUpdate(this)
-            Toast.makeText(this, "Installing once the sync is idle", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Installing now", Toast.LENGTH_SHORT).show()
         }
         logView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f; setTextIsSelectable(true) }
         setContentView(ScrollView(this).apply {
@@ -89,6 +89,7 @@ class MainActivity : Activity() {
                 }
                 addView(button("Fetch from NotePin now") { if (bleAllowed()) SyncService.checkIn(this@MainActivity, Trigger.SYNC_NOW) })
                 addView(syncSetting())
+                if (Fridolin.enabled) addView(audioSetting())
                 addView(button("Pair NotePin") { SyncService.start(this@MainActivity, SyncService.ACTION_PAIR) })
                 addView(button("Allow running in background") { askBatteryExemption() })
                 addView(button("Share log") { shareLog() })
@@ -166,6 +167,30 @@ class MainActivity : Activity() {
             addView(group)
             addView(minutes)
             addView(note)
+        }
+    }
+
+    /** Recordings longer than N minutes also send their audio to Fridolin (docs/PLAUD.md, "Audio"). */
+    private fun audioSetting(): View {
+        val minutes = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "Minutes (1–${SyncPolicy.MAX_AUDIO_MINUTES})"
+            setText(SyncPrefs.audioMinutes(this@MainActivity).toString())
+            fun save(field: EditText) {
+                field.text.toString().toIntOrNull()?.let { SyncPrefs.setAudioMinutes(this@MainActivity, it) }
+                field.setText(SyncPrefs.audioMinutes(this@MainActivity).toString())
+            }
+            setOnFocusChangeListener { _, focused -> if (!focused) save(this) }
+            setOnEditorActionListener { v, _, _ -> save(v as EditText); false }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply { text = "Send the audio too, for recordings longer than (minutes)"; textSize = 16f })
+            addView(minutes)
+            addView(TextView(this@MainActivity).apply {
+                textSize = 12f
+                text = "Shorter recordings send the transcript only. If the audio cannot be sent, the transcript still arrives and says so."
+            })
         }
     }
 

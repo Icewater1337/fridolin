@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,6 +76,17 @@ type SandboxProfiler struct {
 	probe     func() error
 	// kind says what a path is ("dir", "file" or ""), for the masks.
 	kind func(string) string
+	// unlinked reports a file the container sees through a bind of its
+	// own whose file on the host is gone (pathUnlinked, when nil); tests
+	// fake it.
+	unlinked func(string) bool
+	// onReplaced hears, apart from the run, of the files runs go without
+	// for that reason, each once while the bridge runs (the brain hook
+	// HostFileReplaced); nil only logs them.
+	onReplaced func(paths []string)
+	// replaced is what has been reported; replacedMu guards it.
+	replacedMu sync.Mutex
+	replaced   map[string]bool
 	// programs finds the bridge's programs (bridgeProgramsOf); tests fix
 	// them.
 	programs func(p sandboxConfig, home string) sandbox.Programs
@@ -476,7 +488,77 @@ func (sp *SandboxProfiler) bwrapPolicy(id string) (sandbox.BwrapPolicy, error) {
 	for _, d := range sp.ExtraDeny {
 		p.Mask = append(p.Mask, AbsPath(d))
 	}
+	sp.dropUnlinked(&p)
 	return p, nil
+}
+
+// pathUnlinked reports whether path, following symlinks, is a file that
+// no name on its disk points to any more. In the container that is a file
+// Docker bound by itself, such as ~/.gitconfig, which was replaced on the
+// host after the container started (git config --global writes a new file
+// and renames it over the old one) or removed there: the bind holds on to
+// the old file, whose link count is 0, and bubblewrap cannot bind that
+// into a run ("Can't bind mount … No such file or directory").
+func pathUnlinked(path string) bool {
+	fi, err := os.Stat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	n, ok := fsx.LinkCount(path, fi)
+	return ok && n == 0
+}
+
+// dropUnlinked leaves out of p's binds the files pathUnlinked finds, any
+// one of which would stop every run at its start: the run goes without
+// them until the core restarts, which binds the files there are now. It
+// reports each of them once (reportReplaced).
+func (sp *SandboxProfiler) dropUnlinked(p *sandbox.BwrapPolicy) {
+	unlinked := sp.unlinked
+	if unlinked == nil {
+		unlinked = pathUnlinked
+	}
+	var gone []string
+	keep := func(paths []string) []string {
+		var out []string
+		for _, d := range paths {
+			if unlinked(d) {
+				gone = append(gone, d)
+				continue
+			}
+			out = append(out, d)
+		}
+		return out
+	}
+	p.Read, p.Write = keep(p.Read), keep(p.Write)
+	sp.reportReplaced(gone)
+}
+
+// reportReplaced logs each of paths the first time a run goes without it
+// and hands those to onReplaced, apart from the run.
+func (sp *SandboxProfiler) reportReplaced(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	sp.replacedMu.Lock()
+	var fresh []string
+	for _, p := range paths {
+		if sp.replaced[p] {
+			continue
+		}
+		if sp.replaced == nil {
+			sp.replaced = map[string]bool{}
+		}
+		sp.replaced[p] = true
+		fresh = append(fresh, p)
+	}
+	on := sp.onReplaced
+	sp.replacedMu.Unlock()
+	for _, p := range fresh {
+		log.Printf("sandbox: %s was replaced or removed on the machine the core runs on after the core started; brains run without it until the core restarts (docker restart fridolin-core)", p)
+	}
+	if len(fresh) > 0 && on != nil {
+		go on(fresh)
+	}
 }
 
 // bwrapProfile renders brain id's bubblewrap command line; the caller

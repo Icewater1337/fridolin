@@ -18,6 +18,15 @@ object SyncPrefs {
     }
     fun setSeconds(ctx: Context, n: Int) = prefs(ctx).edit().putInt("sync_seconds", SyncPolicy.seconds(n)).apply()
 
+    /** Recordings longer than N minutes also send their audio to Fridolin ([SyncPolicy.wantsAudio]). */
+    fun audioMinutes(ctx: Context) = SyncPolicy.audioMinutes(prefs(ctx).getInt("audio_minutes", SyncPolicy.DEFAULT_AUDIO_MINUTES))
+    fun setAudioMinutes(ctx: Context, n: Int) = prefs(ctx).edit().putInt("audio_minutes", SyncPolicy.audioMinutes(n)).apply()
+
+    /** Passes that failed to upload recording [name]'s audio; [clearAudioTries] when it is settled. */
+    fun audioTries(ctx: Context, name: String) = prefs(ctx).getInt("audio_tries_$name", 0)
+    fun addAudioTry(ctx: Context, name: String) = prefs(ctx).edit().putInt("audio_tries_$name", audioTries(ctx, name) + 1).apply()
+    fun clearAudioTries(ctx: Context, name: String) = prefs(ctx).edit().remove("audio_tries_$name").apply()
+
     /** The pin's battery as it last reported it: percent, charging (null: not said), when. */
     data class Battery(val level: Int, val charging: Boolean?, val at: Long)
 

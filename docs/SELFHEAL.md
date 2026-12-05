@@ -8,7 +8,8 @@ Only a critical failure, or one repair could not fix, asks the owner.
 backoff and `GET /api/selfheal` exist (`internal/selfheal`). Nothing
 detects a failure or repairs one yet: the detectors and repair actions
 below come in later pull requests, each behind `selfheal.mode`. The
-mode defaults to `off`, so nothing changes unasked.
+mode defaults to `on` (owner decision, 2026-12-05); `log` and `off` are
+there to dial it back.
 
 ## Failure events and where each is detected
 

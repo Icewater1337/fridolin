@@ -334,7 +334,11 @@ func (m *SiteManager) takeDeviceEntry(root *os.Root, entry string) (map[string]a
 	}
 	var body []byte
 	if spoolHas(root, entry, "body.txt") {
-		if body, err = spoolRead(root, path.Join(entry, "body.txt"), plaud.TranscriptMax); err != nil {
+		limit := int64(plaud.TranscriptMax)
+		if req.Op == "audio" {
+			limit = plaud.AudioMax
+		}
+		if body, err = spoolRead(root, path.Join(entry, "body.txt"), limit); err != nil {
 			return nil, err
 		}
 	}
