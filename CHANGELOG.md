@@ -20,6 +20,14 @@ for compatibility.
   the audio ([docs/PLAUD.md](docs/PLAUD.md#audio)). Rebuild the phone app
   and open it once to get the update.
 
+- **Scheduled agents can report to the dashboard only.** `report:
+  "dashboard"` keeps a run's report on the Schedules page (new "Recent
+  runs" list per brain, with the full report; `GET
+  /api/schedules/{brain}/runs`) and sends no WhatsApp message, but a
+  failure, and a reply starting `NEEDS_DECISION`, still go to the chat.
+  Reports are kept up to 20000 characters, not 2000
+  ([docs/BRAINS.md](docs/BRAINS.md)).
+
 ### Changed
 
 - **Voice from your Plaud phone counts as your own chat for errands, and
