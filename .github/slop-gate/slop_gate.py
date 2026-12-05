@@ -183,7 +183,7 @@ def scan(diff, name_status, cfg, messages=()):
                 m = rx.search(text)
                 # Test fixtures hold made-up values; only the specific vendor-key formats count there.
                 if m and not (rule == "generic-credential" and (is_test or PLACEHOLDER.search(m.group(0)))):
-                    found.append(finding("block", "secret:" + rule, p, n, "a likely credential (value not shown)"))
+                    found.append(finding("block", "secret", p, n, "a likely credential (value not shown)"))
                     break
         if matches(p, cfg["generated"]):
             continue

@@ -44,22 +44,22 @@ class Blocks(unittest.TestCase):
     def test_prose_is_exempt_but_secrets_are_not(self):
         self.assertEqual(rules(diff("docs/a.md", ["use // nolint and eslint-disable"])), [])
         key = "AKIA" + "ABCDEFGHIJKLMNOP"
-        self.assertEqual(rules(diff("docs/a.md", [key])), [("block", "secret:aws-access-key")])
+        self.assertEqual(rules(diff("docs/a.md", [key])), [("block", "secret")])
 
     def test_ignored_and_generated_paths(self):
         self.assertEqual(rules(diff("x/gate.py", ["# noqa"]), ignorePaths=["x/**"]), [])
         key = "ghp_" + "a" * 36
-        self.assertEqual(rules(diff("vendor/a.go", [key])), [("block", "secret:github-token")])
+        self.assertEqual(rules(diff("vendor/a.go", [key])), [("block", "secret")])
         self.assertEqual(rules(diff("vendor/a.go", ["// nolint"])), [])
 
     def test_placeholder_credential_passes(self):
         self.assertEqual(rules(diff("a.py", ['password = "changeme-changeme"'])), [])
-        self.assertEqual(rules(diff("a.py", ['password = "hunter2hunter2xx"'])), [("block", "secret:generic-credential")])
+        self.assertEqual(rules(diff("a.py", ['password = "hunter2hunter2xx"'])), [("block", "secret")])
 
     def test_test_fixture_credentials(self):
         line = 'password = "hunter2hunter2xx"'
         self.assertEqual(rules(diff("a_test.go", [line])), [])
-        self.assertEqual(rules(diff("a_test.go", ["sk-ant-" + "a" * 30])), [("block", "secret:anthropic-key")])
+        self.assertEqual(rules(diff("a_test.go", ["sk-ant-" + "a" * 30])), [("block", "secret")])
 
     def test_deleted_test_file(self):
         self.assertEqual(rules("", "D\tinternal/a_test.go\nD\tinternal/a.go\nR100\told_test.go\tnew_test.go"),
