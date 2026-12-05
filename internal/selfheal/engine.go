@@ -67,6 +67,7 @@ func stepName(s Step) string {
 		return "would_wait"
 	case Escalate:
 		return "would_escalate"
+	case Off:
 	}
 	return "off"
 }
