@@ -8,16 +8,6 @@ for compatibility.
 
 ## Unreleased
 
-### Added
-
-- **Scheduled agents can report to the dashboard only.** `report:
-  "dashboard"` keeps a run's report on the Schedules page (new "Recent
-  runs" list per brain, with the full report; `GET
-  /api/schedules/{brain}/runs`) and sends no WhatsApp message, but a
-  failure, and a reply starting `NEEDS_DECISION`, still go to the chat.
-  Reports are kept up to 20000 characters, not 2000
-  ([docs/BRAINS.md](docs/BRAINS.md)).
-
 ### Changed
 
 - **Voice from your Plaud phone counts as your own chat for errands, and
@@ -33,15 +23,6 @@ for compatibility.
 
 ### Fixed
 
-- **Plaud Sync (0.13): Install update can no longer hang on "once the
-  sync is idle".** A sync that kept retrying a failing connection never
-  became idle, so a tapped update waited for hours and then installed from
-  the background, with Android's question appearing on its own. Now a
-  sync that only retries, or Bluetooth off, counts as idle, the update
-  installs at the latest a minute after the tap, and the screen says
-  "install requested" meanwhile. Reaches the phone through the in-app
-  update, which checks when the app is opened
-  ([docs/PLAUD.md](docs/PLAUD.md#updates)).
 - **Plaud Sync (0.12) pulls recordings again after a connect that timed
   out.** The SDK threw a NullPointerException when the app closed a link
   it did not hold; that aborted the check-in before it planned the next

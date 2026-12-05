@@ -119,10 +119,9 @@
         "",
         "always",
         "worth",
-        "silent",
-        "dashboard"
+        "silent"
       ],
-      "description": "Where the result goes: always to the chat, only when worth reporting (the default), nowhere (kept in the history and log), or dashboard only (kept in the history and log, but a failure and a reply starting NEEDS_DECISION still go to the chat)."
+      "description": "Where the result goes: always to the chat, only when worth reporting (the default), or nowhere (kept in the history and log)."
     },
     "chat": {
       "type": "string",

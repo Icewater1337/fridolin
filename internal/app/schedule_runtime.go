@@ -460,7 +460,7 @@ func (a *agents) startBrainRun(br *brainruntime.Brain, ar *agentRun) error {
 		ar.timeout = time.Duration(s.TimeoutMinutes) * a.b.waits.runTimeoutUnit
 	}
 	report := s.ReportMode()
-	if len(ar.fride) > 0 && report != manifest.ReportSilent && report != manifest.ReportDashboard {
+	if len(ar.fride) > 0 && report != manifest.ReportSilent {
 		// FrIDE's news reaches the owner only when it matters.
 		report = manifest.ReportWorth
 	}
@@ -587,9 +587,6 @@ func (a *agents) finished(br *brainruntime.Brain, m brainruntime.Inbound, res cl
 		a.complete(ar, status, res.LastText, why, res.Usage, notice)
 	case s.ReportMode() == manifest.ReportSilent:
 		a.complete(ar, sched.StatusOK, res.Text, "", res.Usage, "")
-	case s.ReportMode() == manifest.ReportDashboard && !sched.AsksDecision(res.Text):
-		// Routine: kept in the history and log, sent to nobody.
-		a.complete(ar, sched.StatusOK, res.Text, "", res.Usage, "")
 	case (s.ReportMode() == manifest.ReportWorth || len(ar.fride) > 0) && !sched.Worth(res.Text):
 		a.complete(ar, sched.StatusNothing, res.Text, "", res.Usage, "")
 	case strings.TrimSpace(res.Text) == "":
@@ -664,17 +661,13 @@ func (a *agents) finish(ar *agentRun, status, result, why string, usage claudecl
 	a.complete(ar, status, result, why, usage, notice)
 }
 
-// maxRunResult is the most of a run's report its history keeps: the
-// dashboard shows it, so a long report is not cut short at a paragraph.
-const maxRunResult = 20000
-
 // complete records how ar ended, tells its chat notice when there is one,
 // and keeps the history within its limits.
 func (a *agents) complete(ar *agentRun, status, result, why string, usage claudecli.Usage, notice string) {
 	r := &ar.run
 	r.Ended = time.Now()
 	r.DurationMS = r.Ended.Sub(r.Started).Milliseconds()
-	r.Status, r.Result, r.Error = status, textx.Truncate(strings.TrimSpace(result), maxRunResult), why
+	r.Status, r.Result, r.Error = status, textx.Truncate(strings.TrimSpace(result), 2000), why
 	r.CostUSD, r.InputTokens, r.OutputTokens = usage.CostUSD, usage.InputTokens, usage.OutputTokens
 	if notice != "" {
 		a.sending(ar)

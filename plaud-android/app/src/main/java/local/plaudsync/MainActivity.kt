@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         // Updates install only on this tap; nothing in the background does (Updater.kt).
         installUpdate = button("Install update") {
             SyncService.installUpdate(this)
-            Toast.makeText(this, "Installing now", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Installing once the sync is idle", Toast.LENGTH_SHORT).show()
         }
         logView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f; setTextIsSelectable(true) }
         setContentView(ScrollView(this).apply {

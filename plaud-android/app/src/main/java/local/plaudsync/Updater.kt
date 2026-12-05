@@ -77,7 +77,6 @@ object Updater {
     /** What the app's screen says of updates, or null when there is nothing to say. */
     fun describe(ctx: Context): String? {
         val r = report(ctx) ?: return null
-        if (r.state == UpdateReport.WAITING && UpdatePolicy.tapLive(tappedAt(ctx), System.currentTimeMillis())) return "Update to ${r.code}: install requested, starting"
         return "Update to ${r.code}: " + when (r.state) {
             UpdateReport.WAITING -> "ready, tap Install update"
             UpdateReport.INSTALLING -> "installing"
@@ -165,11 +164,6 @@ object Updater {
     /** The versionCode of a build that was fetched and checked and is newer than this app, else 0: what the screen offers. */
     fun available(ctx: Context) = state(ctx).ready.takeIf { it > own(ctx).code && apk(ctx).exists() } ?: 0L
 
-    /** When the owner tapped Install and it has not started yet, else 0. */
-    fun tappedAt(ctx: Context) = prefs(ctx).getLong("tapped_at", 0)
-
-    fun tap(ctx: Context) = prefs(ctx).edit().putLong("tapped_at", System.currentTimeMillis()).apply()
-
     /** Whether a build that was fetched waits to be installed now ([UpdatePolicy.install]). */
     fun due(ctx: Context, forced: Boolean) =
         apk(ctx).exists() && UpdatePolicy.install(own(ctx).code, state(ctx), System.currentTimeMillis(), forced)
@@ -181,7 +175,6 @@ object Updater {
     fun install(ctx: Context) {
         val code = state(ctx).ready
         val apk = apk(ctx)
-        prefs(ctx).edit().remove("tapped_at").apply()
         if (!allowed(ctx)) {
             // Once per build; the app's screen says so meanwhile.
             if (report(ctx)?.let { it.code == code && it.state == UpdateReport.NOT_ALLOWED } == true) return

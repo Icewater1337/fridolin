@@ -410,39 +410,6 @@ func (s *Store) Runs(brain, agent string, limit int) ([]Run, error) {
 	return s.readRuns(brain, agent, limit)
 }
 
-// BrainRuns returns the runs of every agent of brain, newest first, at
-// most limit (0 for all).
-func (s *Store) BrainRuns(brain string, limit int) ([]Run, error) {
-	if err := checkNames(brain, "x"); err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	agents, err := os.ReadDir(filepath.Join(s.dir, brain))
-	if errors.Is(err, fs.ErrNotExist) {
-		return []Run{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	out := []Run{}
-	for _, a := range agents {
-		if !a.IsDir() || !slugRe.MatchString(a.Name()) {
-			continue
-		}
-		runs, err := s.readRuns(brain, a.Name(), limit)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, runs...)
-	}
-	slices.SortStableFunc(out, func(x, y Run) int { return y.Started.Compare(x.Started) })
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
-}
-
 func (s *Store) readRuns(brain, agent string, limit int) ([]Run, error) {
 	f, err := os.Open(filepath.Join(s.agentDir(brain, agent), "runs.jsonl"))
 	if errors.Is(err, fs.ErrNotExist) {

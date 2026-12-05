@@ -30,9 +30,6 @@ type Task struct {
 const (
 	reportAlways = "always"
 	reportSilent = "silent"
-	// reportDashboard and NeedsDecision are manifest's.
-	reportDashboard = "dashboard"
-	NeedsDecision   = "NEEDS_DECISION"
 	// NothingToReport is manifest.NothingToReport.
 	NothingToReport = "NOTHING_TO_REPORT"
 )
@@ -58,8 +55,6 @@ func Message(t Task) string {
 		fmt.Fprintf(&sb, "Your reply is sent as it is to %s: write it for the owner.", t.Chat)
 	case reportSilent:
 		sb.WriteString("Your reply is sent to nobody: it is kept in the run's log on the dashboard. Do not message anyone.")
-	case reportDashboard:
-		fmt.Fprintf(&sb, "Your reply is kept in the run's log on the dashboard, not sent to a chat. If you need a decision or an approval from the owner, start your reply with exactly %s on its own line, then say what you need: that reply is sent to %s. Nothing else you write is sent.", NeedsDecision, t.Chat)
 	default:
 		fmt.Fprintf(&sb, "Your reply is sent to %s only if it is worth the owner's attention. If there is nothing worth reporting, reply with exactly %s and nothing else.", t.Chat, NothingToReport)
 	}
@@ -85,13 +80,6 @@ func Message(t Task) string {
 		sb.WriteString("\n```")
 	}
 	return sb.String()
-}
-
-// AsksDecision reports whether a reply of a dashboard agent asks the owner
-// for a decision: its first line is NeedsDecision.
-func AsksDecision(reply string) bool {
-	first, _, _ := strings.Cut(strings.TrimSpace(reply), "\n")
-	return strings.Trim(strings.TrimSpace(first), "*`_ .:") == NeedsDecision || strings.HasPrefix(strings.Trim(first, "*`_ "), NeedsDecision+":")
 }
 
 // Worth reports whether a reply of a ReportWorth agent is worth sending:

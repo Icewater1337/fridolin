@@ -52,7 +52,7 @@ type Schedule struct {
 	Vars map[string]string `json:"vars,omitempty"`
 
 	// Report is where the result goes: ReportAlways, ReportWorth (the
-	// default), ReportSilent or ReportDashboard.
+	// default) or ReportSilent.
 	Report string `json:"report,omitempty"`
 	// Chat is the chat the result goes to; default the brain's reply chat.
 	Chat string `json:"chat,omitempty"`
@@ -152,15 +152,7 @@ const (
 	ReportWorth = "worth"
 	// ReportSilent sends nothing: the result is in its history and log.
 	ReportSilent = "silent"
-	// ReportDashboard keeps the result in the history and log, like
-	// ReportSilent, but still sends a failure, and a result that starts
-	// with NeedsDecision, to the chat.
-	ReportDashboard = "dashboard"
 )
-
-// NeedsDecision starts the reply of a ReportDashboard run that needs the
-// owner's decision: that reply is sent.
-const NeedsDecision = "NEEDS_DECISION"
 
 // NothingToReport is what a run of a ReportWorth agent answers when it
 // has nothing worth a message.
@@ -190,7 +182,7 @@ const (
 var (
 	scheduleNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	scheduleVarRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-	validReports   = map[string]bool{"": true, ReportAlways: true, ReportWorth: true, ReportSilent: true, ReportDashboard: true}
+	validReports   = map[string]bool{"": true, ReportAlways: true, ReportWorth: true, ReportSilent: true}
 	validMissed    = map[string]bool{"": true, MissedRun: true, MissedSkip: true}
 	validRisks     = map[string]bool{"": true, "read": true, "write": true, "irreversible": true}
 	githubRepoRe   = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$`)
@@ -319,7 +311,7 @@ func (s Schedule) Validate() error {
 		}
 	}
 	if !validReports[s.Report] {
-		return fmt.Errorf("%s: report %q must be %q, %q, %q or %q", at, s.Report, ReportAlways, ReportWorth, ReportSilent, ReportDashboard)
+		return fmt.Errorf("%s: report %q must be %q, %q or %q", at, s.Report, ReportAlways, ReportWorth, ReportSilent)
 	}
 	if s.Chat != "" && (!strings.Contains(s.Chat, "@") || strings.ContainsAny(s.Chat, " \r\n")) {
 		return fmt.Errorf("%s: chat %q must be a chat's JID (…@s.whatsapp.net or …@g.us)", at, s.Chat)

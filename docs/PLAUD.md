@@ -142,12 +142,9 @@ phone is paired), or ask the core brain, which has `plaud_app_update` and
    own key. A build that fails these checks is not fetched again; the next
    one is. The app keeps the build and shows **New version available** with
    an **Install update** button when it is opened; nothing installs, asks
-   or notifies in the background. On the tap the app says "install requested"
-   and hands the build, once the sync is idle (not fetching from the pin
-   or reading an answer aloud; a sync that only retries to connect, or
-   Bluetooth off, counts as idle), but at the latest a minute after the
-   tap, whatever the sync does. A tap that the app was killed
-   before acting on expires after 10 minutes. It hands it to Android's PackageInstaller
+   or notifies in the background. On the tap, once the sync is idle (not
+   looking for the pin, fetching from it, while the pin records or an
+   answer is read aloud), the app hands it to Android's PackageInstaller
    and asks it not to ask the owner (`USER_ACTION_NOT_REQUIRED`). The
    update ends the app; Android starts
    the new version, which carries on the sync. The pairing, the keys, the

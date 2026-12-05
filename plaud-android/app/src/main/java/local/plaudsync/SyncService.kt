@@ -168,6 +168,8 @@ class SyncService : Service() {
     private val updating = RunAgain()
     // A check for updates, and an install, that the app's opening asked for, still to come
     private var updateForced = false
+    /** The owner tapped Install in the app: the only thing that installs an update. */
+    private var installRequested = false
     private val pendingDir by lazy { File(filesDir, "pending").apply { mkdirs() } }
     // Transcripts waiting to reach Fridolin (Fridolin.kt), when the app was built for it
     private val outboxDir by lazy { File(filesDir, "outbox").apply { mkdirs() } }
@@ -277,10 +279,8 @@ class SyncService : Service() {
                 if (t == Trigger.OPENED) scope.launch { updates(true) }
             }
             ACTION_INSTALL_UPDATE -> {
-                Updater.tap(this)
+                installRequested = true
                 installUpdate()
-                // A busy sync is waited for only so long.
-                scope.launch { delay(UpdatePolicy.TAP_WAIT_MS); installUpdate() }
             }
             ACTION_UNPAIR -> unpair()
             ACTION_ASK -> intent.getStringExtra(EXTRA_TEXT)?.let { queueQuestion(it) }
@@ -358,20 +358,17 @@ class SyncService : Service() {
      * Installs a build that was fetched, unless that would cut something off: the update ends this
      * process. Not while the app looks for the pin, connects to it, fetches from it or the pin
      * records, nor while an answer is read aloud; the link itself may stay up in instant mode, and
-     * the new version connects again. Only after the owner's tap (the tap, [Updater.tap]); called again
+     * the new version connects again. Only after the owner's tap ([installRequested]); called again
      * whenever the sync goes idle, so a tap during a busy sync installs once it is idle.
      */
     private fun installUpdate() {
-        if (!Fridolin.enabled) return
-        val now = System.currentTimeMillis()
-        val bt = getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled != false
-        val transfer = exporting != null || queue.isNotEmpty() || speaker.busy
-        val linking = connecting || searching || leaving || recordingSid != null || (connected && SyncPrefs.mode(this) != SyncMode.INSTANT)
-        if (!UpdatePolicy.mayInstall(Updater.tappedAt(this), now, transfer, linking, misses > 0, bt)) return
+        if (!installRequested || !Fridolin.enabled || connecting || searching || leaving || exporting != null || queue.isNotEmpty() || recordingSid != null || speaker.busy) return
+        if (connected && SyncPrefs.mode(this) != SyncMode.INSTANT) return
+        installRequested = false
         scope.launch(Dispatchers.IO) {
             if (!Updater.due(this@SyncService, forced = true)) return@launch
-            AppLog.i("update: the owner asked, installing")
-            Updater.install(this@SyncService) // clears the tap
+            AppLog.i("update: the owner asked and the sync is idle, installing")
+            Updater.install(this@SyncService)
         }
     }
 

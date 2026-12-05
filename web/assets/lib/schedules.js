@@ -373,7 +373,6 @@ export function permissionsOf(s, chat = '') {
   }
   const report = s.report || 'worth';
   if (report === 'silent') out.push('Results: none sent; they are in its history and log.');
-  else if (report === 'dashboard') out.push(`Results: kept on the dashboard only; failures, and a reply that asks for your decision, go to ${chat || 'the brain’s reply chat'}.`);
   else out.push(`Results: ${report === 'always' ? 'every result' : 'only what is worth reporting'}, and failures, go to ${chat || 'the brain’s reply chat'}.`);
   return out;
 }
