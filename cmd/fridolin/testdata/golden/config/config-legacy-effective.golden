@@ -120,7 +120,7 @@
     "escalate_after_hours": 24,
     "keep_days": 30,
     "max_attempts": 3,
-    "mode": "off"
+    "mode": "on"
   },
   "startup_checks": {},
   "triggers": [
