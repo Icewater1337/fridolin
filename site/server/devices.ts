@@ -43,6 +43,7 @@ const TRANSCRIPT_AUD = 'fridolin:plaud-transcript'
 const MAX_AGE_S = 600
 const SKEW_S = 60
 const TRANSCRIPT_MAX = 512 * 1024
+const AUDIO_PER_MINUTE = 20
 const AUDIO_AUD = 'fridolin:plaud-audio'
 /** The largest audio of a recording: the same as plaud.AudioMax in the bridge; a 1-hour mp3 is some 30 MB. */
 const AUDIO_MAX = 256 * 1024 * 1024
@@ -186,7 +187,22 @@ export function deviceRoutes(devicesFile: string, spoolDir: string): express.Rou
     await answer(req, res, () => handOver(spoolDir, { op: 'transcript', assertion: token }, body), () => res.status(201).json({ ok: true }))
   })
 
-  router.post('/_fridolin/devices/plaud/audio', express.raw({ type: () => true, limit: AUDIO_MAX }), async (req, res) => {
+  // Audio is the one big upload: a fixed one-minute window per client keeps a loop of them from filling the spool.
+  const audioWindows = new Map<string, { start: number; count: number }>()
+  const audioRate: express.RequestHandler = (req, res, next) => {
+    const now = Date.now()
+    const w = audioWindows.get(req.ip ?? '')
+    if (!w || now - w.start >= 60_000) {
+      if (audioWindows.size > 1000) audioWindows.clear()
+      audioWindows.set(req.ip ?? '', { start: now, count: 1 })
+    } else if (++w.count > AUDIO_PER_MINUTE) {
+      res.status(429).json({ error: 'Too many audio uploads — try again in a minute' })
+      return
+    }
+    next()
+  }
+
+  router.post('/_fridolin/devices/plaud/audio', audioRate, express.raw({ type: () => true, limit: AUDIO_MAX }), async (req, res) => {
     const token = /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')?.[1] ?? ''
     const claims = jwtClaims(token)
     const device = devices.byId(claims?.iss)
