@@ -18,7 +18,7 @@ for compatibility.
   audio cannot be uploaded the transcript still arrives, with a note
   that the audio is missing. Update the brain's `skills/plaud.md` to file
   the audio ([docs/PLAUD.md](docs/PLAUD.md#audio)). Rebuild the phone app
-
+  and open it once to get the update.
 
 - **A self-heal watcher's log and settings (on by default).** The new
   `selfheal` settings say when a failure goes to you (critical classes,
