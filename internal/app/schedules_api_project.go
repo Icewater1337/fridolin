@@ -369,6 +369,27 @@ func (a *agents) runs(_ context.Context, brain, name string, limit int) (any, er
 	return runs, nil
 }
 
+// brainRuns answers GET /api/schedules/{brain}/runs: the runs of all the
+// brain's agents, newest first, the ones in progress included.
+func (a *agents) brainRuns(_ context.Context, brain string, limit int) (any, error) {
+	if !manifest.ValidID(brain) {
+		return nil, apperr.New(apperr.NotFound, "no such brain")
+	}
+	runs, err := a.store.BrainRuns(brain, limit)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	var live []sched.Run
+	for _, ar := range a.running {
+		if ar.run.Brain == brain {
+			live = append(live, ar.run)
+		}
+	}
+	a.mu.Unlock()
+	return append(live, runs...), nil
+}
+
 // maxLogRead is the most of a run's log the dashboard is sent.
 const maxLogRead = 4 << 20
 
@@ -485,7 +506,7 @@ func (a *agents) preview(_ context.Context, when string) (any, error) {
 func (b *App) newSchedulesAPI() *httpapi.SchedulesAPI {
 	a := b.agents
 	return &httpapi.SchedulesAPI{
-		List: a.list, Run: a.runNow, Pause: a.setPaused, Runs: a.runs, Log: a.runLog,
+		List: a.list, Run: a.runNow, Pause: a.setPaused, Runs: a.runs, BrainRuns: a.brainRuns, Log: a.runLog,
 		Put: a.put, Remove: a.remove, Approve: a.approve, Preview: a.preview,
 	}
 }

@@ -622,3 +622,63 @@ func TestScheduledAgentsOwnEffortAndTimeout(t *testing.T) {
 		t.Errorf("the DM's run after the agent's has effort %q, want the brain's medium", got)
 	}
 }
+
+// TestDashboardReportAgents: a "dashboard" agent's routine report is kept
+// and listed on the dashboard but sent to no chat; a failed run, and a
+// report that starts with NEEDS_DECISION, still reach the owner.
+func TestDashboardReportAgents(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "")
+	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
+	if w := h.Do("PUT", "/api/schedules/main/scout", map[string]any{"when": "every 6h", "prompt": "Scout the repos.", "report": "dashboard"}); w.Code != http.StatusOK {
+		t.Fatalf("PUT: %d %s", w.Code, w.Body.String())
+	}
+	h.WaitFor("the agent", func() bool { return len(h.schedules().Agents) == 1 })
+	if a := h.schedules().Agents[0]; a.Report != manifest.ReportDashboard || a.Chat != harnessDM {
+		t.Fatalf("the agent as listed: %+v", a)
+	}
+
+	// Routine: stored and listed, nothing sent.
+	n := len(h.SentTo(harnessDM))
+	r := h.runAgentNow("main", "scout", 1)
+	if r.Status != sched.StatusOK || r.Sent || !strings.Contains(r.Result, "Scout the repos.") {
+		t.Fatalf("a routine run: %+v", r)
+	}
+	var list []sched.Run
+	if w := h.Do("GET", "/api/schedules/main/runs", nil); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list) != 1 || list[0].ID != r.ID || list[0].Result != r.Result {
+		t.Errorf("the brain's runs: %d %s", w.Code, w.Body.String())
+	}
+	if len(h.SentTo(harnessDM)) != n {
+		t.Errorf("a routine report was sent: %q", h.SentTo(harnessDM)[n:])
+	}
+
+	// Needs a decision: sent.
+	setenv(t, "FRIDOLIN_FAKE_RESULT", `{"type":"result","result":"NEEDS_DECISION\nShall I apply the refactor?"}`)
+	r = h.runAgentNow("main", "scout", 2)
+	if r.Status != sched.StatusOK || !r.Sent || r.SentTo != harnessDM {
+		t.Fatalf("a run that needs a decision: %+v", r)
+	}
+	h.WaitFor("the question sent", func() bool { return len(h.SentTo(harnessDM)) > n })
+	if got := h.SentTo(harnessDM)[n]; !strings.Contains(got, "Shall I apply the refactor?") {
+		t.Errorf("sent %q", got)
+	}
+
+	// Failed: told.
+	setenv(t, "FRIDOLIN_FAKE_RESULT", "")
+	setenv(t, "FRIDOLIN_FAKE_STDERR_BYTES", "10")
+	n = len(h.SentTo(harnessDM))
+	r = h.runAgentNow("main", "scout", 3)
+	if r.Status != sched.StatusFailed || !r.Sent {
+		t.Fatalf("a failed run: %+v", r)
+	}
+	h.WaitFor("the failure told", func() bool { return len(h.SentTo(harnessDM)) > n })
+}
+
+func TestAsksDecision(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]bool{"NEEDS_DECISION\nok?": true, "**NEEDS_DECISION:** ok?": true, "all fine": false, "": false, "fine\nNEEDS_DECISION": false} {
+		if got := sched.AsksDecision(in); got != want {
+			t.Errorf("AsksDecision(%q) = %v", in, got)
+		}
+	}
+}
