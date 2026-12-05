@@ -77,6 +77,7 @@ type Live struct {
 	Nodes                      NodesConfig
 	Policy                     PolicyConfig
 	Housekeeping               HousekeepingSettings
+	SelfHeal                   SelfHealConfig
 	Schedules                  SchedulesSettings
 	Fride                      FrideConfig
 	Connections                ConnectionsConfig
@@ -180,6 +181,7 @@ func liveOf(c *File) Live {
 		Core:                       c.Core,
 		Vault:                      c.Vault,
 		Nodes:                      c.Nodes,
+		SelfHeal:                   c.SelfHeal,
 		Policy:                     c.Policy,
 		Housekeeping:               housekeepingSettingsOf(c.Housekeeping),
 		Schedules:                  schedulesSettingsOf(c.Schedules),
@@ -302,6 +304,7 @@ func fileOf(c Live) File {
 		Core:                       c.Core,
 		Vault:                      c.Vault,
 		Nodes:                      c.Nodes,
+		SelfHeal:                   c.SelfHeal,
 		Policy:                     c.Policy,
 		Housekeeping:               housekeepingConfigOf(c.Housekeeping),
 		Schedules:                  schedulesConfigOf(c.Schedules),

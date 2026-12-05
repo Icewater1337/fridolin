@@ -10,6 +10,12 @@ for compatibility.
 
 ### Added
 
+- **A self-heal watcher's log and settings (on by default).** The new
+  `selfheal` settings say when a failure goes to you (critical classes,
+  too many failed repairs, over 24 hours) and how repairs back off, and
+  `GET /api/selfheal` lists the failures and repair attempts it logged.
+  Nothing detects or repairs a failure yet, so nothing changes
+  ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
 - **Scheduled agents can report to the dashboard only.** `report:
   "dashboard"` keeps a run's report on the Schedules page (new "Recent
   runs" list per brain, with the full report; `GET

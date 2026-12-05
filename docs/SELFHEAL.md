@@ -1,0 +1,85 @@
+# Self-heal watcher
+
+A failure goes to a repair step before it reaches the owner on WhatsApp.
+Only a critical failure, or one repair could not fix, asks the owner.
+
+**Status:** the log, the escalation criteria (`selfheal` in
+[CONFIGURATION.md](CONFIGURATION.md#selfheal)), the classifier, the
+backoff and `GET /api/selfheal` exist (`internal/selfheal`). Nothing
+detects a failure or repairs one yet: the detectors and repair actions
+below come in later pull requests, each behind `selfheal.mode`. The
+mode defaults to `on` (owner decision, 2026-12-05); `log` and `off` are
+there to dial it back.
+
+## Failure events and where each is detected
+
+| Source | Detected in | Today's notice |
+| --- | --- | --- |
+| `scheduled_run` | `agents.finished` / `ended` in `internal/app/schedule_runtime.go`, where a run gets status `failed` | `ScheduleFailedNotice` to the agent's chat |
+| `thread_stall` | the FrIDE thread poller (`internal/app/fride_*`): no progress for a set time | FrIDE notices (`internal/outbound/messages.go`) |
+| `ci_red` | the GitHub poller for the owner's PRs | CI notices |
+| `node_offline` | the nodes registry's heartbeat (`internal/nodes`) and `fride_failover.go` | `FrideFailoverNotice`, `NodeTailscaleOnNotice` |
+| `login_expired` | the connection checks (Google, GitHub, Claude token, `doctor`) | connection notices |
+
+Each detector builds a `Record` with `Action: "failure"` and asks
+`selfheal.Decide`; the notice is sent only when the answer is `Off` or
+`Escalate`.
+
+## Repair ladder
+
+Tried in order, the first that fits; each attempt is one log record.
+
+- `scheduled_run`: retry the run (once per attempt, with backoff); a
+  failure that repeats and reads as a bug: file a GitHub issue so the
+  `fix-bugs` scheduled agent takes it.
+- `ci_red`: `gh run rerun --failed` (flaky CI); still red: file an issue
+  against the repo.
+- `thread_stall`: restart the stuck agent; then move its task to another
+  node (the existing failover).
+- `node_offline`: wait (backoff); move the node's tasks (failover).
+- `login_expired`: nothing to repair alone: escalate at once (a login
+  needs the owner).
+
+## State
+
+An append-only JSON-lines log, `<data dir>/selfheal/selfheal.jsonl`, one
+record per failure seen and per attempt: `time`, `key` (one failure,
+`source:subject`), `source`, `action`, `outcome` (`ok`, `failed`,
+`dry_run`), `detail`. `Decide` reads one failure's records to count
+failed attempts and see how long it has lasted. Records older than
+`keep_days` are pruned.
+
+## Escalation
+
+`Decide` answers `Escalate` when:
+
+1. the description falls in a `critical` class (`data_loss`, `security`,
+   `money`, `outbound`; keyword match, deliberately broad: a false alarm
+   asks the owner, a miss repairs what should have been asked);
+2. `max_attempts` repairs failed;
+3. the failure is older than `escalate_after_hours`.
+
+Otherwise it answers `Wait` while backing off (`backoff_seconds`, doubled
+per failed attempt, capped at `backoff_max_minutes`), else `Repair`.
+
+## Safety limits
+
+- Bounded: `max_attempts`, backoff, the time limit.
+- `selfheal.Protected` refuses any path that is or lies under `bridge.db*`,
+  `.fridolin`, `.fridolin-secrets`, `secrets`, `vault` or `.env`; repair
+  actions check it before touching a file.
+- No repair sends a message to another person or spends money: those
+  classes are critical, so they are never repaired alone.
+- Every attempt is logged, and so is what `log` mode would have done.
+
+## Dashboard
+
+`GET /api/selfheal` returns the `mode` and the newest 200 records. The
+scheduled-runs dashboard (parallel task `scheduled-runs-dashboard`) was
+not on `main` when this was written; its view should list these records
+beside the runs, keyed by `source: "scheduled_run"` and
+`key = scheduled_run:<brain>/<agent>`. No page of its own yet.
+
+## Open questions for the owner
+
+See the pull request description; recommended answers are there.
