@@ -19,6 +19,7 @@ func fakeReads(outs ...nodeproto.TerminalOutput) func(int64, int) (nodeproto.Ter
 }
 
 func TestSettleReadsStopsAtGap(t *testing.T) {
+	t.Parallel()
 	code := 3
 	o, _ := settleReads(fakeReads(
 		nodeproto.TerminalOutput{Data: bytes.Repeat([]byte("a"), 100), Next: 100},
@@ -30,6 +31,7 @@ func TestSettleReadsStopsAtGap(t *testing.T) {
 }
 
 func TestSettleReadsCapsAtMax(t *testing.T) {
+	t.Parallel()
 	code := 0
 	n := nodeproto.MaxTerminalRead
 	o, _ := settleReads(fakeReads(
