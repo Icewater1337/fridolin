@@ -138,6 +138,8 @@ var fields = []fieldSpec{
 	{Field: Field{Name: "selfheal.escalate_after_hours"}},
 	{Field: Field{Name: "selfheal.critical"}},
 	{Field: Field{Name: "selfheal.keep_days"}},
+	{Field: Field{Name: "selfheal.pause_after_failures"}},
+	{Field: Field{Name: "selfheal.silent_run_minutes"}},
 	{Field: Field{Name: "schedules.enabled"}},
 	{Field: Field{Name: "schedules.jitter_minutes"}},
 	{Field: Field{Name: "schedules.keep_days"}},

@@ -28,7 +28,7 @@ type Record struct {
 	Time    time.Time `json:"time"`
 	Key     string    `json:"key"`    // one failure: source + subject, e.g. "ci_red:owner/repo#12"
 	Source  string    `json:"source"` // one of the Source constants
-	Action  string    `json:"action"` // "failure", "retry", "rerun_ci", "restart", "move", "file_issue", "escalate"
+	Action  string    `json:"action"` // "failure", "retry", "rerun_ci", "restart", "move", "file_issue", "escalate", "pause", "resume", "stop_silent"
 	Outcome string    `json:"outcome"`
 	Detail  string    `json:"detail,omitempty"`
 }
@@ -147,4 +147,21 @@ func Protected(path string) bool {
 		}
 	}
 	return false
+}
+
+// ConsecutiveFailed counts the failed runs at the start of statuses, a
+// scheduled agent's run statuses newest first, up to the first run that
+// ended well. Runs that say nothing about the agent (stopped by the
+// owner, refused, dropped, skipped, interrupted) are passed over.
+func ConsecutiveFailed(statuses []string) int {
+	n := 0
+	for _, s := range statuses {
+		switch s {
+		case "failed":
+			n++
+		case "ok", "nothing", "gated":
+			return n
+		}
+	}
+	return n
 }

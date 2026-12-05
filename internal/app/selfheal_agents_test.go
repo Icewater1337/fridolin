@@ -1,0 +1,94 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Icewater1337/fridolin/internal/manifest"
+	"github.com/Icewater1337/fridolin/internal/sched"
+	"github.com/Icewater1337/fridolin/internal/selfheal"
+)
+
+func (h *harness) healActions(key string) []string {
+	h.t.Helper()
+	recs, err := h.b.selfhealStore().History(key)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var out []string
+	for _, r := range recs {
+		out = append(out, r.Action+":"+r.Outcome)
+	}
+	return out
+}
+
+// TestSelfHealPausesAFailingAgent: pause_after_failures failed runs in a
+// row pause the agent (mode on) and log it; a successful manual run
+// resumes it. In mode log the pause is only recorded.
+func TestSelfHealPausesAFailingAgent(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"on", "log"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			setenv(t, "FRIDOLIN_FAKE_STDERR_BYTES", "10")
+			h := newHarness(t, `{"selfheal":{"mode":"`+mode+`","pause_after_failures":2}}`)
+			h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
+				{Name: "flaky", When: "daily 03:00", Prompt: "x", Report: manifest.ReportSilent},
+			}})
+			h.runAgentNow("main", "flaky", 1)
+			if h.agent("main", "flaky").Paused {
+				t.Fatal("paused after one failure")
+			}
+			h.runAgentNow("main", "flaky", 2)
+			key := "scheduled_run:main/flaky"
+			h.WaitFor("the pause logged", func() bool { return strings.Contains(strings.Join(h.healActions(key), " "), "pause:") })
+			want := selfheal.OutcomeOK
+			if mode == "log" {
+				want = selfheal.OutcomeDryRun
+			}
+			if got := h.healActions(key); got[len(got)-1] != "pause:"+want {
+				t.Errorf("log %v, want it to end in pause:%s", got, want)
+			}
+			if paused := h.agent("main", "flaky").Paused; paused != (mode == "on") {
+				t.Fatalf("paused = %v in mode %s", paused, mode)
+			}
+			if mode == "log" {
+				return
+			}
+			setenv(t, "FRIDOLIN_FAKE_STDERR_BYTES", "0")
+			h.runAgentNow("main", "flaky", 3)
+			h.WaitFor("the resume", func() bool { return !h.agent("main", "flaky").Paused })
+			if got := h.healActions(key); got[len(got)-1] != "resume:ok" {
+				t.Errorf("log %v, want it to end in resume:ok", got)
+			}
+		})
+	}
+}
+
+// TestSelfHealStopsASilentRun: a brain run with no log line for
+// silent_run_minutes is stopped and ends as failed, with a log record.
+func TestSelfHealStopsASilentRun(t *testing.T) {
+	t.Parallel()
+	optionsOf(t).waits.runTimeoutUnit = 100 * time.Millisecond
+	h := newHarness(t, `{"selfheal":{"mode":"on","silent_run_minutes":1}}`)
+	setenv(t, "FRIDOLIN_FAKE_SLEEP_MS", "20000")
+	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
+		{Name: "quiet", When: "daily 03:00", Prompt: "x", Report: manifest.ReportSilent},
+	}})
+	if w := h.Do("POST", "/api/schedules/main/quiet/run", nil); w.Code != 200 {
+		t.Fatalf("run: %d", w.Code)
+	}
+	h.WaitFor("the silent run stopped", func() bool {
+		h.b.agents.healSilent(time.Now())
+		runs := h.agentRuns("main", "quiet")
+		return len(runs) > 0 && runs[0].Status != sched.StatusRunning
+	})
+	r := h.agentRuns("main", "quiet")[0]
+	if r.Status != sched.StatusFailed || !strings.Contains(r.Error, "went silent") {
+		t.Errorf("run %+v", r)
+	}
+	if got := h.healActions("scheduled_run:main/quiet"); !strings.Contains(strings.Join(got, " "), "stop_silent:ok") {
+		t.Errorf("log %v", got)
+	}
+}

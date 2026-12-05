@@ -216,7 +216,9 @@
     "backoff_max_minutes": 120,
     "escalate_after_hours": 12,
     "critical": ["data_loss", "security"],
-    "keep_days": 14
+    "keep_days": 14,
+    "pause_after_failures": 4,
+    "silent_run_minutes": 20
   },
   "schedules": {
     "enabled": true,

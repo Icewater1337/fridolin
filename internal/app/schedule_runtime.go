@@ -101,6 +101,9 @@ type agentRun struct {
 	fride []string
 	// gateData is what the agent's gate handed the run, as JSON.
 	gateData string
+	// silentSeen: the self-heal watcher saw the run go silent; silentStop:
+	// it stopped it for that, so the run ends as failed. Guarded by agents.mu.
+	silentSeen, silentStop bool
 }
 
 func newAgents(b *App, layout config.Layout) *agents {
@@ -245,6 +248,7 @@ func (a *agents) tick(now time.Time) {
 		}
 	}
 	a.retryInterrupted(cfg, states)
+	a.healSilent(now)
 	// An agent taken out of a brain that runs loses its state; its
 	// history stays until it ages out. A brain that does not run now
 	// keeps its agents' state for when it comes back.
@@ -571,6 +575,11 @@ func (a *agents) finished(br *brainruntime.Brain, m brainruntime.Inbound, res cl
 			status, why = sched.StatusRefused, "the policy did not start it: "+refused.Reason
 		} else if errors.Is(res.Err, claudecli.ErrInterrupted) || errors.Is(res.Err, context.Canceled) {
 			status, why = sched.StatusStopped, "it was stopped"
+			a.mu.Lock()
+			if ar.silentStop {
+				status, why = sched.StatusFailed, "it went silent and was stopped (selfheal.silent_run_minutes)"
+			}
+			a.mu.Unlock()
 		}
 		notice := ""
 		if status != sched.StatusStopped {
@@ -696,6 +705,7 @@ func (a *agents) complete(ar *agentRun, status, result, why string, usage claude
 		log.Printf("brain %s: scheduled agent %s: %v", r.Brain, r.Agent, err)
 	}
 	log.Printf("brain %s: scheduled agent %s: run %s %s", r.Brain, r.Agent, r.ID, status)
+	a.healAfter(*r)
 	if _, err := a.prune(time.Now()); err != nil {
 		log.Printf("scheduled agents: keeping the history within its limits: %v", err)
 	}
