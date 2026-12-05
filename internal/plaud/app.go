@@ -58,11 +58,27 @@ const (
 	// The audiences of the app's two JWTs, so neither passes for the other.
 	plaudPairAud       = "fridolin:pair"
 	plaudTranscriptAud = "fridolin:plaud-transcript"
+	plaudAudioAud      = "fridolin:plaud-audio"
 	// A JWT may live this long, and clocks may be this far apart.
 	plaudJWTMaxAge = 10 * time.Minute
 	plaudClockSkew = time.Minute
 	TranscriptMax  = 512 << 10
+	// AudioMax is the largest recording's audio the phone may upload: a
+	// 1-hour mp3 is some 30 MB, so this is hours. The site (AUDIO_MAX in
+	// site/server/devices.ts) holds the same limit, and the bridge reads
+	// a file this size into memory (shortcut: no streaming, when
+	// recordings of many hours matter).
+	AudioMax = 256 << 20
 )
+
+// plaudAudioExts are the formats of audio a phone may upload, and so the
+// extensions of the file kept next to a transcript. The phone app sends mp3,
+// what the pin exports; the rest is for what Plaud may export later.
+var plaudAudioExts = []string{"mp3", "m4a", "opus", "ogg", "wav", "aac", "flac"}
+
+// plaudAudioMissing is the suffix of the marker kept next to a transcript
+// whose audio the phone could not upload, so the brain is told.
+const plaudAudioMissing = ".audio-missing"
 
 var errPhoneUploadOff = errors.New("uploads from the phone app are off (plaud.phone_upload)")
 
@@ -115,6 +131,11 @@ type plaudClaims struct {
 	Cert  string          `json:"cert,omitempty"`
 	Upd   *appUpdateClaim `json:"upd,omitempty"`
 	APK   string          `json:"apk,omitempty"`
+	// Ext is the audio's format on an audio upload (name says which
+	// recording, sha256 the bytes); Audio is "missing" on a transcript
+	// whose audio the phone could not upload.
+	Ext   string `json:"ext,omitempty"`
+	Audio string `json:"audio,omitempty"`
 }
 
 // parsePlaudJWT reads the claims of a compact ES256 JWS without checking
@@ -295,6 +316,8 @@ func (p *Manager) DeviceRequest(op, assertion string, body []byte) (map[string]a
 		return map[string]any{"device": id}, nil
 	case "transcript":
 		return nil, p.takeTranscript(assertion, body, time.Now())
+	case "audio":
+		return nil, p.takeAudio(assertion, body, time.Now())
 	case "voice":
 		return p.takeVoice(assertion, body, time.Now())
 	case "voice_reply":
@@ -342,35 +365,70 @@ func (p *Manager) pairDevice(assertion string, now time.Time) (string, error) {
 	return id, nil
 }
 
-// takeTranscript puts an uploaded transcript where the poller reads phone
-// recordings, once its JWT shows a paired phone signed this very text.
-func (p *Manager) takeTranscript(assertion string, body []byte, now time.Time) error {
+// phoneUpload checks an upload of a paired phone: its JWT for aud shows the
+// phone signed this very body, and names a recording by its start time.
+func (p *Manager) phoneUpload(assertion, aud string, body []byte, now time.Time) (*Snapshot, plaudClaims, error) {
 	cfg := p.cfg()
 	if !cfg.Plaud.PhoneUpload {
-		return errPhoneUploadOff
+		return nil, plaudClaims{}, errPhoneUploadOff
 	}
 	c, err := parsePlaudJWT(assertion)
 	if err != nil {
-		return err
+		return nil, c, err
 	}
 	st, err := p.loadDevices()
 	if err != nil {
-		return err
+		return nil, c, err
 	}
 	i := slices.IndexFunc(st.Devices, func(d plaudDevice) bool { return d.ID == c.Iss })
 	if c.Iss == "" || i < 0 {
-		return errors.New("this phone is not paired, or was unpaired")
+		return nil, c, errors.New("this phone is not paired, or was unpaired")
 	}
-	if c, err = verifyPlaudJWT(assertion, st.Devices[i].Key, plaudTranscriptAud, now); err != nil {
-		return err
+	if c, err = verifyPlaudJWT(assertion, st.Devices[i].Key, aud, now); err != nil {
+		return nil, c, err
 	}
 	sum := sha256.Sum256(body)
 	if c.SHA256 != base64.RawURLEncoding.EncodeToString(sum[:]) {
-		return errors.New("the signature is for another transcript")
+		return nil, c, errors.New("the signature is for another upload")
 	}
 	// The name becomes a file name: only the app's own form goes.
 	if _, err := time.ParseInLocation(plaudPhoneLayout, c.Name, time.Local); err != nil {
-		return errors.New("the transcript's name is not a recording's start time")
+		return nil, c, errors.New("the upload's name is not a recording's start time")
+	}
+	return cfg, c, nil
+}
+
+// takeAudio keeps the audio of a recording the phone uploaded, next to
+// where its transcript goes (takeTranscript): the phone sends the audio
+// first, so it is there when the transcript is handed to the brain.
+func (p *Manager) takeAudio(assertion string, body []byte, now time.Time) error {
+	cfg, c, err := p.phoneUpload(assertion, plaudAudioAud, body, now)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(plaudAudioExts, c.Ext) {
+		return errors.New("the audio's format is not one Fridolin keeps")
+	}
+	if len(body) == 0 || len(body) > AudioMax {
+		return fmt.Errorf("the audio is empty or longer than %d MB", AudioMax>>20)
+	}
+	dir := plaudPhoneDir(cfg)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := fsx.WriteFileAtomic(filepath.Join(dir, c.Name+"."+c.Ext), body, 0o600, false); err != nil {
+		return err
+	}
+	log.Printf("plaud %s%s: audio uploaded by phone %s (%d KB)", plaudPhonePrefix, c.Name, c.Iss, len(body)>>10)
+	return nil
+}
+
+// takeTranscript puts an uploaded transcript where the poller reads phone
+// recordings, once its JWT shows a paired phone signed this very text.
+func (p *Manager) takeTranscript(assertion string, body []byte, now time.Time) error {
+	cfg, c, err := p.phoneUpload(assertion, plaudTranscriptAud, body, now)
+	if err != nil {
+		return err
 	}
 	if len(body) > TranscriptMax {
 		return errors.New("the transcript is too long")
@@ -378,6 +436,12 @@ func (p *Manager) takeTranscript(assertion string, body []byte, now time.Time) e
 	dir := plaudPhoneDir(cfg)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	if c.Audio == "missing" {
+		// Before the transcript, which the poller picks up by its name.
+		if err := fsx.WriteFileAtomic(filepath.Join(dir, c.Name+plaudAudioMissing), nil, 0o600, false); err != nil {
+			return err
+		}
 	}
 	// The same upload again (a retry whose answer got lost) rewrites the
 	// same file, which the poller has seen already.
