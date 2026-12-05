@@ -19,6 +19,11 @@ for compatibility.
   `GET /api/selfheal`. `selfheal.mode: "log"` only records what it would
   do, `"off"` brings back the message at once
   ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
+- **A self-heal doctor checks hourly for what events miss (not when
+  `selfheal.mode` is `off`).** It records a node offline for 3
+  hours and a FrIDE inbox thread queued for 6 on the dashboard's
+  self-heal list, once a day each. It fixes nothing yet and never merges
+  a pull request ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
 - **Plaud Sync (0.14) sends the audio of long recordings too.** A
   recording longer than 5 minutes (a setting in the app) now reaches the
   brain with its MP3 as a second attachment next to the transcript, so the

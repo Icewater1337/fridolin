@@ -85,6 +85,8 @@ type agents struct {
 	// keeps apart (#306).
 	frideLast  map[string]time.Time
 	frideLater map[string]*time.Timer
+	// doctorLast is when the self-heal doctor last ran (guarded by mu).
+	doctorLast time.Time
 }
 
 // agentRun is one run in progress.
@@ -249,6 +251,7 @@ func (a *agents) tick(now time.Time) {
 	}
 	a.retryInterrupted(cfg, states)
 	a.healSilent(now)
+	a.doctor(now)
 	// An agent taken out of a brain that runs loses its state; its
 	// history stays until it ages out. A brain that does not run now
 	// keeps its agents' state for when it comes back.

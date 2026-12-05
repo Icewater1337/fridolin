@@ -8,6 +8,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	"github.com/Icewater1337/fridolin/internal/sched"
 	"github.com/Icewater1337/fridolin/internal/selfheal"
+	"github.com/Icewater1337/fridolin/internal/store"
 )
 
 func (h *harness) healActions(key string) []string {
@@ -90,5 +91,28 @@ func TestSelfHealStopsASilentRun(t *testing.T) {
 	}
 	if got := h.healActions("scheduled_run:main/quiet"); !strings.Contains(strings.Join(got, " "), "stop_silent:ok") {
 		t.Errorf("log %v", got)
+	}
+}
+
+// TestSelfHealDoctorFindsAStalledInbox: a FrIDE thread still queued after
+// doctor_queue_hours is recorded once, in log mode, and nothing at all when
+// the watcher is off.
+func TestSelfHealDoctorFindsAStalledInbox(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"off", "log"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, `{"selfheal":{"mode":"`+mode+`","doctor_queue_hours":6}}`)
+			if _, err := h.b.store.AddFrideThread(t.Context(), store.FrideThread{Chat: harnessDM, Brain: "main", Message: "fix it"}); err != nil {
+				t.Fatal(err)
+			}
+			later := time.Now().Add(10 * time.Hour)
+			h.b.agents.doctor(later)
+			h.b.agents.doctor(later.Add(time.Minute)) // within the interval: no second look
+			got := h.healActions("doctor:queue_stale:fride-inbox")
+			if mode == "off" && len(got) != 0 || mode == "log" && len(got) != 1 || mode == "log" && got[0] != "failure:failed" {
+				t.Errorf("mode %s: log %v", mode, got)
+			}
+		})
 	}
 }
