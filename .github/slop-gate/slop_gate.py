@@ -198,7 +198,7 @@ def scan(diff, name_status, cfg, messages=()):
             for n, text in f["added"]:
                 for rule, rx in SUPPRESSIONS:
                     if rx.search(text) and not (GO_SKIP.search(text) and GUARD.match(f["prev"][n])):
-                        found.append(finding("block", rule, p, n, text.strip()[:100]))
+                        found.append(finding("block", rule, p, n))  # no line text: it may be what a secret rule matches
                         break
         if f["new"] and len(f["added"]) > cfg["maxNewFileLines"]:
             found.append(finding("block", "oversized-new-file", p, None,
