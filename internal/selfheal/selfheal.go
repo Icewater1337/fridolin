@@ -28,7 +28,7 @@ type Record struct {
 	Time    time.Time `json:"time"`
 	Key     string    `json:"key"`    // one failure: source + subject, e.g. "ci_red:owner/repo#12"
 	Source  string    `json:"source"` // one of the Source constants
-	Action  string    `json:"action"` // "failure", "retry", "rerun_ci", "restart", "move", "file_issue", "escalate", "pause", "resume", "stop_silent"
+	Action  string    `json:"action"` // "failure", "retry", "rerun_ci", "restart", "move", "file_issue", "escalate", "pause", "resume", "stop_silent", "runbook", "suggest_allowlist"
 	Outcome string    `json:"outcome"`
 	Detail  string    `json:"detail,omitempty"`
 }

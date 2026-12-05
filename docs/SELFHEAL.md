@@ -52,6 +52,26 @@ or spends money. `log` mode records what a fix would do; only `on` runs
 it. No fix is wired to a live system yet: today every finding is a record
 on the dashboard.
 
+## Runbook
+
+`<data dir>/selfheal/runbook.json` (version 1; a newer version is never
+rewritten) grows by one entry each time a repair succeeds for a new kind of
+failure: the failure's **signature** (its source and text with numbers,
+ids and paths removed), the action and a line of words on the fix, how many
+times it worked. The repair step looks the failure up **first**; today a
+hit is a `runbook` record ("known failure: ..."), since the retry engine
+that would run the fix is not in yet. What is learned so far: a successful
+manual run that resumes an agent the watcher paused (`manual_rerun`).
+
+`selfheal.SuggestAllowlist` proposes a new safe allowlist entry, such as a
+read-only `gh` command, as a `suggest_allowlist` record
+and a note in `runbook.json`, for you to read. It never changes a
+permission.
+
+Escalation to WhatsApp is unchanged: only `Decide`'s critical criteria
+(data loss, security, money, messages to others, still broken after
+`escalate_after_hours`); everything else stays on the dashboard.
+
 ## Repair ladder
 
 Tried in order, the first that fits; each attempt is one log record.

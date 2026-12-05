@@ -18,6 +18,11 @@ func (b *App) selfhealStore() *selfheal.Store {
 	return selfheal.NewStore(filepath.Join(AbsPath(b.cfgs.Boot().DataDir), "selfheal"))
 }
 
+// selfhealRunbook is the fixes that worked, which the repair step consults.
+func (b *App) selfhealRunbook() *selfheal.Runbook {
+	return selfheal.NewRunbook(filepath.Join(AbsPath(b.cfgs.Boot().DataDir), "selfheal"))
+}
+
 func (b *App) newSelfHealAPI() *httpapi.SelfHealAPI {
 	return &httpapi.SelfHealAPI{
 		Mode:   func() string { return b.cfgs.Get().SelfHeal.Mode },
