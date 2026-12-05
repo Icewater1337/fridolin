@@ -29,6 +29,7 @@
 // Neither route needs a session: the signature is the sign-in.
 
 import express from 'express'
+import { rateLimit } from 'express-rate-limit'
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -187,22 +188,9 @@ export function deviceRoutes(devicesFile: string, spoolDir: string): express.Rou
     await answer(req, res, () => handOver(spoolDir, { op: 'transcript', assertion: token }, body), () => res.status(201).json({ ok: true }))
   })
 
-  // Audio is the one big upload: a fixed one-minute window per client keeps a loop of them from filling the spool.
-  const audioWindows = new Map<string, { start: number; count: number }>()
-  const audioRate: express.RequestHandler = (req, res, next) => {
-    const now = Date.now()
-    const w = audioWindows.get(req.ip ?? '')
-    if (!w || now - w.start >= 60_000) {
-      if (audioWindows.size > 1000) audioWindows.clear()
-      audioWindows.set(req.ip ?? '', { start: now, count: 1 })
-    } else if (++w.count > AUDIO_PER_MINUTE) {
-      res.status(429).json({ error: 'Too many audio uploads — try again in a minute' })
-      return
-    }
-    next()
-  }
-
-  router.use('/_fridolin/devices/plaud/audio', audioRate)
+  // Audio is the one big upload: a one-minute window per client keeps a loop of them from filling the spool.
+  router.use('/_fridolin/devices/plaud/audio', rateLimit({ windowMs: 60_000, limit: AUDIO_PER_MINUTE, standardHeaders: true, legacyHeaders: false,
+    handler: (_req, res) => { res.status(429).json({ error: 'Too many audio uploads — try again in a minute' }) } }))
   router.post('/_fridolin/devices/plaud/audio', express.raw({ type: () => true, limit: AUDIO_MAX }), async (req, res) => {
     const token = /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')?.[1] ?? ''
     const claims = jwtClaims(token)
