@@ -52,6 +52,18 @@ func (a *agents) healAfter(r sched.Run) {
 			log.Printf("self-heal: %v", err)
 		}
 		if resumed {
+			// The repair worked: remember the failure that led to it and
+			// what fixed it, so that the repair step tries it first next time.
+			if hist, err := a.b.selfhealStore().History(key); err == nil {
+				for i := len(hist) - 1; i >= 0; i-- {
+					if hist[i].Action == "failure" {
+						if _, err := a.b.selfhealRunbook().Learn(selfheal.SourceScheduledRun, hist[i].Detail, "manual_rerun", "a manual run of the agent succeeded after it was paused", time.Now()); err != nil {
+							log.Printf("self-heal: %v", err)
+						}
+						break
+					}
+				}
+			}
 			a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "resume", Outcome: selfheal.OutcomeOK,
 				Detail: "a manual run " + r.ID + " succeeded"})
 		}
@@ -65,6 +77,13 @@ func (a *agents) healAfter(r sched.Run) {
 		detail += " (" + sig + ")"
 	}
 	a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "failure", Outcome: selfheal.OutcomeFailed, Detail: detail})
+	// The runbook first: a fix that worked for this kind of failure before.
+	if e, ok, err := a.b.selfhealRunbook().Lookup(selfheal.SourceScheduledRun, detail); err != nil {
+		log.Printf("self-heal: %v", err)
+	} else if ok {
+		a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "runbook", Outcome: selfheal.OutcomeOK,
+			Detail: fmt.Sprintf("known failure: %s (worked %d times); the repair step tries it first", e.Fix, e.Successes)})
+	}
 	runs, err := a.store.Runs(r.Brain, r.Agent, cfg.PauseAfterFailures+10)
 	if err != nil {
 		log.Printf("self-heal: %v", err)

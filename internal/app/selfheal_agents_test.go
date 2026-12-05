@@ -63,6 +63,11 @@ func TestSelfHealPausesAFailingAgent(t *testing.T) {
 			if got := h.healActions(key); got[len(got)-1] != "resume:ok" {
 				t.Errorf("log %v, want it to end in resume:ok", got)
 			}
+			// The fix that worked is in the runbook: the next failure of that
+			// kind says so first.
+			setenv(t, "FRIDOLIN_FAKE_STDERR_BYTES", "10")
+			h.runAgentNow("main", "flaky", 4)
+			h.WaitFor("the runbook consulted", func() bool { return strings.Contains(strings.Join(h.healActions(key), " "), "runbook:ok") })
 		})
 	}
 }
