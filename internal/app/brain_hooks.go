@@ -67,6 +67,8 @@ type BrainHooks struct {
 	// Hydrate brings the files of a run's message back from the vault's
 	// cold tier before the run starts.
 	Hydrate func(ctx context.Context, brainID string, paths []string)
+	// FullAccessNodes names the nodes that grant brainID full access now.
+	FullAccessNodes func(brainID string) []string
 	// Admit decides, before a run starts, whether the policy lets it
 	// (admitRun); an error refuses it. Ended hears how an admitted run
 	// ended.

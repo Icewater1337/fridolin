@@ -8,7 +8,55 @@ for compatibility.
 
 ## Unreleased
 
+### Added
+
+- **Scheduled agents can report to the dashboard only.** `report:
+  "dashboard"` keeps a run's report on the Schedules page (new "Recent
+  runs" list per brain, with the full report; `GET
+  /api/schedules/{brain}/runs`) and sends no WhatsApp message, but a
+  failure, and a reply starting `NEEDS_DECISION`, still go to the chat.
+  Reports are kept up to 20000 characters, not 2000
+  ([docs/BRAINS.md](docs/BRAINS.md)).
+
+### Changed
+
+- **Voice from your Plaud phone counts as your own chat for errands, and
+  answers approval polls.** An errand to someone Fridolin wrote to before
+  no longer asks when you asked by voice in Plaud Sync's voice mode; new
+  people still do. When a poll waits, the brain reads its question aloud,
+  and a spoken "yes", "no", "ja" or "nein" answers it, and says what it
+  approved or declined. It answers only an approval you just heard about:
+  one raised by the voice question's own run, within 10 minutes of its
+  spoken answer. Anything else waiting, an older poll above all, is never
+  answered by voice; the words then go to the brain. The WhatsApp poll
+  keeps working ([docs/PLAUD.md](docs/PLAUD.md#voice-mode)).
+
 ### Fixed
+
+- **Plaud Sync (0.12) pulls recordings again after a connect that timed
+  out.** The SDK threw a NullPointerException when the app closed a link
+  it did not hold; that aborted the check-in before it planned the next
+  one, so nothing was ever pulled and the watchdog repeated the same
+  failure. The disconnect, a failing download start and a failing delete
+  retry can no longer end a check-in, and the watchdog says how late a
+  check-in is instead of printing a timestamp. Nothing is deleted on the
+  pin before it is saved ([docs/PLAUD.md](docs/PLAUD.md#a-check-in-that-cannot-reach-the-pin)).
+
+- **Errands on Codex can arrange meetings the person asked for.** The
+  answer format a Codex run is held to lacked `meeting`, so every time it
+  offered or booked in a conversation the other person began was refused.
+
+- **A changed vote in an errand's poll still counts after a failed
+  booking.** A time taken meanwhile, or one you said no to, left the poll
+  dead: a vote changed to another offered time did nothing. It now books
+  (or asks you about) that time; a vote that cannot be used reaches the
+  run instead of being dropped.
+
+- **Errands settle vague times themselves.** With the calendar on, "Friday
+  at lunch" gets a poll of free times (and a question for how long); the
+  owner is asked only for a specific time between 08:00 and 17:00. With
+  `errands.calendar` off, the errand tells the owner so instead of telling
+  the person it sees no free times, and `contact_person` warns.
 
 - **A `git config --global` on the core's machine no longer stops every
   brain.** The core binds `~/.gitconfig` (and any single file in
@@ -22,6 +70,7 @@ for compatibility.
   `docker restart fridolin-core`. The core does not restart itself:
   a restart while a bound file is missing on the host fails, and the core
   would then not start at all.
+
 - **A FrIDE instance that runs on two nodes no longer refuses replies.**
   The core starts no second copy beside one that runs or starts, even
   before its node has declared it. If two exist, `fride_reply`, `fride_status`,

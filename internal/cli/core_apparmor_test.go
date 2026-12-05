@@ -81,3 +81,42 @@ func TestCoreAppArmorInstalls(t *testing.T) {
 		t.Errorf("on macOS: exit %d", code)
 	}
 }
+
+// Both files are published by rename with the mode asked for, whatever mode
+// an earlier file had (os.WriteFile keeps it).
+func TestAppArmorFilesAreWrittenAtomically(t *testing.T) {
+	dir := t.TempDir()
+	mode := func(p string) os.FileMode {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi.Mode().Perm()
+	}
+	over := filepath.Join(dir, apparmorOverrideName)
+	if err := os.WriteFile(over, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := apparmorOverride("linux", filepath.Join(dir, "compose.yaml"), apparmorState{Enabled: true}, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if m := mode(over); m != 0o600 {
+		t.Errorf("override mode %v, want 0600", m)
+	}
+	prof := filepath.Join(dir, "fridolin-core")
+	if err := os.WriteFile(prof, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := hostDeps{goos: "linux", uid: 0, apparmorDir: dir, apparmor: func() apparmorState { return apparmorState{Enabled: true} },
+		run: func(context.Context, string, []string, []string, io.Writer, io.Writer) error { return nil }}
+	env := coreEnv{stdout: io.Discard, stderr: io.Discard}
+	if code := coreAppArmor(context.Background(), nil, env, d); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if m := mode(prof); m != 0o644 {
+		t.Errorf("profile mode %v, want 0644", m)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); len(left) != 0 {
+		t.Errorf("temp files left: %v", left)
+	}
+}

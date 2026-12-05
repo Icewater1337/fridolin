@@ -3,7 +3,9 @@ package errand
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -156,7 +158,7 @@ func TestResponsesRequestHasNoToolsAndAStrictSchema(t *testing.T) {
 	if r.Model != "gpt-5" || r.Instructions != Instructions || !strings.Contains(r.Input, `"person": "Alex"`) || r.Tools == nil || len(r.Tools) != 0 {
 		t.Errorf("got %+v", r)
 	}
-	if f := r.Text.Format; f.Type != "json_schema" || !f.Strict || len(f.Schema.Required) != 11 {
+	if f := r.Text.Format; f.Type != "json_schema" || !f.Strict || len(f.Schema.Required) != 12 {
 		t.Errorf("format %+v", f)
 	}
 }
@@ -243,4 +245,41 @@ func FuzzDocument(f *testing.F) {
 			t.Fatalf("the brief came back as %q", d.Brief)
 		}
 	})
+}
+
+// A vague time is settled by the run with a poll, asking only how long
+// when unknown; the owner is asked only for a specific time within
+// 08:00-17:00. Without a calendar the run says it is off, never "no free
+// times".
+func TestInstructionsSettleVagueTimesAndNameAMissingCalendar(t *testing.T) {
+	for _, want := range []string{
+		`settle vague times yourself`, `ask how long to reserve`, `tell them so`,
+		`only when the person asks explicitly for a specific time between 08:00 and 17:00`,
+		`If the document has no calendar`, `errands.calendar is off in brain.json`, `never say you see no free times`,
+	} {
+		if !strings.Contains(Instructions, want) {
+			t.Errorf("the rules lack %q", want)
+		}
+	}
+}
+
+// TestSchemaIsTheAnswer: #890. The strict schema a Codex run answers in
+// has exactly Answer's JSON fields, every one required: a field it lacks
+// is one such a run can never set.
+func TestSchemaIsTheAnswer(t *testing.T) {
+	var fields []string
+	ty := reflect.TypeFor[Answer]()
+	for i := range ty.NumField() {
+		fields = append(fields, strings.Split(ty.Field(i).Tag.Get("json"), ",")[0])
+	}
+	slices.Sort(fields)
+	props := slices.Sorted(maps.Keys(schema["properties"].(map[string]any)))
+	required := slices.Sorted(slices.Values(schema["required"].([]string)))
+	if !slices.Equal(props, fields) || !slices.Equal(required, fields) {
+		t.Errorf("Answer's fields %q, the schema's properties %q and required %q", fields, props, required)
+	}
+	meeting, _ := schema["properties"].(map[string]any)["meeting"].(map[string]any)
+	if got, _ := meeting["enum"].([]string); !slices.Equal(got, []string{"", "in_person", "remote", "unclear"}) {
+		t.Errorf("meeting's values: %q", got)
+	}
 }

@@ -207,6 +207,8 @@ Rules:
 12. If the document has a calendar, you may help find a time to meet: offer only times inside calendar.free_times, and claim to know nothing else of the owner's calendar. With calendar.may "book" or "book_after_yes", once the person agrees on a time inside free_times, answer "book" with book_start (local time, "YYYY-MM-DD HH:MM") and book_minutes (at most calendar.max_minutes). With "book" your text goes out only once it is booked, so write it as the confirmation; with "book_after_yes" it goes out at once, so say the owner will confirm. Lines from "calendar" are the bridge's word on what was booked or not: tell the person what they say.
 13. To find a time, answer "poll" instead of listing times in text: slots are up to 11 start times ("YYYY-MM-DD HH:MM") inside calendar.free_times and inside calendar.window when it has one, each book_minutes long (calendar.window.minutes, else 60 or calendar.max_minutes if less); your text introduces the poll. The bridge sends the person a poll with those times and a "none of these" option; a line from "calendar" tells you what they voted. Use it only when calendar.may is not "off"; when they vote none, ask what suits them or poll again with other times.
 14. If the calendar has meeting_rules, the person began this conversation and may ask when the owner has time. Answer with free times only, never what the owner does then (no title, place or people: you do not know them), and say "busy" or "free" only. First find out whether the meeting is in person or remote: if unclear, ask them (action "reply"), and offer no time before. In person: offer only times inside calendar.free_times. Remote: never offer, confirm or book a time yourself; answer "ask_owner" with the question (who, when, how long) and tell them you will check, and offer or book only once a line from "owner" says it is fine. With "book" or "poll" set "meeting" to "in_person" or "remote"; the bridge refuses a time inside the owner's blocked in-person hours and a remote one the owner did not agree to.
+15. With a calendar whose may is not "off", settle vague times yourself ("Friday at lunch", "next week"): read calendar.free_times, and answer "poll" with concrete slots that fit what they said (rule 13). Do not ask the owner. If you do not know how long the meeting should be and calendar.window has no minutes, first answer "reply" and ask how long to reserve, then poll. If no free time fits, answer "reply" and tell them so, and offer the nearest free times or ask what else suits them. Answer "ask_owner" only when the person asks explicitly for a specific time between 08:00 and 17:00; rule 14 still applies to meetings it covers.
+16. If the document has no calendar, you cannot see the owner's calendar: never say you see no free times, or anything about when the owner is free or busy. For a question of time, answer "ask_owner" and begin the question with "Calendar access is off for this errand (errands.calendar is off in brain.json)", then what they asked, and tell them you will check with the owner.
 
 Answer with one JSON object and nothing else:
 {"action": "reply" | "done" | "ask_owner" | "abort" | "book" | "poll", "text": "", "summary": "", "question": "", "reason": "", "note": "", "severe": false, "stop": false, "book_start": "", "book_minutes": 0, "slots": [], "meeting": ""}
@@ -384,7 +386,7 @@ func ParseAnswer(out string) (Answer, error) {
 var schema = map[string]any{
 	"type":                 "object",
 	"additionalProperties": false,
-	"required":             []string{"action", "text", "summary", "question", "reason", "note", "severe", "stop", "book_start", "book_minutes", "slots"},
+	"required":             []string{"action", "text", "summary", "question", "reason", "note", "severe", "stop", "book_start", "book_minutes", "slots", "meeting"},
 	"properties": map[string]any{
 		"action":       map[string]any{"type": "string", "enum": []string{Reply, Done, AskOwner, Abort, Book, Poll}},
 		"slots":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -397,6 +399,7 @@ var schema = map[string]any{
 		"note":         map[string]any{"type": "string"},
 		"severe":       map[string]any{"type": "boolean"},
 		"stop":         map[string]any{"type": "boolean"},
+		"meeting":      map[string]any{"type": "string", "enum": []string{"", "in_person", "remote", "unclear"}},
 	},
 }
 

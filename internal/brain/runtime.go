@@ -311,6 +311,9 @@ func (br *Brain) submit(m *Inbound) (pos int, busy bool, err error) {
 		// the next run there reads it.
 		queues = false
 	}
+	if queues {
+		q.reserved++ // given back under the lock below, before admit
+	}
 	br.mu.Unlock()
 
 	// The files go into this brain's inbox, the only part of the media
@@ -325,6 +328,7 @@ func (br *Brain) submit(m *Inbound) (pos int, busy bool, err error) {
 	}
 
 	br.mu.Lock()
+	q.reserved--
 	if br.retired {
 		br.mu.Unlock()
 		return 0, false, ErrRetired
@@ -341,12 +345,13 @@ func (br *Brain) submit(m *Inbound) (pos int, busy bool, err error) {
 	// of it within the message's lane: a chat's message and a scheduled
 	// agent's never replace or interrupt each other.
 	next, gone, interrupting, err := admit(q.pending, *m, s.QueueMode, s.MaxPending)
-	q.pending = next
-	defer Dropped(gone)
 	if err != nil {
+		// A refused message changes nothing in the queue.
 		br.mu.Unlock()
 		return 0, true, err
 	}
+	q.pending = next
+	defer Dropped(gone)
 	_, replaces := supersedes(*m, s.QueueMode)
 	// Work addressed to the brain does not wait for an observe-only run: it
 	// stops the one in flight and goes ahead of those waiting. Their chatter
@@ -1308,7 +1313,11 @@ func (br *Brain) buildPromptFor(s *Settings, m Inbound, live prompttext.LiveTurn
 	if s.Zone != nil {
 		now = now.In(s.Zone)
 	}
-	in := prompttext.Input{Now: now, BrainID: br.id, Message: m.Inbound, BuildChat: br.input.BuildChat != nil && br.input.BuildChat(m.JID), ObserveOnly: m.Silent, Vault: s.Vault, CodeToFride: s.FrideTools && s.Manifest.IsCore(), FrideInstances: s.FrideInstances, AutoApprove: s.Manifest.AutoApproves(), Live: live}
+	var full []string
+	if br.input.FullAccessNodes != nil && s.FrideTools && s.Manifest.IsCore() {
+		full = br.input.FullAccessNodes(br.id)
+	}
+	in := prompttext.Input{FullAccess: full, Now: now, BrainID: br.id, Message: m.Inbound, BuildChat: br.input.BuildChat != nil && br.input.BuildChat(m.JID), ObserveOnly: m.Silent, Vault: s.Vault, CodeToFride: s.FrideTools && s.Manifest.IsCore(), FrideInstances: s.FrideInstances, AutoApprove: s.Manifest.AutoApproves(), Live: live}
 	if name := s.PromptFile; name != "" {
 		if data, err := br.readFile(name); err != nil {
 			log.Printf("brain %s: could not read prompt file %s: %v", br.id, name, err)
@@ -1669,6 +1678,11 @@ type Manager struct {
 	sink    *brainSinkRef
 	// slots bound the runs of every brain together, across reloads.
 	slots *runSlots
+
+	handoverMu sync.Mutex
+	// handover holds, by chat ID, the messages retired brains are handing
+	// on (handOver), for ChangeHandedOver to find while the brain stops.
+	handover map[string][]*handed
 }
 
 // brainManagerOptions supplies runtime dependencies without configuration or
@@ -1844,7 +1858,7 @@ func (bm *Manager) Apply(specs []manifest.Spec, globals Globals, options ApplyOp
 		// In the background, since the run in flight may take a while to
 		// stop. What waits goes on once it has: not to a brain in the same
 		// folder while the old run still works there.
-		waiting := br.closeQueue()
+		waiting := bm.handOver(br, br.closeQueue())
 		bm.retiring.Go(func() {
 			defer func() {
 				bm.mu.Lock()
@@ -1866,11 +1880,24 @@ var ErrStopped = errors.New("the brains are stopped")
 // or the one its chat goes to. A message keeps its history lines where
 // that brain's history has them (see Brain.logInbound). One no brain takes
 // is dropped.
-func (bm *Manager) requeue(from *Brain, ms []Inbound) {
-	if bm.keepRetiredWaiting(from, ms) {
+func (bm *Manager) requeue(from *Brain, hs []*handed) {
+	ms := make([]Inbound, 0, len(hs))
+	if bm.stopping() {
+		for _, h := range hs {
+			if m, ok := bm.takeHandedOver(h); ok {
+				ms = append(ms, m)
+			}
+		}
+		bm.keepRetiredWaiting(from, ms)
 		return
 	}
-	for _, m := range ms {
+	for _, h := range hs {
+		// Taken out of the list only now: an edit or a deletion that came
+		// in while from stopped applies to it (ChangeHandedOver).
+		m, ok := bm.takeHandedOver(h)
+		if !ok {
+			continue
+		}
 		to, _, _, err := bm.Submit(m)
 		switch {
 		case err != nil:
@@ -1889,14 +1916,18 @@ func (bm *Manager) requeue(from *Brain, ms []Inbound) {
 // keepRetiredWaiting sends a retired queue to shutdown persistence once
 // Stop has begun, instead of starting new work in the replacement brain.
 func (bm *Manager) keepRetiredWaiting(from *Brain, ms []Inbound) bool {
-	bm.reloadMu.Lock()
-	stopped := bm.stopped
-	bm.reloadMu.Unlock()
-	if !stopped {
+	if !bm.stopping() {
 		return false
 	}
 	bm.sink.Waiting(from, ms)
 	return true
+}
+
+// stopping reports whether Stop has begun.
+func (bm *Manager) stopping() bool {
+	bm.reloadMu.Lock()
+	defer bm.reloadMu.Unlock()
+	return bm.stopped
 }
 
 // BrainFor returns the brain that handles a chat, or nil when the route is

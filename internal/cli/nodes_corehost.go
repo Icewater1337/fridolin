@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,12 +21,34 @@ func nodesCoreSecretsTransfer(cfg *config.Settings, src, dst string, yes, replac
 	ask := func(run bool) (httpapi.CoreSecretsTransferResponse, error) {
 		var resp httpapi.CoreSecretsTransferResponse
 		err := controlcli.API(cfg, http.MethodPost, "/api/nodes/core-secrets-transfer", httpapi.CoreSecretsTransferRequest{Source: src, Target: dst, Run: run, Replace: replace}, &resp)
+		// A 409 carries the report of a transfer that failed part way (its
+		// move id, what was sent): keep it instead of losing it (#863).
+		// Other 409s (an ambiguous, revoked or unapproved node) are only
+		// {"error"}: they decode to an empty report, which is not one (#877).
+		var ae *controlcli.APIError
+		if errors.As(err, &ae) && ae.Status == http.StatusConflict {
+			var rep httpapi.CoreSecretsTransferResponse
+			if json.Unmarshal(ae.Body, &rep) == nil && (rep.Ran || rep.Source.ID != "") {
+				return rep, &transferFailed{err}
+			}
+		}
 		return resp, err
+	}
+	fail := func(rep httpapi.CoreSecretsTransferResponse, err error) int {
+		var tf *transferFailed
+		if errors.As(err, &tf) {
+			if asJSON {
+				printCoreTransferJSON(stdout, rep)
+			} else {
+				writeCoreTransfer(stdout, rep)
+			}
+		}
+		fmt.Fprintf(stderr, "fridolin nodes core-secrets-transfer: %v\n", err)
+		return 1
 	}
 	dry, err := ask(false)
 	if err != nil {
-		fmt.Fprintf(stderr, "fridolin nodes core-secrets-transfer: %v\n", err)
-		return 1
+		return fail(dry, err)
 	}
 	if !yes || len(dry.Problems) > 0 {
 		if asJSON {
@@ -43,8 +66,7 @@ func nodesCoreSecretsTransfer(cfg *config.Settings, src, dst string, yes, replac
 	}
 	done, err := ask(true)
 	if err != nil {
-		fmt.Fprintf(stderr, "fridolin nodes core-secrets-transfer: %v\n", err)
-		return 1
+		return fail(done, err)
 	}
 	if asJSON {
 		printCoreTransferJSON(stdout, done)
@@ -53,6 +75,9 @@ func nodesCoreSecretsTransfer(cfg *config.Settings, src, dst string, yes, replac
 	writeCoreTransfer(stdout, done)
 	return 0
 }
+
+// transferFailed is a refused transfer whose report came with the refusal.
+type transferFailed struct{ error }
 
 func printCoreTransferJSON(w io.Writer, v httpapi.CoreSecretsTransferResponse) {
 	enc := json.NewEncoder(w)

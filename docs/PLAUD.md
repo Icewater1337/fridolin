@@ -120,7 +120,7 @@ phone is paired), or ask the core brain, which has `plaud_app_update` and
 
 1. Fridolin builds the app as above. The build's versionCode is past the
    build before and past what each phone runs; its versionName is the
-   source's (`0.11`). Fridolin keeps it with its SHA-256 and the certificate
+   source's (`0.12`). Fridolin keeps it with its SHA-256 and the certificate
    it is signed with (`<data_dir>/plaud/app/release.json`).
 2. Only when the app is opened (never at a background check-in), the app asks for the release through the
    site, at `/_fridolin/devices/app/release` with a JWT (aud
@@ -235,6 +235,31 @@ While it is on:
   list, a table or code, or longer than 60 words, is not read: the phone
   says its opening sentence, when that is short, and "The details are in
   WhatsApp." (in English, whatever the question's language).
+- **A voice question counts as typed in your own chat, for errands.** A
+  question or a pin recording that comes from your paired phone (its
+  signed request, the same one that carries the answer back), answered in
+  your own direct chat, is treated like a message you typed there when
+  `contact_person` decides whether to ask: an errand to someone Fridolin
+  wrote to before goes out without a poll. Someone new still waits for
+  your approval. Nothing else gets this: not a Plaud sync's recordings
+  (`plaud` hand-offs, which may hold other people's words), not `/ingest`,
+  not another chat, not a group.
+- **Answer an approval poll by voice.** When a poll waits for you and the
+  request came by voice, the brain reads its question aloud and says that a
+  spoken yes or no answers it. A following question from your phone that is
+  only "yes", "no", "ja", "nein" or a close equivalent (at most three words)
+  votes on the poll as a tap in WhatsApp does; whichever comes first wins.
+  The phone then says what it decided ("Approved: …" or "Declined: …").
+  It votes only on an approval you just heard about by voice: one raised
+  by the run that answered a voice question from your phone, and only
+  within 10 minutes after the phone got that answer. Exactly one such
+  approval must wait. With none (an older poll, one a scheduled agent or a
+  WhatsApp message raised, one whose answer you heard more than 10 minutes
+  ago), with several, or with a question (not a yes/no approval), nothing
+  is voted on and the words go to the brain as any question. Fridolin
+  keeps which runs answered by voice in memory only: after a restart a
+  spoken yes votes again only after the next voice question. The spoken
+  answer is in English.
 - **Neither the question nor the recording goes to WhatsApp.** The brain is
   told to keep a question with its notes, as a voice question with the
   day's date, the way its `skills/plaud.md` files recordings (without that
@@ -303,6 +328,22 @@ after a restart the app hears that the question is unknown, and the answer
 is in WhatsApp. A question sent again with the same id, after its answer got
 lost, asks nothing new. A phone offline keeps its questions and sends them
 later.
+
+### A check-in that cannot reach the pin
+
+Recordings are never deleted on the pin before they are saved: the app
+deletes a recording there only when its session id is in the "synced" list,
+which is written after the MP3 is in Documents/PlaudSync and kept for
+transcription (`SyncPolicy.deletable`, tested). A connect that times out, a
+throw inside Plaud's SDK (it throws a NullPointerException when it holds no
+link to close) or a download that cannot start deletes nothing; the
+recording is listed and fetched again at the next check-in, once. Every one
+of those paths ends in a planned next check-in; the watchdog logs how late a
+check-in is ("overdue by N min"), not the planned time. What lives where: the
+recordings on the pin, the paired pin and the "synced" list in the app's
+data. So do not clear the app's data, uninstall it or unpair/reset the pin
+while recordings wait; force-stopping the app, toggling Bluetooth or
+restarting the pin is harmless.
 
 ### Through a synced folder
 

@@ -81,6 +81,7 @@ const (
 const voicePrompt = `[Voice question from the owner's phone (Plaud Sync voice mode). Your answer is read aloud there.
 Answer for the ear: one to three short spoken sentences, the most important point first. No lists, tables, links, code, markdown or emoji. Write numbers, dates and times the way they are said ("half past nine on Tuesday", not "09:30, Tue"). Answer in the language of the question.
 If the answer needs more detail than that, put the spoken sentences in a block of their own, [SPOKEN]like this[/SPOKEN], then write the details as usual after it, and say in the spoken part that the details are in WhatsApp. Only the block is read aloud; the details go to this chat.
+When a tool tells you an approval poll waits for the owner, read its question aloud in your spoken answer and say that a spoken yes or no answers it, as does the poll in WhatsApp.
 The question is not shown in this chat. Keep it with your notes, as a voice question with today's date, the way skills/plaud.md files recordings (without that skill, wherever your notes go), and do not mention that in your answer.]`
 
 // voicePinPrompt goes before a recording from the pin, the
@@ -89,6 +90,7 @@ The question is not shown in this chat. Keep it with your notes, as a voice ques
 // for the ear either way, as voicePrompt says.
 const voicePinPrompt = `[A recording from the owner's Plaud pin (Plaud Sync voice mode), transcribed by Plaud with speaker labels and timestamps. Your answer is read aloud on the owner's phone.
 First decide what it is. When the owner speaks to you in it (a question, a task, a reminder, something to note or to add to the backlog), do it as you would a message from the owner, and answer that. Otherwise (a meeting, a conversation, a dictation, a note to self) it is a recording: handle it as the instruction after "[Plaud] New recording" below says, with the summary and the action items for this chat, and say in one spoken sentence what you filed.
+When a tool tells you an approval poll waits for the owner, read its question aloud in your spoken answer and say that a spoken yes or no answers it, as does the poll in WhatsApp.
 Answer for the ear: one to three short spoken sentences, the most important point first. No lists, tables, links, code, markdown or emoji. Write numbers, dates and times the way they are said ("half past nine on Tuesday", not "09:30, Tue"). Answer in the language of the recording.
 If the answer needs more detail than that, put the spoken sentences in a block of their own, [SPOKEN]like this[/SPOKEN], then write the details as usual after it, and say in the spoken part that the details are in WhatsApp. Only the block is read aloud; the details go to this chat.
 Either way, keep the transcript with your notes: file the attached .txt the way skills/plaud.md files recordings (without that skill, wherever your notes go). The recording is not shown in this chat; when it was spoken to you, do not mention filing it in your answer.]`
@@ -505,6 +507,20 @@ func (p *Manager) takeVoice(assertion string, body []byte, now time.Time) (map[s
 	jid := p.summaryChat(cfg, br)
 	if jid == "" {
 		return nil, fmt.Errorf("no private chat for brain %s's answers: add your number under Chats → Allowed numbers", br.ID())
+	}
+	if yes, ok := voiceYesNo(question); ok && p.options.VoiceVote != nil {
+		if spoken, took := p.options.VoiceVote(jid, yes); took {
+			reply, err := sealVoiceReply(c.Enc, c.Rid, []byte(spoken), nil, nil)
+			if err != nil {
+				return nil, errors.New("the answer could not be encrypted for this phone")
+			}
+			q := &voiceQuestion{state: voiceDone, asked: now, key: *c.Enc, reply: reply}
+			if err := p.voice.add(key, q); err != nil {
+				return nil, err
+			}
+			log.Printf("plaud: phone %s answered an approval by voice", c.Iss)
+			return map[string]any{"state": voiceDone}, nil
+		}
 	}
 	text := voicePrompt + "\n\n" + question
 	var media []string

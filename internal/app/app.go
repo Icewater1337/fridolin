@@ -161,6 +161,9 @@ type App struct {
 	// that wait for the owner's answer (approvals.go).
 	policy  policyState
 	waiters approvalWaiters
+	// voiceTurns are the runs that answer a voice question from the
+	// owner's paired phone, for the spoken yes or no (voice_vote.go).
+	voiceTurns voiceTurns
 	// ownerAsks counts the owner's !join and !dashboard (owner_commands.go).
 	ownerAsks ownerCommandRate
 	// errands are the errands' turns in flight (errand_runtime.go).
@@ -435,6 +438,7 @@ func New(opts Options) (_ *App, err error) {
 		RunEnv:           b.brainRunEnv,
 		Recall:           b.recall,
 		Hydrate:          func(ctx context.Context, id string, paths []string) { b.vault.hydrate(ctx, id, paths) },
+		FullAccessNodes:  b.fullAccessNodes,
 		Admit:            b.admitRun,
 		Ended:            b.runEnded,
 	})
@@ -482,6 +486,7 @@ func New(opts Options) (_ *App, err error) {
 		}
 		return ""
 	}, newPlaudFleet(b.nodes, b.locked))
+	b.plaud.SetVoiceVote(b.voiceVote)
 	b.site = NewSiteManager(sitesvc.SiteOptions{DataDir: cfg.DataDir, GoogleClient: b.google.ClientPath, Builder: b.siteBuilderHooks(), Container: opts.Container && !opts.Box,
 		Host: siteHostFor(b.env, func() string { return cfgs.Boot().Home })})
 	// What builder brains say in the Build page's chats goes there, not to WhatsApp.
@@ -719,7 +724,12 @@ func (b *App) handleChange(c chat.Change) {
 	if br == nil {
 		return
 	}
-	waiting, edited := br.Change(c)
+	// A message a reload is handing on from a retired brain to br waits
+	// too, in neither brain's queue until it is handed on.
+	waiting, edited := b.brainMgr.ChangeHandedOver(c)
+	if !waiting {
+		waiting, edited = br.Change(c)
+	}
 	br.RecordChange(c, waiting, edited)
 	// The dashboard's feed shows the history's lines: a deleted message
 	// must not linger there either.

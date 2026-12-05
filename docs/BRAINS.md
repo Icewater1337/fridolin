@@ -553,6 +553,16 @@ far as brain.json allows:
   `errand_contact`'s `calendar`) and an errand's (`contact_person`'s
   `calendar`) may narrow what brain.json allows, never widen it. A
   conversation they begin uses brain.json's and theirs.
+- **Vague times.** With the calendar on, the run settles "Friday at
+  lunch" itself: it polls the person with concrete free times, asks how
+  long to reserve when that is unknown, and tells them when nothing fits.
+  It asks you only when they ask for a specific time between 08:00 and
+  17:00.
+- **Calendar off.** Without `errands.calendar` (or with `mode` `off`) the
+  run cannot see your calendar. It then asks you about any time question,
+  saying "errands.calendar is off in brain.json", and never tells the
+  person it sees no free times. `contact_person` says the same when you
+  open an errand with `calendar` or `window` while it is off.
 - One booking per errand. The Errands page shows an errand's booking.
 
 #### Asked about your time
@@ -600,10 +610,13 @@ times.
   (📅 Booked …); `book_after_yes` asks you in a poll first; `offer` books
   nothing and the run says you will confirm. A time taken meanwhile goes
   back to the run, which offers other free times; "none" goes back to
-  it too, to ask what suits them or poll again. The person is told in
-  their chat by the run. Once the errand has its booking (agreed in
-  text, say), a vote in the older poll books nothing and only reaches the
-  run as news.
+  it too, to ask what suits them or poll again. The poll's times stay
+  until a time is booked (or, in `offer`, the choice is passed on), so a
+  vote changed after a failed booking or your no still counts. One time
+  is asked of you at a time: a vote changed while you are asked only
+  reaches the run. The person is told in their chat by the run. Once the
+  errand has its booking (agreed in text, say), a vote in the older poll
+  books nothing and only reaches the run as news.
 - **Owner setup.** brain.json of the core brain needs `errands`
   (with `owner_name`) and `errands.calendar`, e.g. `{"mode": "book"}`
   (or `book_after_yes` to confirm each one), plus a Google calendar
@@ -656,7 +669,9 @@ bridge's, not a model's judgement:
     block, with `!unblock <number>` in your own chat or **Unblock** on the
     Errands page. They are someone Fridolin knows again, whose messages
     are passed on to you until you let it talk with them again, and an
-    errand you ask for in your own chat reaches them without a poll.
+    errand you ask for in your own chat reaches them without a poll,
+    also one you ask for by voice from your paired Plaud phone
+    ([docs/PLAUD.md](PLAUD.md#voice-mode)).
   - Telling an attempt from an odd message is a model's judgement, so it
     can miss one or see one where there is none; the points above hold
     either way.
@@ -1211,7 +1226,7 @@ Personal/
 | `prompt`, `prompt_file`, `template`, `command` | what it does, at most one: the task inline; a file in the brain's folder; a built-in template (below); or a program on a node. None is the file `schedules/<name>.md` in the brain's folder |
 | `gate` | `{"argv": [...], "dir": "...", "timeout_seconds": 30, "node": "..."}`: a cheap program that runs before each brain run and decides whether the brain is woken at all ([Gates](#gates)) |
 | `vars` | `{"name": "value"}`, filling `{{name}}` in the template or task file |
-| `report` | where the result goes: `worth` (the default) sends the answer only when the run found something worth reporting (it answers `NOTHING_TO_REPORT` otherwise), `always` sends every answer, `silent` sends nothing. A failure is sent unless the agent is silent |
+| `report` | where the result goes: `worth` (the default) sends the answer only when the run found something worth reporting (it answers `NOTHING_TO_REPORT` otherwise), `always` sends every answer, `silent` sends nothing, a failure included, `dashboard` keeps every report on the dashboard only (below). A failure is sent unless the agent is `silent` |
 | `chat` | the chat results go to, a JID; default the brain's `reply_chat` |
 | `risk` | the run's risk budget, `read`, `write` or `irreversible`; left out, what the task's skill triggers say, else `write` ([Skills, risk and approvals](#skills-risk-and-approvals)) |
 | `disallowed_tools` | its own blocked tools; left out, the brain's |
@@ -1335,6 +1350,18 @@ somewhere may also start a session on a workstation node
 (`node_agent_run`), whose questions and news go to the chat the agent
 reports to (its `chat`, else the brain's reply chat, else your DM),
 where you answer them as usual; a `silent` agent's runs may not.
+
+**Reports on the dashboard only.** Every run of every agent, whatever its
+`report`, is kept: the Schedules page lists them per brain, newest first,
+with agent, start and end, outcome (`ok`, `nothing`, `failed`, `skipped`, …)
+and the report text (up to 20000 characters). The API is `GET
+/api/schedules/{brain}/runs` (all agents of a brain) and `GET
+/api/schedules/{brain}/{name}/runs` (one agent), each run's `result` being
+the report. `report: "dashboard"` sends no routine report to a chat, but
+unlike `silent` it still sends a failure, and a reply whose first line is
+`NEEDS_DECISION` (the run is told so), to the agent's chat; FrIDE news and
+approvals of such an agent also reach that chat. Switching an agent from
+`worth` to `dashboard` needs no migration: edit its `report`.
 
 A program runs on the node through `exec` ([NODES.md](NODES.md#what-a-node-offers)),
 no shell: its `argv[0]` must be on the node's allowlist, the node's
@@ -1538,7 +1565,10 @@ it opened, the one you moved aside, while runs start in the new one. The
 reload stops the brain's run in progress and starts it afresh in the new
 folder, which then answers the messages that were waiting for it. Their
 lines go into the new folder's history, unless it has them already: a
-folder you moved, rather than swapped, keeps its history.
+folder you moved, rather than swapped, keeps its history. A message
+deleted or edited while the old run still stops is treated as one that
+waits: deleted, it is not answered and gets no line in the new folder;
+edited, it runs with the new text.
 
 ## Removing a brain
 

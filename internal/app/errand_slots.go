@@ -104,9 +104,12 @@ func (b *App) sendSlotPoll(ctx context.Context, e store.Errand, spans []errand.S
 // booked (bookInErrand honours the mode and checks it is still free), or
 // in offer mode passed to the run and the owner as their choice; none
 // goes back to the run. Either way the run hears of it and tells them.
-// The poll's times stay until a time is taken or booked, so that a vote
-// changed from none to a time still counts; once the errand has its
-// booking, a vote is only news for the run.
+// The poll's times stay until a time is booked or, in offer mode, the
+// choice is passed on, so that a vote changed from none, or after a
+// booking that failed or the owner said no to, still counts (#830, #891).
+// While the owner is asked to confirm one time, or once the errand has
+// its booking, a vote is only news for the run: one poll never books two
+// times. A vote that cannot be used is audited and the run told.
 func (b *App) errandSlotsVote(id string, v pollVote) {
 	ctx := context.Background()
 	e, err := b.store.GetErrand(ctx, id)
@@ -123,19 +126,26 @@ func (b *App) errandSlotsVote(id string, v pollVote) {
 		b.errands.soon(e.ID, 0, b.errandTurn)
 	}
 	if e.Booked != "" {
-		// A vote in a poll from before the booking (#846) is only news.
 		when := errand.FormatSpan(errand.Span{Start: e.BookedFrom, End: e.BookedTo}, loc)
-		b.auditErrand(e, "voted after the booking", v.Selected[0])
-		state := "is booked for " + when + " already"
 		if strings.HasPrefix(e.Booked, store.BookingAsking) {
-			state = "waits for the owner to confirm " + when
+			// One time is asked at a time (#891): this vote asks for nothing.
+			b.auditErrand(e, "voted while the owner is asked", v.Selected[0])
+			tell(fmt.Sprintf("They voted %q while %s is still asked to confirm %s; only one time is asked at a time, so nothing else is asked now. If %s says no, they can vote again.", v.Selected[0], strings.TrimSpace(s.OwnerName), when, strings.TrimSpace(s.OwnerName)))
+			return
 		}
-		tell(fmt.Sprintf("They voted %q in an older poll; this conversation %s, and that stays.", v.Selected[0], state))
+		// A vote in a poll from before the booking (#846) is only news.
+		b.auditErrand(e, "voted after the booking", v.Selected[0])
+		tell(fmt.Sprintf("They voted %q in an older poll; this conversation is booked for %s already, and that stays.", v.Selected[0], when))
 		return
+	}
+	unused := func() {
+		b.auditErrand(e, "vote not used", v.Selected[0])
+		tell(fmt.Sprintf("They voted %q in a poll whose times are no longer open: nothing is booked or passed on. Ask what suits them, or poll again.", v.Selected[0]))
 	}
 	var raw [][2]time.Time
 	if json.Unmarshal([]byte(e.Slots), &raw) != nil || len(raw) == 0 {
-		return // an older poll, or one already answered
+		unused() // an older poll, or one whose choice was passed on
+		return
 	}
 	if v.Selected[0] == outboundmsg.ErrandSlotsNone {
 		b.auditErrand(e, "voted", "none of the times")
@@ -147,9 +157,9 @@ func (b *App) errandSlotsVote(id string, v pollVote) {
 		if errand.FormatSpan(span, loc) != v.Selected[0] {
 			continue
 		}
-		_ = b.store.SetErrandSlots(ctx, e.ID, "")
 		b.auditErrand(e, "voted", v.Selected[0])
 		if mode, _ := b.errandCalendarOf(ctx, e, s); !errand.MayBook(mode) {
+			_ = b.store.SetErrandSlots(ctx, e.ID, "")
 			b.tellErrandOwner(ctx, e, outboundmsg.ErrandChosenNotice(e.Name, e.ID, v.Selected[0]))
 			tell(fmt.Sprintf("They chose %s; nothing is booked. Say %s will confirm.", v.Selected[0], strings.TrimSpace(s.OwnerName)))
 			return
@@ -163,6 +173,7 @@ func (b *App) errandSlotsVote(id string, v pollVote) {
 		tell(said)
 		return
 	}
+	unused() // not one of the times polled last
 }
 
 // answerSpans are the times of a poll answer, whose slots errandRespond
