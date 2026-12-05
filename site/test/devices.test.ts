@@ -257,3 +257,21 @@ test('the bridge’s refusal of a fetch reaches the phone', async (t) => {
   assert.equal(res.status, 403)
   assert.match((await res.json() as { error: string }).error, /not the current one/)
 })
+
+test('audio may be far larger than a transcript, and is taken only when a paired phone signed it', async (t) => {
+  const { url, seen, pairDevice } = await start(t)
+  const p = phone()
+  pairDevice('dev_1', p.jwk)
+  const audio = 'a'.repeat(2 * 1024 * 1024) // over the transcript's limit, as an hour of mp3 is
+  const send = (body: string, claims: object = {}) => {
+    const sha256 = createHash('sha256').update(body).digest('base64url')
+    const token = jwt(p.key, { iss: 'dev_1', aud: 'fridolin:plaud-audio', iat: now(), exp: now() + 300, name: '2026-10-18_10-00-00', ext: 'mp3', sha256, ...claims })
+    return fetch(`${url}/_fridolin/devices/plaud/audio`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'audio/mpeg' }, body })
+  }
+  assert.equal((await send(audio)).status, 201)
+  assert.deepEqual(seen.map(s => [s.op, s.body?.length]), [['audio', audio.length]])
+  assert.equal((await send('other', { sha256: createHash('sha256').update(audio).digest('base64url') })).status, 400)
+  assert.equal((await send(audio, { aud: 'fridolin:plaud-transcript' })).status, 401, 'a transcript JWT')
+  assert.equal(seen.length, 1, 'neither was spooled')
+  assert.equal((await upload(url, p.key, audio)).status, 413, 'a transcript has its own, smaller limit')
+})

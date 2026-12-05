@@ -13,7 +13,8 @@ metadata:
 # Plaud recordings
 
 When to use: a message from **plaud** that starts with `[Plaud] New recording`
-arrives with a `.txt` attachment, or someone asks about a Plaud recording.
+arrives with a `.txt` attachment (and, for a long recording, the audio as a
+second attachment), or someone asks about a Plaud recording.
 That first line says what arrived. What follows is the instruction for
 recordings: one the owner set on the dashboard, which wins where it differs
 from this skill, or Fridolin's own, which points here.
@@ -44,6 +45,16 @@ Plaud ID: of_…
    `YYYY-MM-DD - Short description.txt` (date of the recording, a few words
    that say what it was), like the transcripts `skills/transcription.md`
    makes, so the folder sorts by date. Do not leave it in the inbox.
+   **The audio** (a second attachment, `.mp3` or another audio format, when
+   the message says the original audio is attached): move it next to the
+   transcript with the same base name and its own extension,
+   `YYYY-MM-DD - Short description.mp3`. Do not transcribe it. If the
+   message says the audio is missing, the phone could not upload it: say so
+   in your reply (the owner has it in Documents/PlaudSync on the phone) and
+   put a line "Audio: missing" in the notes.
+   **When you hand the transcript to another brain** (a meeting for medorg,
+   say), hand the audio file with it, under the same base name, so the two
+   stay together.
 3. Keep what matters: decisions, commitments, dates, people, numbers → the
    relevant notes in `memories/` (and the wiki, if this brain keeps one, with
    a link back to the transcript).

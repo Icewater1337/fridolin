@@ -19,6 +19,16 @@ for compatibility.
   `GET /api/selfheal`. `selfheal.mode: "log"` only records what it would
   do, `"off"` brings back the message at once
   ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
+- **Plaud Sync (0.14) sends the audio of long recordings too.** A
+  recording longer than 5 minutes (a setting in the app) now reaches the
+  brain with its MP3 as a second attachment next to the transcript, so the
+  brain can file both under the same name. Shorter ones are transcript only,
+  as before. Fridolin takes up to 256 MB of audio per recording. If the
+  audio cannot be uploaded the transcript still arrives, with a note
+  that the audio is missing. Update the brain's `skills/plaud.md` to file
+  the audio ([docs/PLAUD.md](docs/PLAUD.md#audio)). Rebuild the phone app
+  and open it once to get the update.
+
 - **A scheduled run's log and record say which tools failed.** A failed
   tool call now shows in the run's log as `⚠️ Tool failed: <tool>:
   <first line>` (secrets scrubbed), and each run in the history keeps its

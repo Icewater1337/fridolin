@@ -210,4 +210,26 @@ class SyncPolicyTest {
         assertNull(SyncPolicy.overdueBy(next + 99 * min, 0)) // nothing planned
         assertEquals(7 * min, SyncPolicy.overdueBy(next + 7 * min, next))
     }
+
+    @Test
+    fun audioGoesAlongOnlyWithRecordingsLongerThanTheThreshold() {
+        fun talk(end: String) = "[00:00 - 00:04] Speaker 1: Hi.\n[00:04 - $end] Speaker 2: Bye.\n"
+        assertEquals(63 * 60 + 10, SyncPolicy.transcriptSeconds(talk("63:10")))
+        assertEquals(3600 + 5, SyncPolicy.transcriptSeconds(talk("01:00:05")))
+        assertNull(SyncPolicy.transcriptSeconds("no timestamps here"))
+        val five = SyncPolicy.DEFAULT_AUDIO_MINUTES
+        assertEquals(5, five)
+        assertFalse(SyncPolicy.wantsAudio(talk("04:59"), five))
+        assertFalse(SyncPolicy.wantsAudio(talk("05:00"), five)) // 5 minutes or less: transcript only
+        assertTrue(SyncPolicy.wantsAudio(talk("05:01"), five))
+        assertFalse(SyncPolicy.wantsAudio("no timestamps here", five))
+    }
+
+    @Test
+    fun theAudioThresholdIsConfigurable() {
+        assertFalse(SyncPolicy.wantsAudio("[00:00 - 12:00] Speaker 1: Hi.", 15))
+        assertTrue(SyncPolicy.wantsAudio("[00:00 - 12:00] Speaker 1: Hi.", 10))
+        assertEquals(1, SyncPolicy.audioMinutes(0))
+        assertEquals(SyncPolicy.MAX_AUDIO_MINUTES, SyncPolicy.audioMinutes(999_999))
+    }
 }
