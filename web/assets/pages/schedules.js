@@ -139,7 +139,7 @@ function mayDo(a) {
     out.push(badge(`GitHub ${(s.github.repos || []).join(', ')}`, Object.values(s.github.permissions || {}).includes('write') ? 'warn' : 'neutral', perms));
   }
   if (s.preapproved && s.preapproved.length) out.push(badge(`${s.preapproved.length} preapproved`, 'neutral', s.preapproved.join('\n')));
-  out.push(a.report === 'silent' ? badge('silent', 'neutral', 'Sends nothing') : h('span.small.muted', a.report === 'always' ? 'always → ' : 'when worth it → ', a.chat ? threadEl(a.chat) : 'no chat'));
+  out.push(a.report === 'silent' ? badge('silent', 'neutral', 'Sends nothing') : a.report === 'dashboard' ? h('span.small.muted', 'dashboard only; failures and decisions → ', a.chat ? threadEl(a.chat) : 'no chat') : h('span.small.muted', a.report === 'always' ? 'always → ' : 'when worth it → ', a.chat ? threadEl(a.chat) : 'no chat'));
   return h('div.agent-may', out);
 }
 
@@ -310,6 +310,8 @@ function renderList(root, ctx) {
   const toolbar = h('div.toolbar.agent-filters', field({ label: 'Brain', control: brainSel }), field({ label: 'State', control: stateSel }), field({ label: 'Search', control: search }));
   const groupsBox = h('div', spinner());
   const remindersBox = h('div');
+  const runsBox = h('div');
+  const runLists = new Set();
   const open = new Set();
   /** @type {SchedulesResponse | null} */
   let data = null;
@@ -319,6 +321,7 @@ function renderList(root, ctx) {
       btn('Add agent', { kind: 'primary', icon: 'plus', href: '#/schedules/new' })),
     offNote, zoneBox, pendingBox,
     h('section.section', h('h2.section-title', 'Agents'), toolbar, groupsBox),
+    h('section.section', h('h2.section-title', 'Recent runs'), h('p.muted.small', 'Every run of every agent, newest first, with its full report: open one to read it.'), runsBox),
     h('section.section', h('h2.section-title', 'Reminders'), h('p.muted.small', 'Reminders with a time that the brains keep: the bridge’s standing intents, and those in a brain’s own reminders file, which the brain fires itself.'), remindersBox));
 
   /** @param {ScheduleAgent} a */
@@ -390,6 +393,19 @@ function renderList(root, ctx) {
         pending.map((a) => h('article.card.agent-card.state-pending', h('div.agent-title', h('a', { href: link(a.brain, a.name) }, h('strong', a.name)), mono(a.brain), stateBadge(a)), facts(a), reviewPanel(a))))
       : null));
     paintAgents();
+    for (const [id, bname] of brains) {
+      if (runLists.has(id)) continue;
+      runLists.add(id);
+      const body = h('div.agent-list');
+      runsBox.append(h('h3', bname, ' ', h('code.mono.muted', id)), body);
+      ctx.follow(resource(`/api/schedules/${enc(id)}/runs?limit=50`), (list) => {
+        reconcile(body, list || [], (r) => `${r.id}|${r.status}|${r.result}`, (r) => h('details.card',
+          h('summary', h('strong', r.agent), ' ', outcomeBadge(r.status), ' ', h('span.muted.small', `${timeAgo(r.started)}${r.ended ? ` – ${timeAgo(r.ended)}` : ''}`)),
+          r.error ? h('p.muted.small', r.error) : null,
+          h('pre.code.schedule-log', r.result || 'No report text.'),
+          h('a', { href: link(id, r.agent, r.id) }, 'Log')));
+      }, 8000);
+    }
     const reminders = d.reminders || [];
     paint(remindersBox, JSON.stringify(reminders), () => (reminders.length
       ? h('div.card.flush.table-wrap', h('table.table',
@@ -467,6 +483,7 @@ function renderAgent(root, ctx, brain, name, run) {
   const detailBox = h('div', spinner());
   const runsBody = h('tbody');
   const logBox = h('div');
+  const reportBox = h('div');
   /** @type {ScheduleAgent | null} */
   let agent = null;
   mount(root,
@@ -476,7 +493,7 @@ function renderAgent(root, ctx, brain, name, run) {
       h('div.table-wrap', h('table.table',
         h('thead', h('tr', h('th', 'Started'), h('th.right', 'Took'), h('th', 'Result'), h('th', 'Cost'), h('th', 'Message sent'))),
         runsBody)),
-      logBox));
+      reportBox, logBox));
   ctx.setTitle(`Schedules: ${name}`);
   const gone = () => ctx.navigate('#/schedules');
   const runs = resource(`${base(brain, name)}/runs`);
@@ -486,6 +503,8 @@ function renderAgent(root, ctx, brain, name, run) {
       return;
     }
     reconcile(runsBody, list, (r) => `${r.id}|${r.status}|${r.sent}`, runRow(brain, name, run));
+    const sel = list.find((r) => r.id === run);
+    paint(reportBox, sel ? `${sel.id}|${sel.result}` : 'none', () => (sel && sel.result ? h('div', h('h3', 'Report'), h('pre.code.schedule-log', sel.result)) : null));
   }, () => (agent && agent.running ? 2000 : 8000));
   if (run) {
     const logRes = resource(`${base(brain, name)}/runs/${enc(run)}/log`, { missing: null });

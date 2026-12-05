@@ -246,3 +246,28 @@ func TestCoreRehearse(t *testing.T) {
 		t.Errorf("answer %s", stdout.String())
 	}
 }
+
+// TestCoreRehearseCancelledStillRemovesVolume: when ctx is cancelled during
+// the import, the scratch volume is still removed, with a live context (#908).
+func TestCoreRehearseCancelledStillRemovesVolume(t *testing.T) {
+	d, _ := hostFixture(t, mapSecrets{})
+	ctx, cancel := context.WithCancel(context.Background())
+	var rmCalls, rmLive int
+	d.run = func(ctx context.Context, _ string, args, _ []string, _, _ io.Writer) error {
+		if slices.Contains(args, "volume") {
+			rmCalls++
+			if ctx.Err() == nil {
+				rmLive++
+			}
+			return ctx.Err()
+		}
+		cancel() // the import is cut off
+		return ctx.Err()
+	}
+	var stdout bytes.Buffer
+	coreHost(ctx, "rehearse", []string{"--json"}, coreEnv{stdout: &stdout, stderr: io.Discard}, d)
+	// The first rm (before the import) runs on the live ctx too.
+	if rmCalls != 2 || rmLive != 2 {
+		t.Errorf("volume rm ran %d times, %d with a live context; want 2 and 2", rmCalls, rmLive)
+	}
+}

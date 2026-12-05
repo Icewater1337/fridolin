@@ -269,6 +269,9 @@ func corePull(ctx context.Context, p pullFlags, ref string, env coreEnv, d hostD
 // import never touches the lease.
 func coreRehearse(ctx context.Context, asJSON bool, path, override, armor string, childEnv []string, env coreEnv, d hostDeps) int {
 	rm := func() error {
+		// Runs after a cancel too, or the scratch volume stays behind (#908).
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
 		return d.run(ctx, d.docker, []string{"volume", "rm", "-f", moveRehearsalVolume}, d.baseEnv, io.Discard, env.stderr)
 	}
 	_ = rm() // one left from a rehearsal that was cut off

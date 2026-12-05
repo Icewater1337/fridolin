@@ -31,6 +31,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/hostsecrets"
 	"github.com/Icewater1337/fridolin/internal/lease"
 	"github.com/Icewater1337/fridolin/internal/manifest"
+	"github.com/Icewater1337/fridolin/internal/nodeagent"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/platform"
 	"github.com/Icewater1337/fridolin/internal/provenance"
@@ -962,6 +963,9 @@ func runProgram(ctx context.Context, name string, args, env []string, stdout, st
 func runProgramStdin(ctx context.Context, name string, args, env []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = env, stdin, stdout, stderr
+	// A cancel must reach docker compose as an interrupt: killed, it leaves
+	// its one-off container running (#908).
+	nodeagent.InterruptOnCancel(cmd)
 	return cmd.Run()
 }
 
