@@ -179,6 +179,25 @@ func CalendarGrantBrokenAlert(name string, revoked bool) string {
 		"This is the only message about it until it works again.", name, why, name)
 }
 
+// HostFileReplacedAlert tells the owner that files, bound one by one into
+// the core's container from the machine it runs on (~/.gitconfig, a file
+// in sandbox.allow_paths), were replaced or removed there after the core
+// started. Docker keeps such a bind on the file as it was, which bubblewrap
+// can no longer bind into a run, so brains run without them until the
+// core restarts. A restart while one is missing fails: the core then does
+// not start at all.
+func HostFileReplacedAlert(files []string) string {
+	what, copies, it := files[0]+" was", "copy", "it"
+	if len(files) > 1 {
+		what, copies, it = strings.Join(files, ", ")+" were", "copies", "them"
+	}
+	return fmt.Sprintf("⚠️ %s replaced or removed on the machine the Fridolin core runs on, after the core started. "+
+		"The core's container still holds the old %s and cannot show %s to brains, so they run without %s for now. "+
+		"Restart the core there to fix it: docker restart fridolin-core. If you deleted a file on purpose, put it back first "+
+		"(or take it out of compose.host.yaml): the core does not start while a file it binds is missing. "+
+		"This is the only message about it until the core restarts.", what, copies, it, it)
+}
+
 // PlaudExpiredAlert tells the owner that the Plaud login expired.
 const PlaudExpiredAlert = "⚠️ Plaud: the login expired, so new recordings are not arriving. Reconnect in the Fridolin dashboard (Integrations → Plaud)."
 

@@ -62,6 +62,8 @@ func catalogue() []struct{ name, text string } {
 		{"plaudExpiredAlert", outboundmsg.PlaudExpiredAlert},
 		{"calendarGrantBrokenAlert(revoked)", outboundmsg.CalendarGrantBrokenAlert("Family", true)},
 		{"calendarGrantBrokenAlert(reconsent)", outboundmsg.CalendarGrantBrokenAlert("Family", false)},
+		{"hostFileReplacedAlert(one)", outboundmsg.HostFileReplacedAlert([]string{"~/.gitconfig"})},
+		{"hostFileReplacedAlert(two)", outboundmsg.HostFileReplacedAlert([]string{"~/.gitconfig", "~/shared/notes.md"})},
 		{"fleetGroupNotice", outboundmsg.FleetGroupNotice},
 		{"fleetReply(false)", outboundmsg.FleetReply(false, nil, fleetNow)},
 		{"fleetReply(true, none)", outboundmsg.FleetReply(true, nil, fleetNow)},
@@ -396,13 +398,14 @@ func isEmojiStart(r rune) bool {
 var notChatText = map[string]string{
 	"⚠️ Skipped a line of %d bytes, longer than the %d MiB the bridge reads": "a line of a run's activity log",
 	"❔ Event of a type the bridge does not read: %q":                         "a line of a run's activity log",
-	"💬 ":         "a line of a run's activity log",
-	"🔧 Tool: ":   "a line of a run's activity log",
-	"❌ Error: ":  "a line of a run's activity log",
-	"✅ Result: ": "a line of a run's activity log",
-	"🔐":          "one of the OTP guard's markers, which it looks for in what a brain sends",
-	"👍":          "a reaction that answers an approval poll, not a message",
-	"👎":          "a reaction that answers an approval poll, not a message",
+	"💬 ":               "a line of a run's activity log",
+	"🔧 Tool: ":         "a line of a run's activity log",
+	"⚠️ Tool failed: ": "a line of a run's activity log",
+	"❌ Error: ":        "a line of a run's activity log",
+	"✅ Result: ":       "a line of a run's activity log",
+	"🔐":                "one of the OTP guard's markers, which it looks for in what a brain sends",
+	"👍":                "a reaction that answers an approval poll, not a message",
+	"👎":                "a reaction that answers an approval poll, not a message",
 }
 
 // TestChatMessagesLiveInTheCatalogue: no production Go file but messages.go has a
