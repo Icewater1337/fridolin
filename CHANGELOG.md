@@ -10,6 +10,11 @@ for compatibility.
 
 ### Added
 
+- **A self-heal runbook remembers what fixed a failure (not when
+  `selfheal.mode` is `off`).** `selfheal/runbook.json` keeps each
+  kind of failure with the fix that worked; the repair step checks it
+  first. A safe allowlist entry can only be suggested to you on the
+  dashboard, never applied ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
 - **A self-heal doctor checks hourly for what events miss (not when
   `selfheal.mode` is `off`).** It records a node offline for 3
   hours and a FrIDE inbox thread queued for 6 on the dashboard's
