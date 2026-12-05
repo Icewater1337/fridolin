@@ -63,4 +63,13 @@ class UpdatePolicyTest {
         assertFalse("stale tap", may(t, t + UpdatePolicy.TAP_VALID_MS, transfer = false))
         assertFalse("clock set back", may(t, t - 1))
     }
+
+    @Test
+    fun aStaleTapIsNotShownAsPending() {
+        val t = 1_000_000_000L
+        assertFalse(UpdatePolicy.tapLive(0, t))
+        assertTrue(UpdatePolicy.tapLive(t, t + UpdatePolicy.TAP_VALID_MS - 1))
+        assertFalse(UpdatePolicy.tapLive(t, t + UpdatePolicy.TAP_VALID_MS))
+        assertFalse(UpdatePolicy.tapLive(t, t - 1))
+    }
 }

@@ -57,6 +57,9 @@ object UpdatePolicy {
     /** A tap older than this is stale (the app was killed meanwhile): nothing installs from it. */
     const val TAP_VALID_MS = 10 * 60_000L
 
+    /** Whether a tap made at [tappedAt] (0: none) still counts; the screen and [mayInstall] agree on it. */
+    fun tapLive(tappedAt: Long, now: Long) = tappedAt > 0 && now - tappedAt in 0 until TAP_VALID_MS
+
     /**
      * Whether the tap on Install, made at [tappedAt] (0: none), installs now. [transfer]: a download from
      * the pin, a queued one or an answer read aloud, which an update would cut off. [linking]: connecting,
@@ -65,7 +68,7 @@ object UpdatePolicy {
      */
     fun mayInstall(tappedAt: Long, now: Long, transfer: Boolean, linking: Boolean, retrying: Boolean, bluetoothOn: Boolean): Boolean {
         val waited = now - tappedAt
-        if (tappedAt <= 0 || waited !in 0 until TAP_VALID_MS) return false
+        if (!tapLive(tappedAt, now)) return false
         return waited >= TAP_WAIT_MS || (!transfer && (!linking || retrying || !bluetoothOn))
     }
 

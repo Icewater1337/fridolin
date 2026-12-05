@@ -77,7 +77,7 @@ object Updater {
     /** What the app's screen says of updates, or null when there is nothing to say. */
     fun describe(ctx: Context): String? {
         val r = report(ctx) ?: return null
-        if (r.state == UpdateReport.WAITING && tappedAt(ctx) > 0) return "Update to ${r.code}: install requested, starting"
+        if (r.state == UpdateReport.WAITING && UpdatePolicy.tapLive(tappedAt(ctx), System.currentTimeMillis())) return "Update to ${r.code}: install requested, starting"
         return "Update to ${r.code}: " + when (r.state) {
             UpdateReport.WAITING -> "ready, tap Install update"
             UpdateReport.INSTALLING -> "installing"
