@@ -31,6 +31,13 @@ type SelfHealConfig struct {
 	// 15). Both act only in mode "on"; "log" records what they would do.
 	PauseAfterFailures int `json:"pause_after_failures,omitempty"`
 	SilentRunMinutes   int `json:"silent_run_minutes,omitempty"`
+	// The doctor (selfheal.Apply) checks every DoctorIntervalMinutes
+	// (default 60) for a node offline DoctorOfflineHours (3) or more, and a
+	// queue whose oldest item waited DoctorQueueHours (6) or more. It acts
+	// only in mode "on" and never merges anything.
+	DoctorIntervalMinutes int `json:"doctor_interval_minutes,omitempty"`
+	DoctorOfflineHours    int `json:"doctor_offline_hours,omitempty"`
+	DoctorQueueHours      int `json:"doctor_queue_hours,omitempty"`
 	// KeepDays is how long the attempt log is kept (default 30).
 	KeepDays int `json:"keep_days,omitempty"`
 }
@@ -46,6 +53,9 @@ const (
 	DefaultSelfHealEscalateAfterHours = 24
 	DefaultSelfHealKeepDays           = 30
 	DefaultSelfHealPauseAfterFailures = 3
+	DefaultSelfHealDoctorInterval     = 60
+	DefaultSelfHealDoctorOfflineHours = 3
+	DefaultSelfHealDoctorQueueHours   = 6
 	DefaultSelfHealSilentRunMinutes   = 15
 )
 
@@ -66,6 +76,9 @@ func fillSelfHealDefaults(s *SelfHealConfig) {
 		{&s.EscalateAfterHours, DefaultSelfHealEscalateAfterHours},
 		{&s.KeepDays, DefaultSelfHealKeepDays},
 		{&s.PauseAfterFailures, DefaultSelfHealPauseAfterFailures},
+		{&s.DoctorIntervalMinutes, DefaultSelfHealDoctorInterval},
+		{&s.DoctorOfflineHours, DefaultSelfHealDoctorOfflineHours},
+		{&s.DoctorQueueHours, DefaultSelfHealDoctorQueueHours},
 		{&s.SilentRunMinutes, DefaultSelfHealSilentRunMinutes},
 	} {
 		if *d.p == 0 {
@@ -94,6 +107,9 @@ func (s SelfHealConfig) validate() error {
 		{"selfheal.escalate_after_hours", s.EscalateAfterHours, 1, 24 * 30},
 		{"selfheal.keep_days", s.KeepDays, 1, 3650},
 		{"selfheal.pause_after_failures", s.PauseAfterFailures, 1, 100},
+		{"selfheal.doctor_interval_minutes", s.DoctorIntervalMinutes, 5, 24 * 60},
+		{"selfheal.doctor_offline_hours", s.DoctorOfflineHours, 1, 24 * 30},
+		{"selfheal.doctor_queue_hours", s.DoctorQueueHours, 1, 24 * 30},
 		{"selfheal.silent_run_minutes", s.SilentRunMinutes, 1, 24 * 60},
 	} {
 		if n.value < n.min || n.value > n.max {

@@ -1880,6 +1880,9 @@ recorded and goes to a repair step before it reaches you. Off by default.
 | `backoff_max_minutes` | `240` | the longest wait between attempts |
 | `escalate_after_hours` | `24` | a failure still unrepaired after this long goes to you |
 | `critical` | all four | classes that always go to you, never repaired alone: `data_loss`, `security`, `money`, `outbound` |
+| `doctor_interval_minutes` | `60` | how often the doctor backstop checks (`log` or `on`) |
+| `doctor_offline_hours` | `3` | the doctor reports a node offline this long |
+| `doctor_queue_hours` | `6` | the doctor reports a queue (the FrIDE inbox) whose oldest item waited this long |
 | `keep_days` | `30` | how long the log is kept |
 | `pause_after_failures` | `3` | a scheduled agent that failed this many runs in a row is paused (`on`), or the pause is only logged (`log`) |
 | `silent_run_minutes` | `15` | a brain run that wrote no log line (text or tool use) for this long is stopped (`on`) or the stop is only logged (`log`) |

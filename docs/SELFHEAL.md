@@ -29,6 +29,28 @@ of the run's tool calls failed and the last tool that failed (the run's
 `tool_errors`, `last_failed_tool`, #858). It joins the failure's text, so
 a run that failed on a 403 from `gh` reads as that, not as "no result".
 
+## Doctor (hourly backstop)
+
+Checks what the event-driven watcher cannot see, every
+`doctor_interval_minutes` (default 60), from the scheduler's tick, in
+mode `log` or `on`. Each finding is one `failure` record (source
+`doctor`, key `doctor:<check>:<subject>`), shown on the dashboard, and
+not recorded again for 24 hours.
+
+| Check | Looks at | State |
+| --- | --- | --- |
+| `node_offline` | approved nodes not heard from for `doctor_offline_hours` (3) | wired |
+| `queue_stale` | the FrIDE inbox: a thread still queued after `doctor_queue_hours` (6) | wired |
+| `stuck_prompt` | a FrIDE tab at a permission prompt too long | check and nudge fix written and tested; **no data source wired yet** |
+| `pr_ready` | green CI, the owner asked to merge, still open | check written and tested; **no data source wired yet**; never has a fix |
+
+A finding may carry a fix, but only an action in `selfheal.SafeActions`
+(`nudge`, `restart`, `rerun`); anything else is refused and logged. The
+doctor **never merges** a pull request, sends a message to another person
+or spends money. `log` mode records what a fix would do; only `on` runs
+it. No fix is wired to a live system yet: today every finding is a record
+on the dashboard.
+
 ## Repair ladder
 
 Tried in order, the first that fits; each attempt is one log record.

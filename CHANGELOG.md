@@ -10,6 +10,11 @@ for compatibility.
 
 ### Added
 
+- **A self-heal doctor checks hourly for what events miss (off unless
+  `selfheal.mode` is `log` or `on`).** It records a node offline for 3
+  hours and a FrIDE inbox thread queued for 6 on the dashboard's
+  self-heal list, once a day each. It fixes nothing yet and never merges
+  a pull request ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
 - **A scheduled run's log and record say which tools failed.** A failed
   tool call now shows in the run's log as `⚠️ Tool failed: <tool>:
   <first line>` (secrets scrubbed), and each run in the history keeps its

@@ -322,7 +322,10 @@
         "critical": {"type": "array", "items": {"type": "string", "enum": ["data_loss", "security", "money", "outbound"]}, "description": "The classes of failure that always go to the owner. Default all four."},
         "keep_days": {"type": "integer", "minimum": 0, "maximum": 3650, "description": "Drop log records older than this. Default 30."},
         "pause_after_failures": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Pause a scheduled agent after this many failed runs in a row (mode on). Default 3."},
-        "silent_run_minutes": {"type": "integer", "minimum": 0, "maximum": 1440, "description": "Stop a brain run that wrote no log line for this long (mode on). Default 15."}
+        "silent_run_minutes": {"type": "integer", "minimum": 0, "maximum": 1440, "description": "Stop a brain run that wrote no log line for this long (mode on). Default 15."},
+        "doctor_interval_minutes": {"type": "integer", "minimum": 0, "maximum": 1440, "description": "How often the doctor backstop checks (mode on or log). Default 60."},
+        "doctor_offline_hours": {"type": "integer", "minimum": 0, "maximum": 720, "description": "The doctor reports a node offline this long. Default 3."},
+        "doctor_queue_hours": {"type": "integer", "minimum": 0, "maximum": 720, "description": "The doctor reports a queue whose oldest item waited this long. Default 6."}
       }
     },
     "calls": {

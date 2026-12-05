@@ -218,7 +218,10 @@
     "critical": ["data_loss", "security"],
     "keep_days": 14,
     "pause_after_failures": 4,
-    "silent_run_minutes": 20
+    "silent_run_minutes": 20,
+    "doctor_interval_minutes": 30,
+    "doctor_offline_hours": 2,
+    "doctor_queue_hours": 4
   },
   "schedules": {
     "enabled": true,
