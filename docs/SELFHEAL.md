@@ -5,11 +5,11 @@ Only a critical failure, or one repair could not fix, asks the owner.
 
 **Status:** the log, the escalation criteria (`selfheal` in
 [CONFIGURATION.md](CONFIGURATION.md#selfheal)), the classifier, the
-backoff and `GET /api/selfheal` exist (`internal/selfheal`). Nothing
-detects a failure or repairs one yet: the detectors and repair actions
-below come in later pull requests, each behind `selfheal.mode`. The
-mode defaults to `on` (owner decision, 2026-12-05); `log` and `off` are
-there to dial it back.
+backoff, `GET /api/selfheal` and the repair of **scheduled runs** exist
+(`internal/selfheal`, `internal/app/selfheal_runtime.go`). The other
+detectors (stuck thread, red CI, node offline, expired login) come in
+later pull requests. The mode defaults to `on` (owner decision); `log`
+records what repair would do and changes nothing, `off` does nothing.
 
 ## Failure events and where each is detected
 
@@ -29,7 +29,14 @@ Each detector builds a `Record` with `Action: "failure"` and asks
 
 Tried in order, the first that fits; each attempt is one log record.
 
-- `scheduled_run`: retry the run (once per attempt, with backoff); a
+- `scheduled_run` (built): a failed brain run of a schedule is retried
+  after a backoff, up to `max_attempts`, and the owner is told only when
+  the retries fail, the failure is critical or it lasts past
+  `escalate_after_hours`. The retry's message tells the agent to check
+  what the failed run did first. A run that already sent something is
+  never retried (a retry could send it twice), nor a command run, nor a
+  run FrIDE's news started. A retry waiting while the bridge restarts is
+  lost. Next: a
   failure that repeats and reads as a bug: file a GitHub issue so the
   `fix-bugs` scheduled agent takes it.
 - `ci_red`: `gh run rerun --failed` (flaky CI); still red: file an issue

@@ -28,7 +28,7 @@ import (
 func TestScheduledAgentGates(t *testing.T) {
 	t.Parallel()
 	runs := fakeRuns(t)
-	h := newHarness(t, "")
+	h := newHarness(t, `{"selfheal":{"mode":"off"}}`)
 	gate := func(argv ...string) *manifest.ScheduleGate { return &manifest.ScheduleGate{Argv: argv} }
 	dir := h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
 		{Name: "inbox", When: "every 15m", Prompt: "Sort the new files.", Report: manifest.ReportAlways, Gate: gate("./gate.sh")},

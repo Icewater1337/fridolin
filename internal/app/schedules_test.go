@@ -628,7 +628,7 @@ func TestScheduledAgentsOwnEffortAndTimeout(t *testing.T) {
 // report that starts with NEEDS_DECISION, still reach the owner.
 func TestDashboardReportAgents(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, "")
+	h := newHarness(t, `{"selfheal":{"mode":"off"}}`)
 	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
 	if w := h.Do("PUT", "/api/schedules/main/scout", map[string]any{"when": "every 6h", "prompt": "Scout the repos.", "report": "dashboard"}); w.Code != http.StatusOK {
 		t.Fatalf("PUT: %d %s", w.Code, w.Body.String())
