@@ -366,7 +366,11 @@ func (a *agents) startWith(br *brainruntime.Brain, s manifest.Schedule, o startO
 	}
 	lg.Line(fmt.Sprintf("Scheduled agent %s of brain %s (%s), %s; started by %s%s", s.Name, br.ID(), s.When, what, trigger, map[bool]string{true: ", " + by, false: ""}[by != ""]))
 	if o.retryOf != "" {
-		lg.Line("It retries run " + o.retryOf + ", which a restart of the bridge cut short: its message says to check what that run did first")
+		cause := "which a restart of the bridge cut short"
+		if trigger == sched.TriggerSelfHeal {
+			cause = "which failed"
+		}
+		lg.Line("It retries run " + o.retryOf + ", " + cause + ": its message says to check what that run did first")
 	}
 	log.Printf("brain %s: scheduled agent %s starts (%s, run %s)", br.ID(), s.Name, trigger, r.ID)
 	if s.Command != nil {
@@ -684,6 +688,13 @@ const maxRunResult = 20000
 // complete records how ar ended, tells its chat notice when there is one,
 // and keeps the history within its limits.
 func (a *agents) complete(ar *agentRun, status, result, why string, usage claudecli.Usage, notice string) {
+	if status == sched.StatusFailed {
+		if a.heal(ar, why) {
+			notice = "" // repair has it: the owner hears only if it fails
+		}
+	} else if status == sched.StatusOK {
+		a.healed(ar)
+	}
 	r := &ar.run
 	r.Ended = time.Now()
 	r.DurationMS = r.Ended.Sub(r.Started).Milliseconds()

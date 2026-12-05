@@ -55,6 +55,8 @@ type Decision struct {
 	Step   Step
 	Reason string
 	Next   time.Time // when Wait ends
+	// Attempts is the repairs of this failure that failed so far.
+	Attempts int
 }
 
 // criticalWords maps a class to the words that mark a failure as that
@@ -108,10 +110,10 @@ func Decide(cfg config.SelfHealConfig, text string, history []Record, now time.T
 	var first, last time.Time
 	failed := 0
 	for _, r := range history {
-		if first.IsZero() {
-			first = r.Time
-		}
 		switch r.Action {
+		case "resolved": // it was fixed once: what came before no longer counts
+			first, last, failed = time.Time{}, time.Time{}, 0
+			continue
 		case "failure", "escalate":
 		default:
 			if r.Outcome == OutcomeFailed {
@@ -119,19 +121,22 @@ func Decide(cfg config.SelfHealConfig, text string, history []Record, now time.T
 				last = r.Time
 			}
 		}
+		if first.IsZero() {
+			first = r.Time
+		}
 	}
 	if !first.IsZero() && now.Sub(first) >= time.Duration(cfg.EscalateAfterHours)*time.Hour {
-		return Decision{Step: Escalate, Reason: "still broken after the time limit"}
+		return Decision{Step: Escalate, Reason: "still broken after the time limit", Attempts: failed}
 	}
 	if failed >= cfg.MaxAttempts {
-		return Decision{Step: Escalate, Reason: "repair failed after the attempt limit"}
+		return Decision{Step: Escalate, Reason: "repair failed after the attempt limit", Attempts: failed}
 	}
 	if failed > 0 {
 		if next := last.Add(Backoff(cfg, failed)); now.Before(next) {
-			return Decision{Step: Wait, Reason: "backing off", Next: next}
+			return Decision{Step: Wait, Reason: "backing off", Next: next, Attempts: failed}
 		}
 	}
-	return Decision{Step: Repair}
+	return Decision{Step: Repair, Attempts: failed}
 }
 
 // protected names what no repair may touch, however it got the path.

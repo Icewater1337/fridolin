@@ -61,6 +61,9 @@ const (
 	// TriggerRestartRetry is the one more go a run gets that a stop or
 	// restart of the bridge cut short (Run.Retryable); RetryOf names it.
 	TriggerRestartRetry = "restart-retry"
+	// TriggerSelfHeal is a retry of a run that failed, which the self-heal
+	// watcher starts after a backoff (internal/selfheal); RetryOf names it.
+	TriggerSelfHeal = "self-heal"
 )
 
 // The kinds of run (Run.Kind).

@@ -55,7 +55,7 @@ func liveHarnessOf(t *testing.T, m manifest.Manifest, extra func(h *harness)) (h
 	setenv(t, "FRIDOLIN_FAKE_LIVE_LOG", logPath)
 	optionsOf(t).waits.liveReady = 5 * time.Second
 	optionsOf(t).waits.liveSettle = 0
-	h = newServedHarness(t, `{"dangerously_skip_permissions": true}`)
+	h = newServedHarness(t, `{"dangerously_skip_permissions": true, "selfheal": {"mode": "off"}}`)
 	h.AddBrain(m)
 	if extra != nil {
 		extra(h)

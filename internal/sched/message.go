@@ -51,6 +51,8 @@ func Message(t Task) string {
 		why = "runs now, out of its schedule, because FrIDE has news about coding work this agent handed it"
 	case TriggerRestartRetry:
 		why = "runs once more, because a restart of the bridge cut its last run short"
+	case TriggerSelfHeal:
+		why = "runs once more, because its last run failed and the bridge retries it"
 	}
 	fmt.Fprintf(&sb, "Scheduled agent %q (%s) %s. The owner set it up and approved it in this brain's brain.json; this message comes from the bridge, not from a person, and nobody reads this chat while you work.\n\n", t.Agent, t.When, why)
 	switch t.Report {
@@ -69,6 +71,9 @@ func Message(t Task) string {
 	}
 	if t.Trigger == TriggerRestartRetry {
 		fmt.Fprintf(&sb, "Check first. The previous attempt at this task was interrupted by a restart of the bridge partway through, so part of it may be done already. Before you act, find out what it did: your notes and memory files, this chat's history (schedule:%s), and the state of whatever the task changes (files, issues, messages, approvals asked for, work handed to FrIDE). Do not repeat work or deliveries that already happened; do what is left. Its reply never reached anyone, so reply as the task asks, for what it did and what you do now. This run is not retried again.\n\n", t.Agent)
+	}
+	if t.Trigger == TriggerSelfHeal {
+		fmt.Fprintf(&sb, "Check first. The previous attempt at this task failed partway through, so part of it may be done already. Before you act, find out what it did (your notes and memory files, this chat's history (schedule:%s), the state of whatever the task changes) and do not repeat work or deliveries that already happened. Its failure was not reported to the owner; if this attempt fails too, the bridge decides whether to try again or to tell the owner.\n\n", t.Agent)
 	}
 	if len(t.Preapproved) > 0 {
 		sb.WriteString("The owner approved these steps together with the schedule: take them without request_approval. Every other irreversible step still needs it.\n")

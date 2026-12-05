@@ -98,6 +98,54 @@ func TestStore(t *testing.T) {
 	}
 }
 
+func TestDecideResolvedResets(t *testing.T) {
+	now := time.Now()
+	h := []Record{
+		{Time: now.Add(-48 * time.Hour), Action: "failure"},
+		{Time: now.Add(-47 * time.Hour), Action: "retry", Outcome: OutcomeFailed},
+		{Time: now.Add(-46 * time.Hour), Action: "resolved", Outcome: OutcomeOK},
+		{Time: now.Add(-time.Minute), Action: "failure"},
+	}
+	if d := Decide(cfg(), "timed out", h, now); d.Step != Repair || d.Attempts != 0 {
+		t.Fatalf("got %+v", d)
+	}
+}
+
+func TestEngine(t *testing.T) {
+	c := cfg()
+	now := time.Now()
+	e := &Engine{Store: NewStore(t.TempDir()), Cfg: func() config.SelfHealConfig { return c }, Now: func() time.Time { return now }}
+	if d := e.Failure("k", SourceScheduledRun, "timed out"); d.Step != Repair {
+		t.Fatalf("first: %+v", d)
+	}
+	e.Attempt("k", SourceScheduledRun, "retry", OutcomeFailed, "")
+	if d := e.Failure("k", SourceScheduledRun, "timed out"); d.Step != Wait || d.Attempts != 1 {
+		t.Fatalf("second: %+v", d)
+	}
+	if d := e.Failure("k2", SourceScheduledRun, "backup failed"); d.Step != Escalate {
+		t.Fatalf("critical: %+v", d)
+	}
+	if h, _ := e.Store.History("k2"); h[len(h)-1].Action != "escalate" {
+		t.Fatalf("escalation not logged: %v", h)
+	}
+	e.Resolved("k", SourceScheduledRun)
+	if d := e.Failure("k", SourceScheduledRun, "timed out"); d.Step != Repair || d.Attempts != 0 {
+		t.Fatalf("after resolved: %+v", d)
+	}
+	c.Mode = "log"
+	if d := e.Failure("k3", SourceScheduledRun, "timed out"); d.Step != Off {
+		t.Fatalf("log mode must not act: %+v", d)
+	}
+	if h, _ := e.Store.History("k3"); h[len(h)-1].Outcome != OutcomeDryRun {
+		t.Fatalf("log mode records a dry run: %v", h)
+	}
+	c.Mode = "off"
+	e.Failure("k4", SourceScheduledRun, "x")
+	if h, _ := e.Store.History("k4"); len(h) != 0 {
+		t.Fatalf("off logs nothing: %v", h)
+	}
+}
+
 func TestConsecutiveFailed(t *testing.T) {
 	for _, c := range []struct {
 		in   []string

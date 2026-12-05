@@ -10,6 +10,15 @@ for compatibility.
 
 ### Added
 
+- **A scheduled agent that fails is retried before you hear of it.**
+  With the self-heal watcher on (the default), a failed brain run of a
+  schedule is retried after a backoff (60 s, doubling, up to 3 tries),
+  and you get the failure message only when the retries fail, the
+  failure looks critical (data loss, security, money, sending to other
+  people) or it lasts 24 hours. Each failure and retry is listed at
+  `GET /api/selfheal`. `selfheal.mode: "log"` only records what it would
+  do, `"off"` brings back the message at once
+  ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
 - **A self-heal runbook remembers what fixed a failure (not when
   `selfheal.mode` is `off`).** `selfheal/runbook.json` keeps each
   kind of failure with the fix that worked; the repair step checks it
