@@ -38,7 +38,7 @@ brains/main.brain.json -rw------- d5f2c441f45b5dff
 	    "default": "you@example.com"
 	  }
 	}
-config.json -rw------- cb798709e3b420ae
+config.json -rw------- c62321def28c7ef0
 	{
 	  "version": 3,
 	  "allowed_numbers": [
@@ -131,6 +131,7 @@ config.json -rw------- cb798709e3b420ae
 	  },
 	  "policy": {},
 	  "housekeeping": {},
+	  "selfheal": {},
 	  "schedules": {},
 	  "fride": {},
 	  "connections": {

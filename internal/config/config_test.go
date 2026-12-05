@@ -94,3 +94,14 @@ func TestIsLoopbackAddr(t *testing.T) {
 		}
 	}
 }
+
+func TestSelfHealDefaultsOn(t *testing.T) {
+	var s SelfHealConfig
+	fillSelfHealDefaults(&s)
+	if s.Mode != "on" || s.MaxAttempts != 3 || s.EscalateAfterHours != 24 || len(s.Critical) != 4 {
+		t.Fatalf("defaults: %+v", s)
+	}
+	if err := s.validate(); err != nil {
+		t.Fatal(err)
+	}
+}

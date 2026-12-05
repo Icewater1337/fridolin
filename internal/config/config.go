@@ -209,6 +209,8 @@ type File struct {
 	// Housekeeping is the job that stops what the bridge left running
 	// (housekeeping.go).
 	Housekeeping HousekeepingConfig `json:"housekeeping"`
+	// SelfHeal is the failure repair step (selfheal.go).
+	SelfHeal SelfHealConfig `json:"selfheal"`
 	// Schedules are the scheduled agents' settings (schedules.go).
 	Schedules SchedulesConfig `json:"schedules"`
 	// Fride is how FrIDE's news reaches the chats (fride.go).

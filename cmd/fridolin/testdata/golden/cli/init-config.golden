@@ -48,6 +48,7 @@
   "script_api": {
     "tokenless_send": false
   },
+  "selfheal": {},
   "startup_checks": {},
   "timezone": "Europe/Zurich",
   "triggers": [

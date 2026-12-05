@@ -309,6 +309,20 @@
         "min_age_minutes": {"type": "integer", "minimum": 0, "maximum": 10080, "description": "Processes younger than this are left alone. Default 60."}
       }
     },
+    "selfheal": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The self-heal watcher (docs/SELFHEAL.md): a failure goes to a repair step before it reaches the owner. Off by default.",
+      "properties": {
+        "mode": {"type": "string", "enum": ["off", "log", "on"], "description": "off: nothing recorded or done; log: failures and what repair would do are recorded, nothing is done; on: repair acts. Default on."},
+        "max_attempts": {"type": "integer", "minimum": 0, "maximum": 20, "description": "The repairs tried for one failure. Default 3."},
+        "backoff_seconds": {"type": "integer", "minimum": 0, "maximum": 86400, "description": "The wait before the second attempt; each next one waits twice as long. Default 60."},
+        "backoff_max_minutes": {"type": "integer", "minimum": 0, "maximum": 10080, "description": "The longest wait between attempts. Default 240."},
+        "escalate_after_hours": {"type": "integer", "minimum": 0, "maximum": 720, "description": "Tell the owner of a failure still unrepaired after this long. Default 24."},
+        "critical": {"type": "array", "items": {"type": "string", "enum": ["data_loss", "security", "money", "outbound"]}, "description": "The classes of failure that always go to the owner. Default all four."},
+        "keep_days": {"type": "integer", "minimum": 0, "maximum": 3650, "description": "Drop log records older than this. Default 30."}
+      }
+    },
     "calls": {
       "type": "object",
       "additionalProperties": false,
