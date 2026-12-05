@@ -10,7 +10,7 @@ for compatibility.
 
 ### Added
 
-- **A self-heal watcher's log and settings (off by default).** The new
+- **A self-heal watcher's log and settings (on by default).** The new
   `selfheal` settings say when a failure goes to you (critical classes,
   too many failed repairs, over 24 hours) and how repairs back off, and
   `GET /api/selfheal` lists the failures and repair attempts it logged.

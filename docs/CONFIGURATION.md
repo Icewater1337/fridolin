@@ -1870,11 +1870,11 @@ checks that it ran.
 ### `selfheal`
 
 The self-heal watcher ([docs/SELFHEAL.md](SELFHEAL.md)): a failure is
-recorded and goes to a repair step before it reaches you. Off by default.
+recorded and goes to a repair step before it reaches you. On by default.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `mode` | `off` | `off` does nothing; `log` records each failure and what repair would do, and does nothing; `on` repairs |
+| `mode` | `on` | `on` repairs; `log` records each failure and what repair would do, and does nothing; `off` does nothing |
 | `max_attempts` | `3` | repairs tried for one failure before it is escalated |
 | `backoff_seconds` | `60` | wait before the second attempt; each next one waits twice as long |
 | `backoff_max_minutes` | `240` | the longest wait between attempts |
