@@ -41,6 +41,11 @@ type BrainHooks struct {
 	Undelivered func(brainID string) []history.Entry
 	// OnHistory sees every line written to a brain's history.
 	OnHistory func(brainID string, e history.Entry)
+	// HostFileReplaced hears, once each while the bridge runs, of files
+	// bound one by one into the container that were replaced or removed
+	// on its host since it started, which runs now go without (the
+	// sandbox's dropUnlinked).
+	HostFileReplaced func(paths []string)
 	// ExtraArgs adds CLI arguments to a brain's runs (the site builder's
 	// plugin and MCP server, for brains allowed to build the site).
 	ExtraArgs func(brainID string) []string

@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -99,8 +100,8 @@ func TestParseStreamQuestions(t *testing.T) {
 			if (res.Err != nil) != c.err {
 				t.Errorf("error = %v, want one: %v", res.Err, c.err)
 			}
-			res.Err = nil
-			if res != c.want {
+			res.Err, res.Tools, res.LastFailedTool = nil, nil, ""
+			if !reflect.DeepEqual(res, c.want) {
 				t.Errorf("result = %+v, want %+v", res, c.want)
 			}
 			if !slices.Equal(sent, c.sent) {

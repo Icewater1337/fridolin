@@ -19,6 +19,12 @@ for compatibility.
   `GET /api/selfheal`. `selfheal.mode: "log"` only records what it would
   do, `"off"` brings back the message at once
   ([docs/SELFHEAL.md](docs/SELFHEAL.md)).
+- **A scheduled run's log and record say which tools failed.** A failed
+  tool call now shows in the run's log as `⚠️ Tool failed: <tool>:
+  <first line>` (secrets scrubbed), and each run in the history keeps its
+  tool calls and failures, per tool (`tool_calls`, `tool_errors`, `tools`,
+  `last_failed_tool`); the Schedules page shows them on each run. Works
+  for Claude and Codex runs (#858).
 - **A self-heal watcher's log and settings (on by default).** The new
   `selfheal` settings say when a failure goes to you (critical classes,
   too many failed repairs, over 24 hours) and how repairs back off, and
@@ -81,6 +87,19 @@ for compatibility.
   owner is asked only for a specific time between 08:00 and 17:00. With
   `errands.calendar` off, the errand tells the owner so instead of telling
   the person it sees no free times, and `contact_person` warns.
+
+- **A `git config --global` on the core's machine no longer stops every
+  brain.** The core binds `~/.gitconfig` (and any single file in
+  `sandbox.allow_paths`) into its container file by file. Git rewrites
+  that file by renaming a new one over it, and Docker keeps the bind on
+  the old file, whose last name is gone. bubblewrap then refused it
+  (`Can't bind mount … .gitconfig … No such file or directory`), and
+  every run, scheduled agents included, failed at its start until the
+  core restarted. A run now goes without such a file, the log says so,
+  and the owner gets one message naming the file and the fix,
+  `docker restart fridolin-core`. The core does not restart itself:
+  a restart while a bound file is missing on the host fails, and the core
+  would then not start at all.
 
 - **A FrIDE instance that runs on two nodes no longer refuses replies.**
   The core starts no second copy beside one that runs or starts, even

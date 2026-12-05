@@ -564,6 +564,7 @@ func (a *agents) finished(br *brainruntime.Brain, m brainruntime.Inbound, res cl
 		br.AppendEntry(history.Entry{From: br.ID(), Chat: m.JID, Text: res.Text, Type: history.Out})
 	}
 	s := ar.agent
+	ar.run.SetTools(res.Tools, res.LastFailedTool)
 	switch {
 	case res.Err != nil && a.cutByStop(res.Err):
 		ar.log.Line("Error: " + res.Err.Error())

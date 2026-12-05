@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Icewater1337/fridolin/internal/claudecli"
 	"github.com/Icewater1337/fridolin/internal/fsx"
 )
 
@@ -110,6 +111,36 @@ type Run struct {
 	Rev string `json:"rev,omitempty"`
 	// RetryOf is, for a TriggerRestartRetry run, the run it retries.
 	RetryOf string `json:"retry_of,omitempty"`
+	// ToolCalls and ToolErrors count a brain run's tool calls and the
+	// failed ones; Tools has them by tool name and LastFailedTool names the
+	// last tool that failed. The self-heal watcher reads them as a failure
+	// signal.
+	ToolCalls      int                 `json:"tool_calls,omitempty"`
+	ToolErrors     int                 `json:"tool_errors,omitempty"`
+	Tools          map[string]ToolStat `json:"tools,omitempty"`
+	LastFailedTool string              `json:"last_failed_tool,omitempty"`
+}
+
+// ToolStat is how often a run called a tool and how often it failed.
+type ToolStat = claudecli.ToolStat
+
+// ToolSignal describes a run's failed tools for the self-heal watcher
+// (its failure text), or "" when none failed.
+func (r Run) ToolSignal() string {
+	if r.ToolErrors == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d of %d tool calls failed, last failed tool: %s", r.ToolErrors, r.ToolCalls, r.LastFailedTool)
+}
+
+// SetTools records a run's tool counts.
+func (r *Run) SetTools(tools map[string]ToolStat, lastFailed string) {
+	r.Tools, r.LastFailedTool = tools, lastFailed
+	r.ToolCalls, r.ToolErrors = 0, 0
+	for _, t := range tools {
+		r.ToolCalls += t.Calls
+		r.ToolErrors += t.Failures
+	}
 }
 
 // Retryable reports whether r, which a stop or restart of the bridge cut

@@ -399,9 +399,10 @@ function renderList(root, ctx) {
       const body = h('div.agent-list');
       runsBox.append(h('h3', bname, ' ', h('code.mono.muted', id)), body);
       ctx.follow(resource(`/api/schedules/${enc(id)}/runs?limit=50`), (list) => {
-        reconcile(body, list || [], (r) => `${r.id}|${r.status}|${r.result}`, (r) => h('details.card',
+        reconcile(body, list || [], (r) => `${r.id}|${r.status}|${r.result}|${r.tool_errors}`, (r) => h('details.card',
           h('summary', h('strong', r.agent), ' ', outcomeBadge(r.status), ' ', h('span.muted.small', `${timeAgo(r.started)}${r.ended ? ` – ${timeAgo(r.ended)}` : ''}`)),
           r.error ? h('p.muted.small', r.error) : null,
+          r.tool_calls ? h('p.muted.small', toolSummary(r)) : null,
           h('pre.code.schedule-log', r.result || 'No report text.'),
           h('a', { href: link(id, r.agent, r.id) }, 'Log')));
       }, 8000);
@@ -641,3 +642,9 @@ export default /** @satisfies {PageModule} */ ({
     else renderList(root, ctx);
   },
 });
+
+/** "12 tool calls, 2 failed: gh 2" for a run row. @param {any} r */
+function toolSummary(r) {
+  const failed = Object.entries(r.tools || {}).filter(([, t]) => t.failures).map(([n, t]) => `${n} ${t.failures}/${t.calls}`);
+  return `${r.tool_calls} tool call${r.tool_calls === 1 ? '' : 's'}${r.tool_errors ? `, ${r.tool_errors} failed (${failed.join(', ')})` : ''}`;
+}

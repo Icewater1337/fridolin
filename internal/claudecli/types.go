@@ -19,6 +19,16 @@ type Result struct {
 	// LastText is, for a run that ended in an error result, the last text
 	// the model wrote before it: a summary the error would lose otherwise.
 	LastText string
+	// Tools counts the run's tool calls and failures by tool name, and
+	// LastFailedTool names the last tool that failed ("" if none).
+	Tools          map[string]ToolStat
+	LastFailedTool string
+}
+
+// ToolStat is how often a run called one tool and how often it failed.
+type ToolStat struct {
+	Calls    int `json:"calls"`
+	Failures int `json:"failures,omitempty"`
 }
 
 // Usage is what a run cost: Claude reports dollars and tokens, Codex
