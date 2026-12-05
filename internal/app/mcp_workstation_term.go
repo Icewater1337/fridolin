@@ -186,17 +186,34 @@ func plainTerminal(data []byte) string {
 // readSettled reads a terminal's output from at, waiting up to waitMS
 // for the first of it, then on while more comes within settleMS, so that
 // a command's echo and its output come back together; at most
-// nodeproto.MaxTerminalRead bytes.
+// nodeproto.MaxTerminalRead bytes. A follow-up read that reports Dropped
+// ends the merge before the gap, so the next read gets the gap itself
+// (and its Dropped flag); one that would overshoot the cap is cut to fit
+// and Next points just past what was returned.
 func (b *App) readSettled(ctx context.Context, t *workTerm, at int64, waitMS int) (nodeproto.TerminalOutput, error) {
+	return settleReads(func(offset int64, wait int) (nodeproto.TerminalOutput, error) {
+		return b.nodes.TerminalRead(ctx, t.Node, nodeproto.TerminalReadParams{ID: t.ID, Offset: offset, WaitMS: wait})
+	}, at, waitMS)
+}
+
+func settleReads(read func(offset int64, waitMS int) (nodeproto.TerminalOutput, error), at int64, waitMS int) (nodeproto.TerminalOutput, error) {
 	const settleMS = 400
-	o, err := b.nodes.TerminalRead(ctx, t.Node, nodeproto.TerminalReadParams{ID: t.ID, Offset: at, WaitMS: waitMS})
+	o, err := read(at, waitMS)
 	if err != nil || len(o.Data) == 0 {
 		return o, err
 	}
 	for !o.Closed && len(o.Data) < nodeproto.MaxTerminalRead {
-		more, err := b.nodes.TerminalRead(ctx, t.Node, nodeproto.TerminalReadParams{ID: t.ID, Offset: o.Next, WaitMS: settleMS})
+		more, err := read(o.Next, settleMS)
 		if err != nil || len(more.Data) == 0 {
 			o.Closed, o.ExitCode = more.Closed, more.ExitCode
+			break
+		}
+		if more.Dropped {
+			break
+		}
+		if room := nodeproto.MaxTerminalRead - len(o.Data); len(more.Data) > room {
+			o.Data = append(o.Data, more.Data[:room]...)
+			o.Next += int64(room)
 			break
 		}
 		o.Data = append(o.Data, more.Data...)
