@@ -1226,7 +1226,7 @@ Personal/
 | `prompt`, `prompt_file`, `template`, `command` | what it does, at most one: the task inline; a file in the brain's folder; a built-in template (below); or a program on a node. None is the file `schedules/<name>.md` in the brain's folder |
 | `gate` | `{"argv": [...], "dir": "...", "timeout_seconds": 30, "node": "..."}`: a cheap program that runs before each brain run and decides whether the brain is woken at all ([Gates](#gates)) |
 | `vars` | `{"name": "value"}`, filling `{{name}}` in the template or task file |
-| `report` | where the result goes: `worth` (the default) sends the answer only when the run found something worth reporting (it answers `NOTHING_TO_REPORT` otherwise), `always` sends every answer, `silent` sends nothing. A failure is sent unless the agent is silent |
+| `report` | where the result goes: `worth` (the default) sends the answer only when the run found something worth reporting (it answers `NOTHING_TO_REPORT` otherwise), `always` sends every answer, `silent` sends nothing, a failure included, `dashboard` keeps every report on the dashboard only (below). A failure is sent unless the agent is `silent` |
 | `chat` | the chat results go to, a JID; default the brain's `reply_chat` |
 | `risk` | the run's risk budget, `read`, `write` or `irreversible`; left out, what the task's skill triggers say, else `write` ([Skills, risk and approvals](#skills-risk-and-approvals)) |
 | `disallowed_tools` | its own blocked tools; left out, the brain's |
@@ -1350,6 +1350,18 @@ somewhere may also start a session on a workstation node
 (`node_agent_run`), whose questions and news go to the chat the agent
 reports to (its `chat`, else the brain's reply chat, else your DM),
 where you answer them as usual; a `silent` agent's runs may not.
+
+**Reports on the dashboard only.** Every run of every agent, whatever its
+`report`, is kept: the Schedules page lists them per brain, newest first,
+with agent, start and end, outcome (`ok`, `nothing`, `failed`, `skipped`, …)
+and the report text (up to 20000 characters). The API is `GET
+/api/schedules/{brain}/runs` (all agents of a brain) and `GET
+/api/schedules/{brain}/{name}/runs` (one agent), each run's `result` being
+the report. `report: "dashboard"` sends no routine report to a chat, but
+unlike `silent` it still sends a failure, and a reply whose first line is
+`NEEDS_DECISION` (the run is told so), to the agent's chat; FrIDE news and
+approvals of such an agent also reach that chat. Switching an agent from
+`worth` to `dashboard` needs no migration: edit its `report`.
 
 A program runs on the node through `exec` ([NODES.md](NODES.md#what-a-node-offers)),
 no shell: its `argv[0]` must be on the node's allowlist, the node's

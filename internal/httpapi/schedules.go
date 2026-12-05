@@ -14,13 +14,15 @@ import (
 // writes its file in .brain/schedules, approving one the owner did not
 // write, and when a schedule would run.
 type SchedulesAPI struct {
-	List   func(context.Context) (any, error)
-	Run    func(ctx context.Context, brain, name, by string) (any, error)
-	Pause  func(ctx context.Context, brain, name string, paused bool) (any, error)
-	Runs   func(ctx context.Context, brain, name string, limit int) (any, error)
-	Log    func(ctx context.Context, brain, name, run string) (any, error)
-	Put    func(ctx context.Context, brain, name string, s manifest.Schedule) (any, error)
-	Remove func(ctx context.Context, brain, name string) (any, error)
+	List  func(context.Context) (any, error)
+	Run   func(ctx context.Context, brain, name, by string) (any, error)
+	Pause func(ctx context.Context, brain, name string, paused bool) (any, error)
+	Runs  func(ctx context.Context, brain, name string, limit int) (any, error)
+	// BrainRuns is the runs of all of a brain's agents, newest first.
+	BrainRuns func(ctx context.Context, brain string, limit int) (any, error)
+	Log       func(ctx context.Context, brain, name, run string) (any, error)
+	Put       func(ctx context.Context, brain, name string, s manifest.Schedule) (any, error)
+	Remove    func(ctx context.Context, brain, name string) (any, error)
 	// Approve approves an agent's file as the owner reviewed it; reviewed
 	// nil approves its removal.
 	Approve func(ctx context.Context, brain, name string, reviewed *manifest.Schedule) (any, error)
@@ -90,15 +92,34 @@ func (a *SchedulesAPI) Register(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST /api/schedules/{brain}/{name}/pause", pause(true))
 	mux.HandleFunc("POST /api/schedules/{brain}/{name}/resume", pause(false))
-	mux.HandleFunc("GET /api/schedules/{brain}/{name}/runs", func(w http.ResponseWriter, r *http.Request) {
+	limitOf := func(w http.ResponseWriter, r *http.Request) (int, bool) {
 		limit := 50
 		if s := r.URL.Query().Get("limit"); s != "" {
 			n, err := strconv.Atoi(s)
 			if err != nil || n < 1 || n > 1000 {
 				WriteErr(w, http.StatusBadRequest, "limit must be a number from 1 to 1000")
-				return
+				return 0, false
 			}
 			limit = n
+		}
+		return limit, true
+	}
+	mux.HandleFunc("GET /api/schedules/{brain}/runs", func(w http.ResponseWriter, r *http.Request) {
+		limit, ok := limitOf(w, r)
+		if !ok {
+			return
+		}
+		out, err := a.BrainRuns(r.Context(), r.PathValue("brain"), limit)
+		if err != nil {
+			writeKindErr(w, err)
+			return
+		}
+		WriteJSONIfChanged(w, r, out)
+	})
+	mux.HandleFunc("GET /api/schedules/{brain}/{name}/runs", func(w http.ResponseWriter, r *http.Request) {
+		limit, ok := limitOf(w, r)
+		if !ok {
+			return
 		}
 		out, err := a.Runs(r.Context(), r.PathValue("brain"), r.PathValue("name"), limit)
 		if err != nil {
