@@ -1865,6 +1865,11 @@ export interface ScheduleRun {
   input_tokens?: number;
   output_tokens?: number;
   exit_code?: number;
+  /** A brain run's tool calls and failed ones, in all and by tool name; the last tool that failed. */
+  tool_calls?: number;
+  tool_errors?: number;
+  tools?: Record<string, { calls: number; failures?: number }>;
+  last_failed_tool?: string;
   node?: string;
   log_bytes?: number;
   /** The revision of the approved schedule it started under. */

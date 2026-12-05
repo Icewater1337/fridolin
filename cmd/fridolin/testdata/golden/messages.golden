@@ -112,6 +112,10 @@ calendarGrantBrokenAlert(revoked)
 	⚠️ Google Calendar stopped working for Family: Google no longer accepts its sign-in (the access was removed, it expired, or the password changed). Open the Fridolin dashboard, Brains → Family → Calendar, and press Reconnect. This is the only message about it until it works again.
 calendarGrantBrokenAlert(reconsent)
 	⚠️ Google Calendar stopped working for Family: its Google sign-in has to be renewed. Open the Fridolin dashboard, Brains → Family → Calendar, and press Reconnect. This is the only message about it until it works again.
+hostFileReplacedAlert(one)
+	⚠️ ~/.gitconfig was replaced or removed on the machine the Fridolin core runs on, after the core started. The core's container still holds the old copy and cannot show it to brains, so they run without it for now. Restart the core there to fix it: docker restart fridolin-core. If you deleted a file on purpose, put it back first (or take it out of compose.host.yaml): the core does not start while a file it binds is missing. This is the only message about it until the core restarts.
+hostFileReplacedAlert(two)
+	⚠️ ~/.gitconfig, ~/shared/notes.md were replaced or removed on the machine the Fridolin core runs on, after the core started. The core's container still holds the old copies and cannot show them to brains, so they run without them for now. Restart the core there to fix it: docker restart fridolin-core. If you deleted a file on purpose, put it back first (or take it out of compose.host.yaml): the core does not start while a file it binds is missing. This is the only message about it until the core restarts.
 fleetGroupNotice
 	🖥️ !fleet answers only in a direct chat.
 fleetReply(false)
