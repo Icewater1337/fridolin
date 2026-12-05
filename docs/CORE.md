@@ -599,6 +599,15 @@ config:
 | `~/.gitconfig` unless `sandbox.git_config` is `"deny"` | read-only | your git identity |
 | each `--mount PATH` | read-only, and added to `sandbox.allow_paths` | what brains read on the Mac outside their folders (tools, shared skills) |
 
+A file bound by itself (`~/.gitconfig`, a file in `allow_paths`) is
+bound as it was when the container started. Replacing it on the host, as
+`git config --global` does (a new file renamed over the old one), or
+removing it leaves the container with the old file, which no name points
+to any more. Brain runs then go without it, the core logs it and tells
+the owner once, and `docker restart fridolin-core` binds the file there
+is now. Put a removed file back before that restart: Docker does not
+start the container while a file it binds is missing.
+
 It refuses the home folder itself, the native data dir or a folder that
 holds it (the WhatsApp session is for one bridge only), `~/.ssh`,
 `~/.claude` and the like, and paths outside the home folder (Docker
