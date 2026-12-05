@@ -3,6 +3,7 @@
 //
 //   POST /_fridolin/devices/pair                   {"assertion": JWT}
 //   POST /_fridolin/devices/plaud/transcripts      Authorization: Bearer JWT, the transcript as the body
+//   POST /_fridolin/devices/plaud/audio            Authorization: Bearer JWT, the recording's audio as the body
 //   POST /_fridolin/devices/voice/ask              Authorization: Bearer JWT, a voice question or a recording from the pin as the body
 //   POST /_fridolin/devices/voice/reply            Authorization: Bearer JWT naming the question
 //   POST /_fridolin/devices/app/release            Authorization: Bearer JWT saying how the phone's app is
@@ -28,6 +29,7 @@
 // Neither route needs a session: the signature is the sign-in.
 
 import express from 'express'
+import { rateLimit } from 'express-rate-limit'
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -35,13 +37,19 @@ import { awaitAnswer, RefusedError } from './ingest.ts'
 
 export type Jwk = { kty: string; crv: string; x: string; y: string }
 type Device = { id: string; key: Jwk }
-type Claims = { iss?: string; aud?: string; iat?: number; exp?: number; code?: string; key?: Jwk; name?: string; sha256?: string; rid?: string; enc?: Jwk; src?: string; apk?: string }
+type Claims = { iss?: string; aud?: string; iat?: number; exp?: number; code?: string; key?: Jwk; name?: string; sha256?: string; ext?: string; audio?: string; rid?: string; enc?: Jwk; src?: string; apk?: string }
 
 const PAIR_AUD = 'fridolin:pair'
 const TRANSCRIPT_AUD = 'fridolin:plaud-transcript'
 const MAX_AGE_S = 600
 const SKEW_S = 60
 const TRANSCRIPT_MAX = 512 * 1024
+const AUDIO_PER_MINUTE = 20
+const AUDIO_AUD = 'fridolin:plaud-audio'
+/** The largest audio of a recording: the same as plaud.AudioMax in the bridge; a 1-hour mp3 is some 30 MB. */
+const AUDIO_MAX = 256 * 1024 * 1024
+/** How long the bridge may take to keep an upload this big (the answer to a transcript is waited for 20 s). */
+const AUDIO_ANSWER_MS = 120_000
 const VOICE_AUD = 'fridolin:voice'
 const VOICE_REPLY_AUD = 'fridolin:voice-reply'
 const QUESTION_MAX = 16 * 1024
@@ -104,19 +112,19 @@ class DeviceList {
 }
 
 /** Puts a request for the bridge into the spool and waits for its answer. */
-async function handOver(spoolDir: string, request: object, body?: Buffer): Promise<Record<string, unknown>> {
-  return (await handOverAt(spoolDir, request, body)).answer
+async function handOver(spoolDir: string, request: object, body?: Buffer, waitMs?: number): Promise<Record<string, unknown>> {
+  return (await handOverAt(spoolDir, request, body, waitMs)).answer
 }
 
 /** handOver, and the spool folder the request and its answer are in. */
-async function handOverAt(spoolDir: string, request: object, body?: Buffer): Promise<{ dir: string; answer: Record<string, unknown> }> {
+async function handOverAt(spoolDir: string, request: object, body?: Buffer, waitMs?: number): Promise<{ dir: string; answer: Record<string, unknown> }> {
   const dir = join(spoolDir, randomBytes(12).toString('hex'))
   mkdirSync(dir, { recursive: true })
   if (body) writeFileSync(join(dir, 'body.txt'), body)
   // The bridge reads device.json only once it is whole, and body.txt is there by then.
   writeFileSync(join(dir, 'device.json.part'), JSON.stringify(request))
   renameSync(join(dir, 'device.json.part'), join(dir, 'device.json'))
-  return { dir, answer: await awaitAnswer(dir, 'Fridolin refused the request') }
+  return { dir, answer: await awaitAnswer(dir, 'Fridolin refused the request', waitMs) }
 }
 
 export function deviceRoutes(devicesFile: string, spoolDir: string): express.Router {
@@ -178,6 +186,25 @@ export function deviceRoutes(devicesFile: string, spoolDir: string): express.Rou
       return
     }
     await answer(req, res, () => handOver(spoolDir, { op: 'transcript', assertion: token }, body), () => res.status(201).json({ ok: true }))
+  })
+
+  // Audio is the one big upload: a one-minute window per client keeps a loop of them from filling the spool.
+  router.use('/_fridolin/devices/plaud/audio', rateLimit({ windowMs: 60_000, limit: AUDIO_PER_MINUTE, standardHeaders: true, legacyHeaders: false,
+    handler: (_req, res) => { res.status(429).json({ error: 'Too many audio uploads — try again in a minute' }) } }))
+  router.post('/_fridolin/devices/plaud/audio', express.raw({ type: () => true, limit: AUDIO_MAX }), async (req, res) => {
+    const token = /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')?.[1] ?? ''
+    const claims = jwtClaims(token)
+    const device = devices.byId(claims?.iss)
+    if (!claims || !device || !verifyJwt(token, device.key, AUDIO_AUD)) {
+      refuse(req, res, 401, 'Not signed by a paired phone')
+      return
+    }
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
+    if (claims.sha256 !== createHash('sha256').update(body).digest('base64url')) {
+      refuse(req, res, 400, 'The signature is for another recording')
+      return
+    }
+    await answer(req, res, () => handOver(spoolDir, { op: 'audio', assertion: token }, body, AUDIO_ANSWER_MS), () => res.status(201).json({ ok: true }))
   })
 
   const bearer = (req: express.Request) => /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')?.[1] ?? ''

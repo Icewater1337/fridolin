@@ -894,7 +894,15 @@ class SyncService : Service() {
                     if (Fridolin.enabled && VoicePrefs.enabled(this@SyncService)) {
                         if (SpeechText.question(text).isBlank()) AppLog.i("voice: nothing said in $name, so nothing sent")
                         else writePin(name, text)
-                    } else if (Fridolin.enabled) File(outboxDir, "$name.txt").writeBytes(text.toByteArray())
+                    } else if (Fridolin.enabled) {
+                        // A long recording's audio goes along (docs/PLAUD.md, "Audio"): in the outbox before the
+                        // transcript, which is what the upload pass looks for.
+                        if (SyncPolicy.wantsAudio(text, SyncPrefs.audioMinutes(this@SyncService))) {
+                            mp3.copyTo(File(outboxDir, "$name.mp3.part"), overwrite = true)
+                            check(File(outboxDir, "$name.mp3.part").renameTo(File(outboxDir, "$name.mp3"))) { "could not keep $name.mp3 for upload" }
+                        }
+                        File(outboxDir, "$name.txt").writeBytes(text.toByteArray())
+                    }
                 }
                 AppLog.i("transcript saved: $name.txt")
                 if (!mp3.delete()) {
@@ -933,10 +941,34 @@ class SyncService : Service() {
     }
 
     private suspend fun uploadPass() {
-        for (txt in outboxDir.listFiles().orEmpty().sortedBy { it.name }) {
+        for (txt in outboxDir.listFiles { f -> f.name.endsWith(".txt") }.orEmpty().sortedBy { it.name }) {
+            val name = txt.nameWithoutExtension
+            // The audio first, so Fridolin has it when the transcript arrives. If it cannot be sent
+            // the transcript goes without it and says so: the audio stays in Documents/PlaudSync.
+            val mp3 = File(outboxDir, "$name.mp3")
+            val gaveUp = File(outboxDir, "$name.audio-missing")
+            if (mp3.exists()) {
+                try {
+                    withContext(Dispatchers.IO) { Fridolin.uploadAudio(this@SyncService, name, mp3) }
+                    mp3.delete()
+                    AppLog.i("sent $name.mp3 to Fridolin (${mp3.length() / 1024} KB)")
+                } catch (e: Exception) {
+                    SyncPrefs.addAudioTry(this, name)
+                    // A no (too big, refused) does not change by trying again; a network failure may.
+                    val no = e is Fridolin.Refused && e.code != 401 && e.code < 500 && e.code != 429
+                    if (!no && SyncPrefs.audioTries(this, name) < SyncPolicy.AUDIO_TRIES) {
+                        AppLog.i("sending $name.mp3 to Fridolin failed, will retry: ${e.message}")
+                        break
+                    }
+                    AppLog.i("sending $name.mp3 to Fridolin failed, its transcript goes without it: ${e.message}")
+                    check(mp3.renameTo(gaveUp)) { "could not note that $name.mp3 is missing" }
+                }
+            }
             try {
-                withContext(Dispatchers.IO) { Fridolin.upload(this@SyncService, txt.nameWithoutExtension, txt.readBytes()) }
+                withContext(Dispatchers.IO) { Fridolin.upload(this@SyncService, name, txt.readBytes(), audioMissing = gaveUp.exists()) }
                 txt.delete()
+                gaveUp.delete()
+                SyncPrefs.clearAudioTries(this, name)
                 AppLog.i("sent ${txt.name} to Fridolin")
             } catch (e: Fridolin.Refused) {
                 // Longer than Fridolin takes: trying again would not change that, and it must not

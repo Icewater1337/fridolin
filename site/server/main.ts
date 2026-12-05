@@ -22,6 +22,9 @@ const server = app.listen(port, host, () => {
   console.log(`[site] ${rt.preview_label ? `preview of ${rt.preview_label}` : rt.title} on http://${rt.listen}/`)
 })
 
+// A 1-hour recording's audio (docs/PLAUD.md) may take minutes on a phone's network: Node's default is 5.
+server.requestTimeout = 15 * 60_000
+
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
     server.close(() => process.exit(0))
