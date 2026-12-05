@@ -202,7 +202,8 @@ export function deviceRoutes(devicesFile: string, spoolDir: string): express.Rou
     next()
   }
 
-  router.post('/_fridolin/devices/plaud/audio', audioRate, express.raw({ type: () => true, limit: AUDIO_MAX }), async (req, res) => {
+  router.use('/_fridolin/devices/plaud/audio', audioRate)
+  router.post('/_fridolin/devices/plaud/audio', express.raw({ type: () => true, limit: AUDIO_MAX }), async (req, res) => {
     const token = /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')?.[1] ?? ''
     const claims = jwtClaims(token)
     const device = devices.byId(claims?.iss)
