@@ -69,7 +69,7 @@ func TestDecide(t *testing.T) {
 }
 
 func TestProtected(t *testing.T) {
-	for p, want := range map[string]bool{"/srv/x/.fridolin/x": true, "/data/bridge.db-wal": true, "/w/secrets/k": true, "/w/src/main.go": false} {
+	for p, want := range map[string]bool{"/srv/x/.fridolin/x": true, "/data/bridge.db-wal": true, "/w/secrets/k": true, "/w/.app-secrets": true, "/w/.app-secrets/k.json": true, "/w/App-Secrets/k": true, "/w/src/main.go": false} {
 		if Protected(p) != want {
 			t.Errorf("Protected(%q) != %v", p, want)
 		}
