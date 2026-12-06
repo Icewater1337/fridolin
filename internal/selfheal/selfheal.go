@@ -140,13 +140,14 @@ func Decide(cfg config.SelfHealConfig, text string, history []Record, now time.T
 }
 
 // protected names what no repair may touch, however it got the path.
-var protected = []string{"bridge.db", ".fridolin", ".fridolin-secrets", "secrets", ".env", "vault"}
+// Any part whose name contains "secrets" is protected too.
+var protected = []string{"bridge.db", ".fridolin", ".env", "vault"}
 
 // Protected reports whether path is, or lies under, a protected path.
 func Protected(path string) bool {
 	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(path)), "/") {
 		for _, p := range protected {
-			if strings.EqualFold(part, p) || strings.HasPrefix(strings.ToLower(part), "bridge.db") {
+			if strings.EqualFold(part, p) || strings.HasPrefix(strings.ToLower(part), "bridge.db") || strings.Contains(strings.ToLower(part), "secrets") {
 				return true
 			}
 		}

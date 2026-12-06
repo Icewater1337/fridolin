@@ -120,8 +120,8 @@ per failed attempt, capped at `backoff_max_minutes`), else `Repair`.
 
 - Bounded: `max_attempts`, backoff, the time limit.
 - `selfheal.Protected` refuses any path that is or lies under `bridge.db*`,
-  `.fridolin`, `.fridolin-secrets`, `secrets`, `vault` or `.env`; repair
-  actions check it before touching a file.
+  `.fridolin`, `vault`, `.env` or a folder or file whose name contains
+  `secrets` (any case); repair actions check it before touching a file.
 - No repair sends a message to another person or spends money: those
   classes are critical, so they are never repaired alone.
 - Every attempt is logged, and so is what `log` mode would have done.
