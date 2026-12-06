@@ -700,11 +700,11 @@ func (b *App) deliverAnswer(ctx context.Context, a store.Approval) {
 	// An errand's first message goes out on the outbox, which may wait:
 	// not on the goroutine that brought the vote either.
 	if a.Notify == errandNotify {
-		go b.errandDecided(a)
+		b.decisions.Go(func() { b.errandDecided(a) })
 		return
 	}
 	if a.Notify == errandBookingNotify {
-		go b.errandBookingDecided(a)
+		b.decisions.Go(func() { b.errandBookingDecided(a) })
 		return
 	}
 	br := b.brainMgr.Get(a.Notify)

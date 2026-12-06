@@ -195,10 +195,16 @@ func TestStandingIntents(t *testing.T) {
 func TestSchedulerFires(t *testing.T) {
 	t.Parallel()
 	runs := fakeRuns(t)
-	h := newHarness(t, `{"group_members": {"`+harnessGroup+`": ["*"]}}`)
-	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true, Groups: []string{harnessGroup}}, Memory: &manifest.Memory{Consolidate: "weekly sun 18:00"}})
-	b := h.b
+	// Self-heal is off: the test ticks hours ahead of the real clock, so a
+	// consolidation run that has not ended by the next tick would look
+	// silent for selfheal.silent_run_minutes and be stopped as failed.
+	h := newHarness(t, `{"selfheal": {"mode": "off"}, "group_members": {"`+harnessGroup+`": ["*"]}}`)
 	now := time.Now()
+	// Three days ahead, so the intent's tick two hours on never reaches it,
+	// whatever day and hour the test runs.
+	when := "weekly " + strings.ToLower(now.AddDate(0, 0, 3).Weekday().String()[:3]) + " 18:00"
+	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true, Groups: []string{harnessGroup}}, Memory: &manifest.Memory{Consolidate: when}})
+	b := h.b
 	in, err := intent.Compile(intent.Request{Text: "Remind the owner to call the dentist", When: now.Add(time.Hour).Format("2006-01-02T15:04")}, harnessDM, "15551234567", now, time.Local)
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +220,7 @@ func TestSchedulerFires(t *testing.T) {
 	if p := runs()[len(runs())-1].Prompt; !strings.Contains(p, "Remind the owner to call the dentist") || !strings.Contains(p, "one of your schedules or standing intents falls due") {
 		t.Errorf("the intent's prompt:\n%s", p)
 	}
-	sc, _ := trigger.ParseSchedule("weekly sun 18:00", time.Local)
+	sc, _ := trigger.ParseSchedule(when, time.Local)
 	next, _ := sc.Next(now)
 	n = len(h.SentTo(harnessDM))
 	s.tick(next.Add(3 * time.Minute)) // past its jitter, within on time
