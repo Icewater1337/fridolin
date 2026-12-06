@@ -52,8 +52,8 @@ Plaud ID: of_…
    message says the audio is missing, the phone could not upload it: say so
    in your reply (the owner has it in Documents/PlaudSync on the phone) and
    put a line "Audio: missing" in the notes.
-   **When you hand the transcript to another brain** (a meeting for medorg,
-   say), hand the audio file with it, under the same base name, so the two
+   **When you hand the transcript to another brain** (a work meeting for another
+   brain, say), hand the audio file with it, under the same base name, so the two
    stay together.
 3. Keep what matters: decisions, commitments, dates, people, numbers → the
    relevant notes in `memories/` (and the wiki, if this brain keeps one, with
