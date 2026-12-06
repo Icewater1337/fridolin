@@ -702,6 +702,13 @@ func ScheduleFailedNotice(agent, brain, why string) string {
 	return fmt.Sprintf("⏰ Scheduled agent *%s* (brain %s) failed: %s. Its log is on the Schedules page of the dashboard.", agent, brain, textx.Truncate(why, 300))
 }
 
+// ScheduleSelfHealPausedNotice tells the owner that self-heal paused
+// scheduled agent agent of brain after n failed runs in a row, whose
+// failures it had kept back while it retried; why is the last one's.
+func ScheduleSelfHealPausedNotice(agent, brain, why string, n int) string {
+	return fmt.Sprintf("⏰ Scheduled agent *%s* (brain %s) failed %d runs in a row, the last: %s. Self-heal paused it; a successful Run now on the Schedules page of the dashboard resumes it.", agent, brain, n, textx.Truncate(why, 300))
+}
+
 // ScheduleCommandResult is what a scheduled agent's program sends with
 // report "always": how it ended on node, and the end of its output.
 func ScheduleCommandResult(agent, node string, exitCode int, output string) string {

@@ -110,3 +110,55 @@ func TestSelfHealRetriesAFailedScheduledRun(t *testing.T) {
 		}
 	}
 }
+
+// TestSelfHealRetryRespectsAPause (#927): a retry never starts on a paused
+// agent. When self-heal itself pauses an agent whose failure notices it
+// kept back, the planned retry is dropped and the owner hears once that it
+// was paused; the owner's own pause during the backoff stops the retry
+// and the failure is told as it would have been.
+func TestSelfHealRetryRespectsAPause(t *testing.T) {
+	t.Parallel()
+	t.Run("self-heal pauses", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, `{"selfheal":{"max_attempts":3,"pause_after_failures":2,"backoff_seconds":1}}`)
+		h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
+			{Name: "flaky", When: "every 6h", Prompt: "x", JitterMinutes: new(0)},
+		}})
+		setenv(t, "FRIDOLIN_FAKE_RESULT", "")
+		setenv(t, "FRIDOLIN_FAKE_STDERR_BYTES", "10")
+		n := len(h.SentTo(harnessDM))
+		h.runAgentOnSchedule("main", "flaky", 1)
+		if r := h.waitRunEnded("main", "flaky", 2); r.Trigger != sched.TriggerSelfHeal {
+			t.Fatalf("the first retry: %+v", r)
+		}
+		h.WaitFor("the pause told", func() bool { return len(h.SentTo(harnessDM)) > n })
+		if !h.agent("main", "flaky").Paused {
+			t.Fatal("not paused")
+		}
+		time.Sleep(2500 * time.Millisecond) // past the next backoff
+		if runs := h.agentRuns("main", "flaky"); len(runs) != 2 {
+			t.Errorf("a retry ran on the paused agent: %d runs", len(runs))
+		}
+		if sent := h.SentTo(harnessDM)[n:]; len(sent) != 1 || !strings.Contains(sent[0], "paused") {
+			t.Errorf("want one notice that it was paused, got %q", sent)
+		}
+	})
+	t.Run("owner pauses", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, `{"selfheal":{"backoff_seconds":1}}`)
+		h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
+			{Name: "flaky", When: "every 6h", Prompt: "x", JitterMinutes: new(0)},
+		}})
+		setenv(t, "FRIDOLIN_FAKE_RESULT", "")
+		setenv(t, "FRIDOLIN_FAKE_STDERR_BYTES", "10")
+		n := len(h.SentTo(harnessDM))
+		h.runAgentOnSchedule("main", "flaky", 1)
+		if err := h.b.agents.store.Update("main", "flaky", func(st *sched.AgentState) bool { st.Paused = true; return true }); err != nil {
+			t.Fatal(err)
+		}
+		h.WaitFor("the failure told", func() bool { return len(h.SentTo(harnessDM)) > n })
+		if runs := h.agentRuns("main", "flaky"); len(runs) != 1 {
+			t.Errorf("a retry ran on the paused agent: %d runs", len(runs))
+		}
+	})
+}

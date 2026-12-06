@@ -84,7 +84,11 @@ Tried in order, the first that fits; each attempt is one log record.
   never retried (a retry could send it twice), nor a command run. Only
   runs the schedule started (and their retries) are retried: a manual
   run's failure reaches the owner at once, and a missed, restart-retry or
-  FrIDE run is not retried. A retry waiting while the bridge restarts is
+  FrIDE run is not retried. A retry never starts while the agent is
+  paused or `schedules.enabled` is off; it tells the failure instead.
+  When the watcher pauses an agent whose failures it kept back, the
+  planned retry is dropped and the owner is told once that it was
+  paused; only a successful manual run resumes it. A retry waiting while the bridge restarts is
   lost. Next: a
   failure that repeats and reads as a bug: file a GitHub issue so the
   `fix-bugs` scheduled agent takes it.

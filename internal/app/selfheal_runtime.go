@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/httpapi"
+	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/sched"
 	"github.com/Icewater1337/fridolin/internal/selfheal"
 )
@@ -61,7 +63,7 @@ func (a *agents) heal(ar *agentRun, why string) bool {
 	if d.Step == selfheal.Repair {
 		delay = selfheal.Backoff(a.b.cfgs.Get().SelfHeal, d.Attempts+1)
 	}
-	time.AfterFunc(max(delay, 0), func() { a.healRetry(ar, key, why) })
+	ar.healTimer = time.AfterFunc(max(delay, 0), func() { a.healRetry(ar, key, why) })
 	return true
 }
 
@@ -94,6 +96,17 @@ func (a *agents) healRetry(ar *agentRun, key, why string) {
 		fail("the agent was removed, paused or changed")
 		return
 	}
+	if !a.b.cfgs.Get().Live.Schedules.Enabled {
+		fail("schedules.enabled is off")
+		return
+	}
+	if states, err := a.store.States(); err != nil {
+		fail(err.Error())
+		return
+	} else if states[sched.Key(r.Brain, r.Agent)].Paused {
+		fail("the agent is paused")
+		return
+	}
 	if _, err := a.startWith(br, s, startOpts{trigger: sched.TriggerSelfHeal, retryOf: r.ID}); err != nil {
 		if errors.Is(err, errAgentRunning) {
 			eng.Attempt(key, selfheal.SourceScheduledRun, "retry", selfheal.OutcomeOK, "skipped: its next run started already")
@@ -103,6 +116,26 @@ func (a *agents) healRetry(ar *agentRun, key, why string) {
 		return
 	}
 	eng.Attempt(key, selfheal.SourceScheduledRun, "retry", "started", "")
+}
+
+// healPaused is healAfter's pause of ar's agent after n failed runs in a
+// row, while heal kept the owner from hearing of them: the planned retry
+// is dropped and the owner is told once that it was paused, and why. A
+// retry that started already finds the agent paused and tells the failure.
+func (a *agents) healPaused(ar *agentRun, why string, n int) {
+	if ar.healTimer == nil || !ar.healTimer.Stop() {
+		return
+	}
+	reason := fmt.Sprintf("paused after %d failed runs in a row", n)
+	eng := a.b.selfhealEngine()
+	eng.Attempt(healKey(ar.run), selfheal.SourceScheduledRun, "retry", selfheal.OutcomeFailed, reason)
+	eng.Attempt(healKey(ar.run), selfheal.SourceScheduledRun, "escalate", selfheal.OutcomeOK, reason)
+	if ar.chat == "" {
+		return
+	}
+	if err := a.b.pipeline.Notice(context.Background(), ar.chat, outboundmsg.ScheduleSelfHealPausedNotice(ar.agent.Name, ar.run.Brain, why, n)); err != nil {
+		log.Printf("brain %s: scheduled agent %s: telling the chat it was paused: %v", ar.run.Brain, ar.run.Agent, err)
+	}
 }
 
 // healed tells the repair step that a run of ar's agent worked.

@@ -224,6 +224,7 @@ func catalogue() []struct{ name, text string } {
 		{"housekeepingStopResult", outboundmsg.HousekeepingStopResult("PID 812 (python3)", "")},
 		{"housekeepingStopResult(failed)", outboundmsg.HousekeepingStopResult("PID 812 (python3)", "it is not the process it was any more")},
 		{"scheduleFailedNotice", outboundmsg.ScheduleFailedNotice("morning-briefing", "main", "the run took too long and was stopped")},
+		{"scheduleSelfHealPausedNotice", outboundmsg.ScheduleSelfHealPausedNotice("morning-briefing", "main", "the run took too long and was stopped", 3)},
 		{"scheduleCommandResult", outboundmsg.ScheduleCommandResult("scrape", "laptop", 0, "fetched 12 transactions\nsummary sent\n")},
 		{"errandDraft(first)", outboundmsg.ErrandDraft("Alex", "15551234567", "Hi, this is Fridolin, Sam's assistant.\n\nWhen would dinner next week suit you?", "Find an evening for dinner next week", "Sam is free Tuesday and Thursday evenings.", true)},
 		{"errandDraft(again)", outboundmsg.ErrandDraft("Alex", "15551234567", "Could we move dinner to 8pm?", "Move dinner", "8pm or later.", false)},
