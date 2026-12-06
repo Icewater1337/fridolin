@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Icewater1337/fridolin/internal/fsx"
 )
 
 // RunbookVersion is the version of runbook.json; a file of a newer one is
@@ -98,14 +100,7 @@ func (r *Runbook) write(f runbookFile) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
-		return err
-	}
-	tmp := r.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, r.path)
+	return fsx.WriteFileAtomic(r.path, data, 0o600, false)
 }
 
 // Lookup returns the entry for a failure of source with this text, which

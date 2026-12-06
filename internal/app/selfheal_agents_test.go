@@ -121,3 +121,28 @@ func TestSelfHealDoctorFindsAStalledInbox(t *testing.T) {
 		})
 	}
 }
+
+// TestSelfHealOneStorePerDataDir (#929): the bridge keeps one log and one
+// runbook, so their locks hold between callers, and the doctor prunes the
+// records older than keep_days.
+func TestSelfHealOneStorePerDataDir(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, `{"selfheal":{"mode":"log","keep_days":2}}`)
+	if h.b.selfhealStore() != h.b.selfhealStore() || h.b.selfhealRunbook() != h.b.selfhealRunbook() {
+		t.Fatal("a new store or runbook per call: their locks protect nothing")
+	}
+	now := time.Now()
+	st := h.b.selfhealStore()
+	for _, r := range []selfheal.Record{{Time: now.Add(-72 * time.Hour), Key: "old", Action: "failure"}, {Time: now, Key: "new", Action: "failure"}} {
+		if err := st.Add(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.b.agents.doctor(now)
+	if got := h.healActions("old"); len(got) != 0 {
+		t.Errorf("a record older than keep_days stayed: %v", got)
+	}
+	if got := h.healActions("new"); len(got) != 1 {
+		t.Errorf("a recent record: %v", got)
+	}
+}

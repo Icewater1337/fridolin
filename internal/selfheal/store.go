@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/Icewater1337/fridolin/internal/fsx"
 )
 
 // Store is the log, one JSON line per record, in dir/selfheal.jsonl.
@@ -45,6 +47,10 @@ func (s *Store) Add(r Record) error {
 func (s *Store) All() ([]Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.all()
+}
+
+func (s *Store) all() ([]Record, error) {
 	f, err := os.Open(s.path)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -89,26 +95,28 @@ func (s *Store) Recent(limit int) ([]Record, error) {
 	return all, err
 }
 
-// Prune drops the records older than keep.
+// Prune drops the records older than keep. It holds the lock from read
+// to write, so that a record added meanwhile is not lost.
 func (s *Store) Prune(keep time.Duration, now time.Time) error {
-	all, err := s.All()
-	if err != nil {
-		return err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	all, err := s.all()
+	if err != nil || len(all) == 0 {
+		return err
+	}
+	kept := 0
 	var b []byte
 	for _, r := range all {
 		if now.Sub(r.Time) <= keep {
 			line, _ := json.Marshal(r)
 			b = append(append(b, line...), '\n')
+			kept++
 		}
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
+	if kept == len(all) {
+		return nil // nothing to drop: no rewrite on every doctor tick
 	}
-	return os.Rename(tmp, s.path)
+	return fsx.WriteFileAtomic(s.path, b, 0o600, false)
 }
 
 func errJoin(a, b error) error {

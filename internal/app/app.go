@@ -40,6 +40,7 @@ import (
 	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/platform"
 	"github.com/Icewater1337/fridolin/internal/registry"
+	"github.com/Icewater1337/fridolin/internal/selfheal"
 	"github.com/Icewater1337/fridolin/internal/store"
 	"github.com/Icewater1337/fridolin/internal/tailnet"
 	"github.com/Icewater1337/fridolin/internal/whatsapp"
@@ -157,6 +158,9 @@ type App struct {
 	// agents are the brains' scheduled agents (schedule_runtime.go),
 	// which sched starts when they fall due.
 	agents *agents
+	// The self-heal log and runbook: one each, so that their locks hold.
+	healStore   *selfheal.Store
+	healRunbook *selfheal.Runbook
 	// policy is the lockdown and the runs' rate, waiters the tool calls
 	// that wait for the owner's answer (approvals.go).
 	policy  policyState
@@ -414,6 +418,8 @@ func New(opts Options) (_ *App, err error) {
 	b.intents = intent.NewStore(cfgs.Boot().Layout().Intents)
 	b.runFiles = newRunFiles(b, cfgs.Boot().Layout())
 	b.sched = &scheduler{b: b, every: schedulerEvery}
+	healDir := filepath.Join(AbsPath(cfgs.Boot().DataDir), "selfheal")
+	b.healStore, b.healRunbook = selfheal.NewStore(healDir), selfheal.NewRunbook(healDir)
 	b.agents = newAgents(b, cfgs.Boot().Layout())
 	// Runs the last stop cut short end now, before anyone lists them.
 	b.agents.recover(time.Now())
