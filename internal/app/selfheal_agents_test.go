@@ -130,7 +130,8 @@ func TestSelfHealDoctorFindsAStalledInbox(t *testing.T) {
 func TestSelfHealOneStorePerDataDir(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, `{"selfheal":{"mode":"log","keep_days":2}}`)
-	if h.b.selfhealStore() != h.b.selfhealStore() || h.b.selfhealRunbook() != h.b.selfhealRunbook() {
+	st1, rb1 := h.b.selfhealStore(), h.b.selfhealRunbook()
+	if st2, rb2 := h.b.selfhealStore(), h.b.selfhealRunbook(); st1 != st2 || rb1 != rb2 {
 		t.Fatal("a new store or runbook per call: their locks protect nothing")
 	}
 	now := time.Now()
