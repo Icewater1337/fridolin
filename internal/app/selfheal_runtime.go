@@ -37,7 +37,8 @@ func healKey(r sched.Run) string {
 // heal is a scheduled agent's failed run going to the repair step first:
 // true when it will retry the run after a backoff, so that the owner is
 // not told yet. False (the owner is told as before) when self-heal is not
-// on, the failure is critical, or the limits are spent. A run that sent
+// on, the failure is critical, the limits are spent, or the schedule did
+// not start the run (manual, missed, restart-retry, FrIDE). A run that sent
 // anything is never retried: a retry could send it twice.
 func (a *agents) heal(ar *agentRun, why string) bool {
 	r := ar.run
@@ -50,8 +51,10 @@ func (a *agents) heal(ar *agentRun, why string) bool {
 	if d.Step != selfheal.Repair && d.Step != selfheal.Wait {
 		return false
 	}
-	if r.Sent || r.Kind != sched.KindBrain || r.Trigger == sched.TriggerFride {
-		eng.Attempt(key, selfheal.SourceScheduledRun, "escalate", selfheal.OutcomeOK, "not safe to retry: it sent something, or is not a brain run of the schedule")
+	// Only the schedule's own runs: the owner who pressed Run hears at
+	// once, and a restart-retry promised it is not retried again.
+	if r.Sent || r.Kind != sched.KindBrain || (r.Trigger != sched.TriggerSchedule && r.Trigger != sched.TriggerSelfHeal) {
+		eng.Attempt(key, selfheal.SourceScheduledRun, "escalate", selfheal.OutcomeOK, "not retried: it sent something, or is not a brain run the schedule started")
 		return false
 	}
 	delay := time.Until(d.Next)

@@ -132,7 +132,8 @@ func Decide(cfg config.SelfHealConfig, text string, history []Record, now time.T
 		return Decision{Step: Escalate, Reason: "repair failed after the attempt limit", Attempts: failed}
 	}
 	if failed > 0 {
-		if next := last.Add(Backoff(cfg, failed)); now.Before(next) {
+		// The first retry waited Backoff(1): after failed retries, the next waits twice as long.
+		if next := last.Add(Backoff(cfg, failed+1)); now.Before(next) {
 			return Decision{Step: Wait, Reason: "backing off", Next: next, Attempts: failed}
 		}
 	}

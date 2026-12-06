@@ -692,7 +692,7 @@ func (a *agents) complete(ar *agentRun, status, result, why string, usage claude
 		if a.heal(ar, why) {
 			notice = "" // repair has it: the owner hears only if it fails
 		}
-	} else if status == sched.StatusOK {
+	} else if status == sched.StatusOK || status == sched.StatusNothing {
 		a.healed(ar)
 	}
 	r := &ar.run
