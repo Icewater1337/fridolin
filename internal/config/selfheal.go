@@ -2,8 +2,11 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 )
+
+var repoNameRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
 // SelfHealConfig is the self-heal watcher (internal/selfheal): a failure
 // goes to a repair step before it reaches the owner. On by default.
@@ -38,6 +41,10 @@ type SelfHealConfig struct {
 	DoctorIntervalMinutes int `json:"doctor_interval_minutes,omitempty"`
 	DoctorOfflineHours    int `json:"doctor_offline_hours,omitempty"`
 	DoctorQueueHours      int `json:"doctor_queue_hours,omitempty"`
+	// Repos are the repositories, as names of the GitHub app owner's, in
+	// which repair may rerun a failed CI run and file an issue (default
+	// fridolin and fride). Nothing is done anywhere else.
+	Repos []string `json:"repos,omitempty"`
 	// KeepDays is how long the attempt log is kept (default 30).
 	KeepDays int `json:"keep_days,omitempty"`
 }
@@ -66,6 +73,9 @@ func fillSelfHealDefaults(s *SelfHealConfig) {
 	if s.Critical == nil {
 		s.Critical = slices.Clone(SelfHealClasses)
 	}
+	if s.Repos == nil {
+		s.Repos = []string{"fridolin", "fride"}
+	}
 	for _, d := range []struct {
 		p *int
 		v int
@@ -90,6 +100,11 @@ func fillSelfHealDefaults(s *SelfHealConfig) {
 func (s SelfHealConfig) validate() error {
 	if !slices.Contains([]string{"off", "log", "on"}, s.Mode) {
 		return fmt.Errorf(`selfheal.mode must be "off", "log" or "on", not %q`, s.Mode)
+	}
+	for _, r := range s.Repos {
+		if !repoNameRE.MatchString(r) {
+			return fmt.Errorf("selfheal.repos: %q is not a repository name", r)
+		}
 	}
 	for _, c := range s.Critical {
 		if !slices.Contains(SelfHealClasses, c) {

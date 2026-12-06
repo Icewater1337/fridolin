@@ -137,6 +137,7 @@ var fields = []fieldSpec{
 	{Field: Field{Name: "selfheal.backoff_max_minutes"}},
 	{Field: Field{Name: "selfheal.escalate_after_hours"}},
 	{Field: Field{Name: "selfheal.critical"}},
+	{Field: Field{Name: "selfheal.repos"}},
 	{Field: Field{Name: "selfheal.keep_days"}},
 	{Field: Field{Name: "selfheal.pause_after_failures"}},
 	{Field: Field{Name: "selfheal.doctor_interval_minutes"}},

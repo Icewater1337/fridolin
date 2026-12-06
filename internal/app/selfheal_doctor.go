@@ -38,6 +38,7 @@ func (a *agents) doctor(now time.Time) {
 	if err := a.b.selfhealStore().Prune(time.Duration(cfg.KeepDays)*24*time.Hour, now); err != nil {
 		log.Printf("self-heal doctor: %v", err)
 	}
+	a.ciRepair(now)
 }
 
 // doctorNodes lists the approved nodes with how long each has been offline.

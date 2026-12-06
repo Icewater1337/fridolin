@@ -7,8 +7,8 @@ Only a critical failure, or one repair could not fix, asks the owner.
 [CONFIGURATION.md](CONFIGURATION.md#selfheal)), the classifier, the
 backoff, `GET /api/selfheal` and the repair of **scheduled runs** exist
 (`internal/selfheal`, `internal/app/selfheal_runtime.go`). The other
-detectors (stuck thread, red CI, node offline, expired login) come in
-later pull requests. The mode defaults to `on` (owner decision); `log`
+repair of **red CI** (below) exist; the other repairs (stuck thread, node
+offline) come in later pull requests. The mode defaults to `on` (owner decision); `log`
 records what repair would do and changes nothing, `off` does nothing.
 
 ## Failure events and where each is detected
@@ -92,8 +92,19 @@ Tried in order, the first that fits; each attempt is one log record.
   lost. Next: a
   failure that repeats and reads as a bug: file a GitHub issue so the
   `fix-bugs` scheduled agent takes it.
-- `ci_red`: `gh run rerun --failed` (flaky CI); still red: file an issue
-  against the repo.
+- `ci_red` (built, `internal/app/selfheal_ci.go`, run by the doctor): in
+  each `selfheal.repos` repository (default `fridolin` and `fride`, under
+  the GitHub app's owner) the newest run of each pull-request workflow
+  that is red has its failed jobs rerun (GitHub's "rerun failed jobs"), up
+  to `max_attempts` runs in all; one that stays red gets one issue, for
+  the fix-bugs agent. A run older than `escalate_after_hours`, or one a
+  newer run replaced, is left alone, and a workflow whose name reads as
+  critical (secrets, credentials, ...) is never rerun, only logged as an
+  escalation. It uses a token of the GitHub app narrowed to that one
+  repository with `actions: write` and `issues: write`, revoked after the
+  pass; without the app, or without the app's `actions` permission (the
+  "Let FrIDE open pull requests" box), it logs the reason and does
+  nothing. In mode `log` it only records what it would do.
 - `thread_stall`: restart the stuck agent; then move its task to another
   node (the existing failover).
 - `node_offline`: wait (backoff); move the node's tasks (failover).
