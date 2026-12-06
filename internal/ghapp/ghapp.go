@@ -485,6 +485,11 @@ type WorkflowRun struct {
 	Status     string    `json:"status"`
 	Conclusion string    `json:"conclusion"`
 	Updated    time.Time `json:"updated_at"`
+	// HeadRepository is where the run's branch lives: another repository
+	// for a pull request from a fork.
+	HeadRepository struct {
+		FullName string `json:"full_name"`
+	} `json:"head_repository"`
 }
 
 // Runs lists repo's newest 50 workflow runs of pull requests, newest first

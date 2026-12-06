@@ -48,7 +48,7 @@ func (a *agents) ciRepair(now time.Time) {
 			revoke()
 			continue
 		}
-		for _, run := range selfheal.CINewest(runs) {
+		for _, run := range selfheal.CINewest(repo, runs) {
 			a.ciRun(ctx, cfg.Mode, store, g.client, tok, repo, run, cfg, now)
 		}
 		revoke()
@@ -58,7 +58,7 @@ func (a *agents) ciRepair(now time.Time) {
 func (a *agents) ciRun(ctx context.Context, mode string, store *selfheal.Store, c *ghapp.Client, tok, repo string, run ghapp.WorkflowRun, cfg config.SelfHealConfig, now time.Time) {
 	key := selfheal.CIKey(repo, run.ID)
 	hist, _ := store.History(key)
-	step, why := selfheal.CIDecide(cfg, run, hist, now)
+	step, why := selfheal.CIDecide(cfg, repo, run, hist, now)
 	if step == selfheal.CISkip {
 		return
 	}
@@ -89,8 +89,10 @@ func (a *agents) ciRun(ctx context.Context, mode string, store *selfheal.Store, 
 	if step == selfheal.CIRerun {
 		err = c.RerunFailed(ctx, tok, repo, run.ID)
 	} else {
-		title := textx.Truncate("CI red on "+run.Branch+": "+run.Name, 120)
-		body := fmt.Sprintf("The workflow %q is red on branch `%s` (commit %s) after %d runs: %s\n\nFiled by Fridolin's self-heal watcher, which reruns a red run up to %d times first.", run.Name, run.Branch, textx.Truncate(run.SHA, 12), run.Attempt, run.URL, cfg.MaxAttempts)
+		// Nothing from the run but numbers and GitHub's own link: a branch or
+		// workflow name is free text that someone else chose.
+		title := fmt.Sprintf("CI red: run %d", run.ID)
+		body := fmt.Sprintf("A pull request's CI run (commit %s) is red after %d runs: %s\n\nFiled by Fridolin's self-heal watcher, which reruns a red run up to %d times first.", textx.Truncate(run.SHA, 12), run.Attempt, run.URL, cfg.MaxAttempts)
 		var is ghapp.Issue
 		if is, err = c.CreateIssue(ctx, tok, repo, title, body); err == nil {
 			detail = is.URL

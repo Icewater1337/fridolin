@@ -26,7 +26,7 @@ func TestSelfHealCI(t *testing.T) {
 	}
 	now := time.Now()
 	runs := func(name string, attempt int) {
-		fake.RunsJSON = fmt.Sprintf(`[{"id":9,"name":%q,"head_branch":"feat/x","head_sha":"abcdef1234567890","html_url":"https://example.com/run/9","run_attempt":%d,"status":"completed","conclusion":"failure","updated_at":%q}]`,
+		fake.RunsJSON = fmt.Sprintf(`[{"id":9,"name":%q,"head_branch":"feat/x","head_repository":{"full_name":"you/fridolin"},"head_sha":"abcdef1234567890","html_url":"https://example.com/run/9","run_attempt":%d,"status":"completed","conclusion":"failure","updated_at":%q}]`,
 			name, attempt, now.Add(-time.Minute).Format(time.RFC3339))
 	}
 	records := func() string {
@@ -46,7 +46,7 @@ func TestSelfHealCI(t *testing.T) {
 	runs("go", 3) // two reruns did not help
 	tb.agents.ciRepair(now)
 	tb.agents.ciRepair(now)
-	if len(fake.Issues) != 1 || !strings.HasPrefix(fake.Issues[0], "you/fridolin: CI red on feat/x") {
+	if len(fake.Issues) != 1 || !strings.HasPrefix(fake.Issues[0], "you/fridolin: CI red: run 9") {
 		t.Fatalf("issues: %v", fake.Issues)
 	}
 	if len(fake.Reruns) != 1 {
@@ -54,6 +54,14 @@ func TestSelfHealCI(t *testing.T) {
 	}
 	if got := records(); !strings.Contains(got, "rerun_ci:ok") || !strings.Contains(got, "file_issue:ok") {
 		t.Errorf("log: %s", got)
+	}
+	// A fork's run is left alone, however red.
+	fork := len(fake.Reruns)
+	runs("go", 1)
+	fake.RunsJSON = strings.Replace(strings.Replace(fake.RunsJSON, `"id":9`, `"id":11`, 1), `"full_name":"you/fridolin"`, `"full_name":"stranger/fridolin"`, 1)
+	tb.agents.ciRepair(now)
+	if len(fake.Reruns) != fork {
+		t.Errorf("reran a fork's run: %v", fake.Reruns)
 	}
 	// A critical workflow is not repaired.
 	fake.RunsJSON = strings.Replace(fake.RunsJSON, `"id":9`, `"id":10`, 1)
