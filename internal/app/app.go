@@ -58,9 +58,7 @@ type App struct {
 	runCancel context.CancelCauseFunc
 	runUsed   bool
 	runDone   chan struct{}
-	// decisions are the goroutines that act on an owner's vote (an errand's
-	// first message); the stop waits for them before the store closes.
-	decisions sync.WaitGroup
+	decisions decisions
 	cfgs      *config.Store
 	lock      *platform.Lock
 	store     *store.Store
@@ -580,7 +578,7 @@ func (b *App) stopResources() {
 				b.keep(InboundHeld, "", m)
 			}
 		},
-		Brains: func() { b.brainMgr.Stop(); b.live.Stop() }, Outbox: func() { b.outbox.Stop(); b.decisions.Wait() }, OTP: b.otp.Stop,
+		Brains: func() { b.brainMgr.Stop(); b.live.Stop() }, Outbox: func() { b.outbox.Stop(); b.decisions.Stop() }, OTP: b.otp.Stop,
 		Disconnect: b.wa.Disconnect, ConnectionGrace: connectStopWait,
 		EndIntake: b.intake.End, CloseStore: b.store.Close,
 		// The lease goes free once nothing here sends any more, and before
