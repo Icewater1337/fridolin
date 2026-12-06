@@ -125,6 +125,10 @@
     "max_attempts": 3,
     "mode": "on",
     "pause_after_failures": 3,
+    "repos": [
+      "fridolin",
+      "fride"
+    ],
     "silent_run_minutes": 15
   },
   "startup_checks": {},

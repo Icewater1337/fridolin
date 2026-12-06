@@ -73,7 +73,7 @@ var imports = map[string][]string{
 	"internal/pipeline":     {"internal/brain", "internal/chat", "internal/claudecli", "internal/otp", "internal/outbound", "internal/testutil"},
 	"internal/platform":     nil,
 	"internal/housekeeping": {"internal/platform"},
-	"internal/selfheal":     {"internal/config"},
+	"internal/selfheal":     {"internal/config", "internal/ghapp"},
 	"internal/sched":        {"internal/claudecli", "internal/fsx", "internal/trigger"},
 	"internal/runsnap":      {"internal/fsx"},
 	"internal/startupcheck": {"internal/fsx", "internal/outbound"},

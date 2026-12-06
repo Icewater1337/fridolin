@@ -236,6 +236,9 @@
     "max_attempts": 5,
     "mode": "log",
     "pause_after_failures": 4,
+    "repos": [
+      "fridolin"
+    ],
     "silent_run_minutes": 20
   },
   "startup_checks": {
