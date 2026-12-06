@@ -81,8 +81,14 @@ Tried in order, the first that fits; each attempt is one log record.
   the retries fail, the failure is critical or it lasts past
   `escalate_after_hours`. The retry's message tells the agent to check
   what the failed run did first. A run that already sent something is
-  never retried (a retry could send it twice), nor a command run, nor a
-  run FrIDE's news started. A retry waiting while the bridge restarts is
+  never retried (a retry could send it twice), nor a command run. Only
+  runs the schedule started (and their retries) are retried: a manual
+  run's failure reaches the owner at once, and a missed, restart-retry or
+  FrIDE run is not retried. A retry never starts while the agent is
+  paused or `schedules.enabled` is off; it tells the failure instead.
+  When the watcher pauses an agent whose failures it kept back, the
+  planned retry is dropped and the owner is told once that it was
+  paused; only a successful manual run resumes it. A retry waiting while the bridge restarts is
   lost. Next: a
   failure that repeats and reads as a bug: file a GitHub issue so the
   `fix-bugs` scheduled agent takes it.
@@ -111,8 +117,9 @@ An append-only JSON-lines log, `<data dir>/selfheal/selfheal.jsonl`, one
 record per failure seen and per attempt: `time`, `key` (one failure,
 `source:subject`), `source`, `action`, `outcome` (`ok`, `failed`,
 `dry_run`), `detail`. `Decide` reads one failure's records to count
-failed attempts and see how long it has lasted. Records older than
-`keep_days` are pruned.
+failed attempts and see how long it has lasted. A run that ends well
+(also with NOTHING_TO_REPORT) resolves its failure. The doctor prunes
+the records older than `keep_days`.
 
 ## Escalation
 

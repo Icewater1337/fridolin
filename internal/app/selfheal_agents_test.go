@@ -60,9 +60,11 @@ func TestSelfHealPausesAFailingAgent(t *testing.T) {
 			setenv(t, "FRIDOLIN_FAKE_STDERR_BYTES", "0")
 			h.runAgentNow("main", "flaky", 3)
 			h.WaitFor("the resume", func() bool { return !h.agent("main", "flaky").Paused })
-			if got := h.healActions(key); got[len(got)-1] != "resume:ok" {
-				t.Errorf("log %v, want it to end in resume:ok", got)
-			}
+			// The resume is logged just after the pause is lifted.
+			h.WaitFor("the resume logged", func() bool {
+				got := h.healActions(key)
+				return got[len(got)-1] == "resume:ok"
+			})
 			// The fix that worked is in the runbook: the next failure of that
 			// kind says so first.
 			setenv(t, "FRIDOLIN_FAKE_STDERR_BYTES", "10")
@@ -119,5 +121,31 @@ func TestSelfHealDoctorFindsAStalledInbox(t *testing.T) {
 				t.Errorf("mode %s: log %v", mode, got)
 			}
 		})
+	}
+}
+
+// TestSelfHealOneStorePerDataDir (#929): the bridge keeps one log and one
+// runbook, so their locks hold between callers, and the doctor prunes the
+// records older than keep_days.
+func TestSelfHealOneStorePerDataDir(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, `{"selfheal":{"mode":"log","keep_days":2}}`)
+	st1, rb1 := h.b.selfhealStore(), h.b.selfhealRunbook()
+	if st2, rb2 := h.b.selfhealStore(), h.b.selfhealRunbook(); st1 != st2 || rb1 != rb2 {
+		t.Fatal("a new store or runbook per call: their locks protect nothing")
+	}
+	now := time.Now()
+	st := h.b.selfhealStore()
+	for _, r := range []selfheal.Record{{Time: now.Add(-72 * time.Hour), Key: "old", Action: "failure"}, {Time: now, Key: "new", Action: "failure"}} {
+		if err := st.Add(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.b.agents.doctor(now)
+	if got := h.healActions("old"); len(got) != 0 {
+		t.Errorf("a record older than keep_days stayed: %v", got)
+	}
+	if got := h.healActions("new"); len(got) != 1 {
+		t.Errorf("a recent record: %v", got)
 	}
 }

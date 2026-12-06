@@ -641,6 +641,8 @@ housekeepingStopResult(failed)
 	⚠️ Housekeeping could not stop PID 812 (python3): it is not the process it was any more
 scheduleFailedNotice
 	⏰ Scheduled agent *morning-briefing* (brain main) failed: the run took too long and was stopped. Its log is on the Schedules page of the dashboard.
+scheduleSelfHealPausedNotice
+	⏰ Scheduled agent *morning-briefing* (brain main) failed 3 runs in a row, the last: the run took too long and was stopped. Self-heal paused it; a successful Run now on the Schedules page of the dashboard resumes it.
 scheduleCommandResult
 	⏰ Scheduled agent *scrape* ran on laptop: exit 0.
 

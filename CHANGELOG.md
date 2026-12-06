@@ -83,6 +83,14 @@ for compatibility.
 
 ### Fixed
 
+- **Self-heal retries respect a pause and tell you when they pause an
+  agent.** A retry no longer starts on a paused agent or while
+  `schedules.enabled` is off; when self-heal pauses an agent whose
+  failures it kept quiet, you get one message saying so. Only runs the
+  schedule started are retried: a failed Run now tells you at once, and
+  a restart retry is not retried again. A run that ends with nothing to
+  report counts as healed, the waits between retries double (60, 120,
+  240 s) and `selfheal.keep_days` now prunes the self-heal log.
 - **Plaud Sync (0.13): Install update can no longer hang on "once the
   sync is idle".** A sync that kept retrying a failing connection never
   became idle, so a tapped update waited for hours and then installed from

@@ -35,6 +35,9 @@ func (a *agents) doctor(now time.Time) {
 	if _, err := selfheal.Apply(cfg.Mode, findings, a.b.selfhealStore(), now); err != nil {
 		log.Printf("self-heal doctor: %v", err)
 	}
+	if err := a.b.selfhealStore().Prune(time.Duration(cfg.KeepDays)*24*time.Hour, now); err != nil {
+		log.Printf("self-heal doctor: %v", err)
+	}
 	a.ciRepair(now)
 }
 

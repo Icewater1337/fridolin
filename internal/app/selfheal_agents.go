@@ -35,8 +35,9 @@ func healOutcome(cfg config.SelfHealConfig) string {
 // healAfter is called when run r ended and was recorded in the history:
 // a successful manual run resumes an agent the watcher paused; a failed
 // one is logged, and pauses the agent once it failed
-// selfheal.pause_after_failures runs in a row.
-func (a *agents) healAfter(r sched.Run) {
+// selfheal.pause_after_failures runs in a row. It returns how many failed
+// runs in a row it paused the agent for, 0 when it did not pause it.
+func (a *agents) healAfter(r sched.Run) int {
 	cfg := a.b.cfgs.Get().SelfHeal
 	key := "scheduled_run:" + sched.Key(r.Brain, r.Agent)
 	if (r.Status == sched.StatusOK || r.Status == sched.StatusNothing) && r.Trigger == sched.TriggerManual {
@@ -67,10 +68,10 @@ func (a *agents) healAfter(r sched.Run) {
 			a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "resume", Outcome: selfheal.OutcomeOK,
 				Detail: "a manual run " + r.ID + " succeeded"})
 		}
-		return
+		return 0
 	}
 	if cfg.Mode == "off" || cfg.Mode == "" || r.Status != sched.StatusFailed {
-		return
+		return 0
 	}
 	detail := r.Error
 	if sig := r.ToolSignal(); sig != "" {
@@ -87,7 +88,7 @@ func (a *agents) healAfter(r sched.Run) {
 	runs, err := a.store.Runs(r.Brain, r.Agent, cfg.PauseAfterFailures+10)
 	if err != nil {
 		log.Printf("self-heal: %v", err)
-		return
+		return 0
 	}
 	statuses := make([]string, len(runs))
 	for i, run := range runs {
@@ -95,7 +96,7 @@ func (a *agents) healAfter(r sched.Run) {
 	}
 	n := selfheal.ConsecutiveFailed(statuses)
 	if n < cfg.PauseAfterFailures {
-		return
+		return 0
 	}
 	paused := false
 	if err := a.store.Update(r.Brain, r.Agent, func(st *sched.AgentState) bool {
@@ -110,12 +111,17 @@ func (a *agents) healAfter(r sched.Run) {
 		return true
 	}); err != nil {
 		log.Printf("self-heal: %v", err)
-		return
+		return 0
 	}
-	if paused {
-		a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "pause", Outcome: healOutcome(cfg),
-			Detail: fmt.Sprintf("%d failed runs in a row; it resumes after a successful manual run", n)})
+	if !paused {
+		return 0
 	}
+	a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "pause", Outcome: healOutcome(cfg),
+		Detail: fmt.Sprintf("%d failed runs in a row; it resumes after a successful manual run", n)})
+	if cfg.Mode != "on" {
+		return 0
+	}
+	return n
 }
 
 // healSilent stops the brain runs that wrote no log line for

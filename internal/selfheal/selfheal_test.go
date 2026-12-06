@@ -58,6 +58,7 @@ func TestDecide(t *testing.T) {
 		{"fresh", cfg(), "timed out", nil, Repair},
 		{"critical", cfg(), "backup failed", nil, Escalate},
 		{"backing off", cfg(), "timed out", []Record{seen, fail(10 * time.Second)}, Wait},
+		{"the wait after a failed retry doubles (#930)", cfg(), "timed out", []Record{seen, fail(90 * time.Second)}, Wait},
 		{"backoff over", cfg(), "timed out", []Record{seen, fail(2 * time.Minute)}, Repair},
 		{"attempts spent", cfg(), "timed out", []Record{seen, fail(3 * time.Hour), fail(2 * time.Hour), fail(time.Hour)}, Escalate},
 		{"too old", cfg(), "timed out", []Record{{Time: now.Add(-25 * time.Hour), Action: "failure"}}, Escalate},

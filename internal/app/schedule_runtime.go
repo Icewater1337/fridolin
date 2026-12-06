@@ -106,6 +106,8 @@ type agentRun struct {
 	// silentSeen: the self-heal watcher saw the run go silent; silentStop:
 	// it stopped it for that, so the run ends as failed. Guarded by agents.mu.
 	silentSeen, silentStop bool
+	// healTimer is the self-heal retry heal planned for this failed run.
+	healTimer *time.Timer
 }
 
 func newAgents(b *App, layout config.Layout) *agents {
@@ -688,11 +690,12 @@ const maxRunResult = 20000
 // complete records how ar ended, tells its chat notice when there is one,
 // and keeps the history within its limits.
 func (a *agents) complete(ar *agentRun, status, result, why string, usage claudecli.Usage, notice string) {
+	healing := false
 	if status == sched.StatusFailed {
-		if a.heal(ar, why) {
+		if healing = a.heal(ar, why); healing {
 			notice = "" // repair has it: the owner hears only if it fails
 		}
-	} else if status == sched.StatusOK {
+	} else if status == sched.StatusOK || status == sched.StatusNothing {
 		a.healed(ar)
 	}
 	r := &ar.run
@@ -719,7 +722,9 @@ func (a *agents) complete(ar *agentRun, status, result, why string, usage claude
 		log.Printf("brain %s: scheduled agent %s: %v", r.Brain, r.Agent, err)
 	}
 	log.Printf("brain %s: scheduled agent %s: run %s %s", r.Brain, r.Agent, r.ID, status)
-	a.healAfter(*r)
+	if n := a.healAfter(*r); n > 0 && healing {
+		a.healPaused(ar, why, n)
+	}
 	if _, err := a.prune(time.Now()); err != nil {
 		log.Printf("scheduled agents: keeping the history within its limits: %v", err)
 	}
