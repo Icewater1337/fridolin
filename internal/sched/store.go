@@ -357,6 +357,9 @@ func (s *Store) Interrupted(now time.Time) ([]Interruption, error) {
 	s.mu.Unlock()
 	slices.SortFunc(out, func(a, b Interruption) int { return a.Started.Compare(b.Started) })
 	for _, r := range out {
+		if fi, serr := os.Stat(s.logPath(r.Brain, r.Agent, r.ID)); serr == nil {
+			r.LogBytes = fi.Size()
+		}
 		if aerr := s.appendHistory(r.Run); aerr != nil && err == nil {
 			err = aerr
 		}
@@ -421,19 +424,34 @@ func (s *Store) appendHistory(r Run) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f, err := os.OpenFile(filepath.Join(dir, "runs.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, "runs.jsonl"), os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
-	_, werr := f.Write(append(data, '\n'))
+	line := append(data, '\n')
+	fi, werr := f.Stat()
+	if werr == nil && fi.Size() > 0 {
+		// A cut-short earlier write left a line without its end: start
+		// on a fresh line, so the fragment costs only its own record.
+		last := make([]byte, 1)
+		if _, werr = f.ReadAt(last, fi.Size()-1); werr == nil && last[0] != '\n' {
+			line = append([]byte{'\n'}, line...)
+		}
+	}
+	if werr == nil {
+		var n int
+		if n, werr = f.Write(line); werr != nil && n > 0 {
+			_ = f.Truncate(fi.Size()) // drop the fragment this write left
+		}
+	}
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
 	return werr
 }
 
-// maxHistoryRead bounds what Runs reads of a history: keep_runs keeps it
-// far smaller.
+// maxHistoryRead bounds what Runs reads of a history, its newest end:
+// keep_runs keeps it far smaller.
 const maxHistoryRead = 32 << 20
 
 // Runs returns agent brain/agent's runs, newest first, at most limit (0
@@ -489,10 +507,29 @@ func (s *Store) readRuns(brain, agent string, limit int) ([]Run, error) {
 		return nil, err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(io.LimitReader(f, maxHistoryRead))
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	skip := false
+	if off := fi.Size() - maxHistoryRead; off > 0 {
+		if _, err := f.Seek(off, io.SeekStart); err != nil {
+			return nil, err
+		}
+		skip = true // the window starts mid-line, unless off-1 ends one
+		var prev [1]byte
+		if _, err := f.ReadAt(prev[:], off-1); err == nil && prev[0] == '\n' {
+			skip = false
+		}
+	}
+	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	out := []Run{}
 	for sc.Scan() {
+		if skip {
+			skip = false
+			continue
+		}
 		var r Run
 		if json.Unmarshal(sc.Bytes(), &r) == nil && r.ID != "" {
 			out = append(out, r)
