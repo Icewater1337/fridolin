@@ -88,7 +88,7 @@ go4.org/mem v0.0.0-20240501181205-ae6ca9944745 (Apache-2.0)
 go4.org/netipx v0.0.0-20231129151722-fdeea329fbba (BSD-3-Clause)
 golang.org/x/crypto v0.59.0 (BSD-3-Clause)
 golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 (BSD-3-Clause)
-golang.org/x/net v0.62.0 (BSD-3-Clause)
+golang.org/x/net v0.63.0 (BSD-3-Clause)
 golang.org/x/oauth2 v0.36.0 (BSD-3-Clause)
 golang.org/x/sync v0.25.0 (BSD-3-Clause)
 golang.org/x/sys v0.50.0 (BSD-3-Clause)
@@ -4807,7 +4807,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ==============================================================================
-golang.org/x/net v0.62.0: LICENSE
+golang.org/x/net v0.63.0: LICENSE
 ==============================================================================
 
 Copyright 2009 The Go Authors.
