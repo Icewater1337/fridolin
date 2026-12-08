@@ -3,6 +3,8 @@ package whatsapp
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -274,5 +276,20 @@ func TestConnectLoopStopsOnPermanentErrors(t *testing.T) {
 				t.Errorf("%d tries, want 1", m.tries)
 			}
 		})
+	}
+}
+
+// A connect that fails says why on the dashboard while it is retried: the
+// state used to stay "connecting" with no detail.
+func TestConnectFailureShowsError(t *testing.T) {
+	tw := newTestWhatsApp(t)
+	cli := whatsmeow.NewClient(&store.Device{ID: &types.JID{User: "15551234567", Server: types.DefaultUserServer}}, waLog.Noop)
+	cli.SetProxy(func(*http.Request) (*url.URL, error) { return nil, errors.New("no route to host") })
+	tw.client = cli
+	if err := tw.Connect(); err == nil {
+		t.Fatal("Connect succeeded through a proxy that fails")
+	}
+	if st := tw.State(); st.Mode != modeConnecting || !strings.Contains(st.Detail, "no route to host") {
+		t.Errorf("state = %+v, want the error as its detail", st)
 	}
 }
