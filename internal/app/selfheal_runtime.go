@@ -63,7 +63,9 @@ func (a *agents) heal(ar *agentRun, why string) bool {
 	if d.Step == selfheal.Repair {
 		delay = selfheal.Backoff(a.b.cfgs.Get().SelfHeal, d.Attempts+1)
 	}
-	ar.healTimer = time.AfterFunc(max(delay, 0), func() { a.healRetry(ar, key, why) })
+	// The retry gets the run as it is now: complete goes on to write
+	// ar.run once heal returns, and a short backoff fires during that.
+	ar.healTimer = time.AfterFunc(max(delay, 0), func() { a.healRetry(ar, r, key, why) })
 	return true
 }
 
@@ -71,8 +73,7 @@ func (a *agents) heal(ar *agentRun, why string) bool {
 // the owner what failed, as it would have at once. shortcut: a retry
 // waiting while the bridge restarts is lost, and so is the notice; the
 // agent's next scheduled run goes on as usual.
-func (a *agents) healRetry(ar *agentRun, key, why string) {
-	r := ar.run
+func (a *agents) healRetry(ar *agentRun, r sched.Run, key, why string) {
 	eng := a.b.selfhealEngine()
 	if a.isStopping() {
 		return
