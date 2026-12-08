@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,8 +42,10 @@ func healKey(r sched.Run) string {
 // not told yet. False (the owner is told as before) when self-heal is not
 // on, the failure is critical, the limits are spent, or the schedule did
 // not start the run (manual, missed, restart-retry, FrIDE). A run that sent
-// anything is never retried: a retry could send it twice.
-func (a *agents) heal(ar *agentRun, why string) bool {
+// anything is never retried: a retry could send it twice. The retry is
+// armed by calling retry, which complete does only once it has finished
+// writing ar.run: the retry's goroutine reads it.
+func (a *agents) heal(ar *agentRun, why string) (retry func(), ok bool) {
 	r := ar.run
 	eng := a.b.selfhealEngine()
 	key := healKey(r)
@@ -51,20 +54,19 @@ func (a *agents) heal(ar *agentRun, why string) bool {
 	}
 	d := eng.Failure(key, selfheal.SourceScheduledRun, ar.agent.Name+" "+why)
 	if d.Step != selfheal.Repair && d.Step != selfheal.Wait {
-		return false
+		return nil, false
 	}
 	// Only the schedule's own runs: the owner who pressed Run hears at
 	// once, and a restart-retry promised it is not retried again.
 	if r.Sent || r.Kind != sched.KindBrain || (r.Trigger != sched.TriggerSchedule && r.Trigger != sched.TriggerSelfHeal) {
 		eng.Attempt(key, selfheal.SourceScheduledRun, "escalate", selfheal.OutcomeOK, "not retried: it sent something, or is not a brain run the schedule started")
-		return false
+		return nil, false
 	}
 	delay := time.Until(d.Next)
 	if d.Step == selfheal.Repair {
-		delay = selfheal.Backoff(a.b.cfgs.Get().SelfHeal, d.Attempts+1)
+		delay = cmp.Or(a.b.waits.healBackoff, selfheal.Backoff(a.b.cfgs.Get().SelfHeal, d.Attempts+1))
 	}
-	ar.healTimer = time.AfterFunc(max(delay, 0), func() { a.healRetry(ar, key, why) })
-	return true
+	return func() { time.AfterFunc(max(delay, 0), func() { a.healRetry(ar, key, why) }) }, true
 }
 
 // healRetry starts the retry heal planned. A retry that cannot start tells
@@ -120,12 +122,8 @@ func (a *agents) healRetry(ar *agentRun, key, why string) {
 
 // healPaused is healAfter's pause of ar's agent after n failed runs in a
 // row, while heal kept the owner from hearing of them: the planned retry
-// is dropped and the owner is told once that it was paused, and why. A
-// retry that started already finds the agent paused and tells the failure.
+// is never armed and the owner is told once that it was paused, and why.
 func (a *agents) healPaused(ar *agentRun, why string, n int) {
-	if ar.healTimer == nil || !ar.healTimer.Stop() {
-		return
-	}
 	reason := fmt.Sprintf("paused after %d failed runs in a row", n)
 	eng := a.b.selfhealEngine()
 	eng.Attempt(healKey(ar.run), selfheal.SourceScheduledRun, "retry", selfheal.OutcomeFailed, reason)

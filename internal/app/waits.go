@@ -106,6 +106,9 @@ type waits struct {
 	// side once its audio flows before Fridolin hangs up and writes
 	// instead (call_runtime.go).
 	callNoAudio time.Duration
+	// healBackoff, when set, is the wait before every self-heal retry; 0
+	// is selfheal.backoff_seconds and its doubling.
+	healBackoff time.Duration
 }
 
 // defaultWaits are the waits of the binary's bridge.
