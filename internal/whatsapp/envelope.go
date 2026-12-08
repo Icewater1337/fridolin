@@ -83,10 +83,18 @@ func contactText(name, vcard string) string {
 	for _, line := range strings.Split(vcard, "\n") {
 		line = strings.TrimSpace(line)
 		field, value, ok := strings.Cut(line, ":")
-		if !ok || !strings.HasPrefix(strings.ToUpper(field), "TEL") {
+		if !ok {
 			continue
 		}
-		// TEL;type=CELL;waid=15551234567:+1 555 123 4567
+		// TEL;type=CELL;waid=15551234567:+1 555 123 4567, or with a group
+		// (RFC 6350 3.3) as iOS writes it: item1.TEL;waid=…:+1 555 123 4567
+		prop, _, _ := strings.Cut(field, ";")
+		if i := strings.LastIndex(prop, "."); i >= 0 {
+			prop = prop[i+1:]
+		}
+		if !strings.EqualFold(prop, "TEL") {
+			continue
+		}
 		if value = strings.TrimSpace(value); value != "" {
 			parts = append(parts, singleLine(value, 40))
 		}

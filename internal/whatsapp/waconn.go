@@ -133,6 +133,9 @@ func (wa *Client) Connect() error {
 	if cli.Store.ID != nil {
 		wa.setState(modeConnecting, "")
 		if err := cli.Connect(); err != nil {
+			// Whoever called retries (RunConnectLoop); the dashboard says why
+			// it is not connected meanwhile.
+			wa.setState(modeConnecting, fmt.Sprintf("The last attempt to connect failed: %v", err))
 			return fmt.Errorf("connecting: %w", err)
 		}
 		return nil
@@ -281,9 +284,7 @@ const intakeDrainWarning = 5 * time.Second
 func (wa *Client) Disconnect() {
 	wa.cancel()
 	wa.mu.Lock()
-	if wa.retry != nil {
-		wa.retry.Stop()
-	}
+	wa.stopRetryLocked()
 	wa.mu.Unlock()
 	// First the connection, so that no more messages come; then the
 	// queues hand on what they hold.
@@ -304,9 +305,7 @@ func (wa *Client) connectionEvent(rawEvt any) {
 		wa.retryWait = 0
 		// whatsmeow or a pairing connected first: the attempt waiting
 		// would only find the client connected.
-		if wa.retry != nil {
-			wa.retry.Stop()
-		}
+		wa.stopRetryLocked()
 		wa.mu.Unlock()
 		// Not on whatsmeow's event goroutine, which must not wait.
 		wa.shownOnline.Store(false)
@@ -388,20 +387,30 @@ func connectionState(rawEvt any, now time.Time, retry time.Duration) (mode, deta
 
 // connectAfter connects again once d has passed, unless the client was
 // disconnected for good by then: whatsmeow does not, after a ban ends or
-// after a failure on WhatsApp's side. One such attempt waits at a time,
-// the one the latest event asked for.
+// after a failure on WhatsApp's side. An attempt that fails is tried again
+// with RunConnectLoop's backoff: a dial failure brings no event that would
+// schedule another. One such attempt waits or retries at a time, the one
+// the latest event asked for.
 func (wa *Client) connectAfter(d time.Duration) {
 	wa.mu.Lock()
 	defer wa.mu.Unlock()
+	wa.stopRetryLocked()
+	ctx, cancel := context.WithCancel(wa.ctx)
+	connect := wa.reconnect
+	if connect == nil {
+		connect = wa.Connect
+	}
+	wa.retry = time.AfterFunc(d, func() { RunConnectLoop(ctx, connect) })
+	wa.retryCancel = cancel
+}
+
+// stopRetryLocked ends the attempt connectAfter scheduled, waiting or
+// retrying.
+func (wa *Client) stopRetryLocked() {
 	if wa.retry != nil {
 		wa.retry.Stop()
 	}
-	wa.retry = time.AfterFunc(d, func() {
-		if wa.ctx.Err() != nil {
-			return
-		}
-		if err := wa.Connect(); err != nil {
-			log.Printf("WhatsApp: connecting again: %v", err)
-		}
-	})
+	if wa.retryCancel != nil {
+		wa.retryCancel()
+	}
 }

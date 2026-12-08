@@ -105,8 +105,12 @@ type Client struct {
 	// retry is the connection attempt the bridge scheduled itself
 	// (connectAfter), and retryWait the wait it chose after the last
 	// failure on WhatsApp's side, 0 once connected (failureRetryAfter).
-	retry     *time.Timer
-	retryWait time.Duration
+	// retryCancel ends its retries.
+	retry       *time.Timer
+	retryCancel context.CancelFunc
+	retryWait   time.Duration
+	// reconnect is what connectAfter connects with: Connect, or a test's.
+	reconnect func() error
 }
 
 // New creates the transport without connecting it.
