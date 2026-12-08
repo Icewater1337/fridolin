@@ -54,6 +54,28 @@ func TestSelfHealNothingToReportHeals(t *testing.T) {
 	})
 }
 
+// TestSelfHealRetryWaitsForTheRunRecord (#976): the retry heal plans is
+// armed only once complete has written the failed run, which the retry's
+// goroutine reads; with no backoff the race detector caught it before.
+func TestSelfHealRetryWaitsForTheRunRecord(t *testing.T) {
+	t.Parallel()
+	optionsOf(t).waits.healBackoff = time.Nanosecond
+	h := newHarness(t, `{"selfheal":{"backoff_seconds":1}}`)
+	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
+		{Name: "quiet", When: "every 6h", Prompt: "x", Report: manifest.ReportWorth, JitterMinutes: new(0)},
+	}})
+	setenv(t, "FRIDOLIN_FAKE_RESULT", "")
+	setenv(t, "FRIDOLIN_FAKE_STDERR_BYTES", "10")
+	if err := h.b.agents.store.Update("main", "quiet", func(st *sched.AgentState) bool {
+		st.Last, st.When = time.Now().Add(-6*time.Hour-3*time.Minute), "every 6h"
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.b.agents.tick(time.Now())
+	h.waitRunEnded("main", "quiet", 2) // the scheduled run and its retry
+}
+
 // TestSelfHealLeavesManualRunsAlone (#930): a run the owner started is not
 // retried, and its failure reaches the owner at once.
 func TestSelfHealLeavesManualRunsAlone(t *testing.T) {
