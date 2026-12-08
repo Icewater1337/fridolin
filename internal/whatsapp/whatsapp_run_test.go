@@ -54,3 +54,67 @@ func TestRunConnectLoopCancellation(t *testing.T) {
 		})
 	})
 }
+
+// A scheduled reconnect whose dial fails tries again (#968): it used to
+// call Connect once and leave the bridge offline until restarted.
+func TestConnectAfterRetriesFailedConnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		attempts := 0
+		wa := &Client{ctx: ctx, cancel: cancel, reconnect: func() error {
+			attempts++
+			if attempts == 1 {
+				return errors.New("dial tcp: no route to host")
+			}
+			return nil
+		}}
+		wa.connectAfter(time.Millisecond)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if attempts != 2 {
+			t.Fatalf("connect attempts = %d, want 2", attempts)
+		}
+	})
+}
+
+// A deliberate disconnect, or a newer schedule, ends the retries: no
+// reconnect after a disconnect, and never two loops at once.
+func TestConnectAfterRetriesStop(t *testing.T) {
+	fail := errors.New("dial tcp: no route to host")
+	t.Run("disconnect", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			attempts := 0
+			wa := &Client{ctx: ctx, cancel: cancel, reconnect: func() error { attempts++; return fail }}
+			wa.connectAfter(time.Millisecond)
+			time.Sleep(time.Second) // the first attempt failed; the loop waits
+			synctest.Wait()
+			cancel()
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			if attempts != 1 {
+				t.Fatalf("connect attempts = %d after the disconnect, want 1", attempts)
+			}
+		})
+	})
+	t.Run("a newer schedule", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var tries []string
+			wa := &Client{ctx: ctx, cancel: cancel}
+			wa.reconnect = func() error { tries = append(tries, "old"); return fail }
+			wa.connectAfter(time.Millisecond)
+			time.Sleep(time.Second)
+			synctest.Wait()
+			wa.reconnect = func() error { tries = append(tries, "new"); return nil }
+			wa.connectAfter(time.Millisecond)
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			if want := []string{"old", "new"}; !reflect.DeepEqual(tries, want) {
+				t.Fatalf("connect attempts = %v, want %v", tries, want)
+			}
+		})
+	})
+}
