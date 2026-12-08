@@ -83,6 +83,11 @@ for compatibility.
 
 ### Fixed
 
+- **Shared contact cards keep their numbers.** A card from an iPhone
+  writes its numbers as grouped vCard lines (`item1.TEL:…`), which the
+  brain got without the numbers, or not at all when the card had no
+  name. Grouped numbers now count, and a `TELEX` line no longer reads
+  as a phone number.
 - **Self-heal retries respect a pause and tell you when they pause an
   agent.** A retry no longer starts on a paused agent or while
   `schedules.enabled` is off; when self-heal pauses an agent whose

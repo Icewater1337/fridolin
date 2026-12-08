@@ -63,6 +63,15 @@ func TestExtractTextOfLocationsAndContacts(t *testing.T) {
 		{"contacts", &waE2E.Message{ContactsArrayMessage: &waE2E.ContactsArrayMessage{Contacts: []*waE2E.ContactMessage{
 			{DisplayName: proto.String("Alex"), Vcard: proto.String(vcard)}, {DisplayName: proto.String("Sam")},
 		}}}, "[contact: Alex, +1 555 123 4567]\n[contact: Sam]"},
+		{"grouped TEL lines", &waE2E.Message{ContactMessage: &waE2E.ContactMessage{DisplayName: proto.String("Alex"),
+			Vcard: proto.String("BEGIN:VCARD\nVERSION:3.0\nFN:Alex\nitem1.TEL;waid=15551234567:+1 555 123 4567\nitem1.X-ABLabel:Mobile\nEND:VCARD")}},
+			"[contact: Alex, +1 555 123 4567]"},
+		{"no name, only grouped numbers", &waE2E.Message{ContactMessage: &waE2E.ContactMessage{
+			Vcard: proto.String("BEGIN:VCARD\nVERSION:3.0\nitem1.TEL:+1 555 123 4567\nITEM2.tel;type=HOME:+1 555 987 6543\nEND:VCARD")}},
+			"[contact: +1 555 123 4567, +1 555 987 6543]"},
+		{"TELEX is no phone", &waE2E.Message{ContactMessage: &waE2E.ContactMessage{DisplayName: proto.String("Alex"),
+			Vcard: proto.String("BEGIN:VCARD\nVERSION:3.0\nFN:Alex\nTELEX:12345\nEND:VCARD")}},
+			"[contact: Alex]"},
 		{"an empty card", &waE2E.Message{ContactMessage: &waE2E.ContactMessage{}}, ""},
 	}
 	for _, c := range cases {
