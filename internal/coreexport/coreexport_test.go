@@ -126,9 +126,9 @@ func dataDir(t *testing.T) string {
 	return dir
 }
 
-func identity(t *testing.T) *age.X25519Identity {
+func identity(t *testing.T) *age.HybridIdentity {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestImportRefusesANonEmptyStaging(t *testing.T) {
 }
 
 // archive encrypts a hand-made archive: the manifest m, then members.
-func archive(t *testing.T, id *age.X25519Identity, m Manifest, members ...*tar.Header) []byte {
+func archive(t *testing.T, id *age.HybridIdentity, m Manifest, members ...*tar.Header) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	enc, err := age.Encrypt(&buf, id.Recipient())

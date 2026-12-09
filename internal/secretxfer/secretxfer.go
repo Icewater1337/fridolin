@@ -451,7 +451,7 @@ func Receive(ctx context.Context, o ReceiveOptions) (res Result, err error) {
 	if err != nil {
 		return res, err
 	}
-	if _, err := age.ParseX25519Recipient(hello.Pub); err != nil {
+	if !senderKey(hello.Pub) {
 		return res, c.fail(errors.New("the sender's key is not an age key"))
 	}
 	if !hmac.Equal([]byte(hello.Proof), []byte(proof(code, recvPub, hello.Pub))) {
@@ -627,6 +627,10 @@ func Send(ctx context.Context, o SendOptions) (Result, error) {
 	if _, err := age.ParseHybridRecipient(hello.Pub); err != nil {
 		return res, c.fail(errors.New("the receiver's key is not a post-quantum age key: update fridolin on the receiving machine"))
 	}
+	// The sender's key only binds the handshake (the proof and the words);
+	// nothing is encrypted to it. It stays X25519 because receivers before
+	// age v1.4.0 accept no other.
+	//lint:ignore SA1019 receivers of earlier versions parse only X25519 here.
 	id, err := age.GenerateX25519Identity()
 	if err != nil {
 		return res, err
@@ -662,4 +666,16 @@ func Send(ctx context.Context, o SendOptions) (Result, error) {
 	}
 	res.Stored, res.Unchanged = done.Stored, done.Same
 	return res, nil
+}
+
+// senderKey reports whether pub is an age public key a sender may hold in
+// the handshake: X25519, which senders make today, or post-quantum, which
+// a later sender may switch to.
+func senderKey(pub string) bool {
+	if _, err := age.ParseHybridRecipient(pub); err == nil {
+		return true
+	}
+	//lint:ignore SA1019 senders up to this version hand an X25519 key.
+	_, err := age.ParseX25519Recipient(pub)
+	return err == nil
 }
