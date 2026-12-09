@@ -1,4 +1,10 @@
 / 200 text/html; charset=utf-8
+/app/icon-192.png 200 image/png
+/app/icon-512.png 200 image/png
+/app/icon.svg 200 image/svg+xml
+/app/index.html 301
+/app/manifest.webmanifest 200 application/manifest+json
+/app/sw.js 200 text/javascript; charset=utf-8
 /assets/app/api.js 200 text/javascript; charset=utf-8
 /assets/app/connect.js 200 text/javascript; charset=utf-8
 /assets/app/main.js 200 text/javascript; charset=utf-8
@@ -86,6 +92,13 @@
 /assets/pages/threads.js 200 text/javascript; charset=utf-8
 /assets/pages/vault.js 200 text/javascript; charset=utf-8
 /assets/pages/wiki.js 200 text/javascript; charset=utf-8
+/assets/pwa/chat.js 200 text/javascript; charset=utf-8
+/assets/pwa/main.js 200 text/javascript; charset=utf-8
+/assets/pwa/model.js 200 text/javascript; charset=utf-8
+/assets/pwa/push.js 200 text/javascript; charset=utf-8
+/assets/pwa/questions.js 200 text/javascript; charset=utf-8
+/assets/pwa/runs.js 200 text/javascript; charset=utf-8
+/assets/pwa.css 200 text/css; charset=utf-8
 /assets/theme.js 200 text/javascript; charset=utf-8
 /favicon.svg 200 image/svg+xml
 /index.html 301

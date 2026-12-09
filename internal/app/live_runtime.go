@@ -212,7 +212,7 @@ func (h *liveHost) eligible(spec brain.RunSpec) bool {
 		return false
 	case m.Silent, m.IsGroup(), m.HandedIn(), m.GitHub != nil, chat.IsInternalChat(m.JID):
 		return false
-	case m.Source != chat.SourceWhatsApp && m.Source != chat.SourceDev && m.Source != "":
+	case m.Source != chat.SourceWhatsApp && m.Source != chat.SourceApp && m.Source != chat.SourceDev && m.Source != "":
 		return false
 	}
 	return h.b.isOwner(m.Sender)

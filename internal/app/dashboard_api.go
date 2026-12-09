@@ -394,5 +394,6 @@ func (b *App) apiMux() http.Handler {
 		Connections:   b.newConnectionsAPI,
 		GitIdentities: b.newGitIdentitiesAPI,
 		Errands:       b.newErrandsAPI,
+		App:           b.newAppAPI,
 	})
 }

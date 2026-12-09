@@ -10,6 +10,18 @@ for compatibility.
 
 ### Added
 
+- **The Fridolin app** at `/app/` (on the core's tailnet address, with
+  HTTPS on in the tailnet to install it): an installable web app with
+  three tabs. **Chat** is your DM with the brain that takes DMs, the same
+  chat and history as on WhatsApp, with a mic button for voice messages.
+  **Runs** lists the scheduled agents and each one's last runs. **Questions**
+  holds what runs ask you (scheduled agents, delegated runs, FrIDE threads
+  waiting for a reply), one card each, and the answer goes back to the run.
+  "Notify me" turns on a Web Push without any text in it when a run asks;
+  WhatsApp still gets everything as before. Sign in as on the dashboard.
+  New routes: `/api/app/chat`, `/api/app/voice`, `/api/app/questions`,
+  `/api/app/push`; the push key lives in `core/app-push.json`
+  ([docs/APP.md](docs/APP.md)).
 - **Red CI on a pull request is rerun, and filed as an issue if it stays
   red.** With the self-heal watcher on, the doctor reruns the failed jobs
   of a pull request's red GitHub Actions run (up to 3 runs), and opens one

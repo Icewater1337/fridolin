@@ -1,0 +1,139 @@
+# The Fridolin app
+
+An installable web app (PWA) for the owner's daily chat with the personal
+brain, the scheduled agents' runs and the questions runs ask. It will in
+time replace WhatsApp for that chat and take in the Plaud Sync Android
+app. Issue #985. This page is the design; what v1 does is marked.
+
+## Where it runs
+
+The bridge serves the app at `/app/` next to the dashboard: plain
+HTML/CSS/JS embedded from `web/app/` and `web/assets/pwa/`, under the
+dashboard's CSP (no inline script, Trusted Types with no policy), with the
+dashboard's element builder (`lib/dom.js`) and Markdown renderer
+(`components/markdown.js`). No second server, no build step, no new
+dependency.
+
+- **Reach.** The core's tailnet address
+  (`https://fridolin-core.<tailnet>.ts.net/app/`). A service worker,
+  installing and the microphone all need a secure context, so the app
+  needs HTTPS on in the tailnet (Tailscale's certificate, which the core
+  already fetches) or `localhost`. Over plain `http://` on the tailnet it
+  still works as a page, without install, offline shell or voice.
+- **Sign-in.** The dashboard's session: `fridolin open --tailnet` (or
+  `!dashboard` in WhatsApp) gives a one-time link, which the app trades
+  for a 30-day session cookie plus its binding in `localStorage`. The app
+  calls the same `/api/` with the same guard (token or session, Host and
+  Origin checks). Nothing new is exposed to the tailnet that the dashboard
+  does not already expose there.
+- **Install.** `web/app/manifest.webmanifest` (scope `/app/`, standalone,
+  dark theme colours, SVG and PNG icons) and `web/app/sw.js` (scope
+  `/app/`), which caches the app's shell so it opens offline and shows
+  "not connected", and handles push.
+
+## Opening it
+
+Sign the browser in as for the dashboard (`!dashboard` in WhatsApp, or
+`fridolin open --tailnet`), then open `/app/` on the same address; the
+app shares the dashboard's session. `/app/#login=CODE` signs in directly
+with a code. On a phone, "Add to home screen" installs it; "Notify me of
+questions" in the side panel (wide screens) turns on push.
+
+## The API it talks to
+
+Polling with ETags, as the dashboard does (`writeJSONIfChanged` answers
+304 while nothing changed); a websocket is not needed for one owner, and
+polling survives the phone sleeping and Tailscale reconnecting. All under
+`/api/app/`:
+
+| Route | v1 | What |
+| --- | --- | --- |
+| `GET /api/app/chat?limit=` | yes | The owner's DM with the DM brain: the history lines of that chat (`Brain.Backlog`), each brain reply also as the Markdown tree `internal/wiki` renders (tables, code, lists; never HTML), whether a run is going, and the approvals and questions pending in that chat. |
+| `POST /api/app/chat` | yes | `{text}`: the owner writes in the DM. It goes through `handleInbound` like a WhatsApp DM (commands, routing, OTP guard, debouncer), as the owner's first allowed number, `Source: app`. |
+| `POST /api/app/voice` | yes | The recording's bytes (`audio/webm`, `audio/mp4`, `audio/ogg`): saved into the media inbox like a WhatsApp voice note and handed in as its `Media`, so the brain transcribes it with its transcription skill, the same path a voice note takes. |
+| `GET /api/app/questions` | yes | The questions inbox (below). |
+| `POST /api/app/questions/{id}` | yes | `{answer}`: answers a question or decides an approval; the answer goes back to the run that asked. |
+| `GET /api/schedules`, `…/{brain}/{name}/runs`, `…/runs/{run}/log` | existing | The Runs tab. |
+| `GET /api/app/push`, `POST /api/app/push` | yes | The VAPID public key; stores the browser's push subscription. |
+
+**Same conversation as WhatsApp.** A brain run is `claude -p` with a prompt
+rebuilt from the brain's `conversation-history.jsonl`, keyed by chat. The
+app writes into the owner's DM chat (`ownerChat`), so WhatsApp and the app
+are one conversation and one history. The reply is delivered as today,
+through the outbox to WhatsApp, and recorded in history once delivered; the
+app shows it from there. While WhatsApp stays the fallback, replies to what
+was typed in the app also reach WhatsApp. Taking the app off WhatsApp
+(`AnswerOnly`, recording the reply in history without the outbox) is the
+step that comes when WhatsApp is retired for this chat.
+
+## Questions
+
+There is a store already: `ask_user` and `request_approval` write each ask
+to bridge.db's `approvals` table (`store.Approval`, kind `question` or
+`approval`), with the run's thread, brain, options and state, and a waiting
+tool call or a late-answer path behind it (`App.decide`). The app reads
+that table and answers through `decide`, the same function a WhatsApp poll
+vote or a typed answer goes through, so the answer reaches the run exactly
+as it would from WhatsApp.
+
+**Routing rule.** An ask whose thread is the owner's DM (`Thread` is a
+WhatsApp chat) belongs to the conversation: the chat tab shows it inline,
+with buttons. An ask from anywhere else (a scheduled agent's
+`schedule:<agent>`, a delegated run, an errand, housekeeping, a FrIDE
+thread) is a run's question: it goes to the Questions tab, not into the
+chat. Each card names its source (agent, brain, FrIDE thread), the
+question, its details, quick buttons for its options or approve/deny, and
+a free-text answer.
+
+| Source | v1 | Answer routed through |
+| --- | --- | --- |
+| `ask_user` / `request_approval` from any run that is not the DM (scheduled agents, delegated runs) | yes | `decide`: the waiting call, or a late answer handed to the brain |
+| FrIDE threads waiting for a reply (`fride_status: needs_reply`) | yes | `frideRuntime.reply`, what `fride_reply` calls |
+| Errands' `ask_owner` | later | `answerErrand` |
+| Housekeeping's asks, owner approvals (`!approve` items) | later | their own decide functions |
+
+**Mirroring.** While the app is new, run questions still go to WhatsApp as
+they do today, and the app shows them too; an answer in either place
+settles the ask once (`decide` refuses a second). A setting to stop
+mirroring comes once the app has push; the owner decides its default.
+
+## Notifications
+
+**Web Push** (RFC 8030) with VAPID keys kept in the data dir, and no
+payload. The core sends an empty push to the browser's push service (FCM
+for Chrome on Android, Apple's for an installed iPhone app, Mozilla's for
+Firefox); the service worker then shows "Fridolin has a new question" and
+opens the Questions tab, which loads the question over the tailnet.
+
+Why this, and not ntfy or FCM directly:
+
+- **It works with Tailscale off.** The push services are on the internet;
+  the core reaches them outbound and the phone gets the push without the
+  tailnet. Only opening the question needs the tailnet. No relay of our own
+  is needed.
+- **Nothing private leaves.** An empty push carries no text, so neither
+  Google nor Apple sees a question. ntfy (self-hosted or ntfy.sh) and FCM
+  data messages carry their text unless we add our own encryption.
+- **No extra app or account.** ntfy needs its app on the phone and a server
+  or topic; FCM needs a Firebase project. Web Push needs neither and works
+  on iPhone (16.4+, installed to the home screen).
+- **Standard library only.** VAPID is an ES256 JWT (`crypto/ecdsa`); with
+  no payload there is no message encryption to write.
+
+ntfy stays the fallback if Web Push proves unreliable on a device (e.g.
+battery savers killing the browser), as a second notifier behind the same
+"a question arrived" hook.
+
+## Look
+
+"Midnight": near-black navy background, violet-to-pink gradient accents,
+rounded cards, one type scale. Its tokens are its own (`web/assets/pwa.css`)
+so the dashboard's theme is untouched. Bottom tabs on a phone; on a wide
+screen three panes: conversations (just the DM in v1) on the left, the chat
+in the middle, live context (runs going now, open questions) on the right.
+
+## Not in v1
+
+Home, spending and calendar dashboards; the Plaud recording list; any
+conversation beyond the personal DM; errand and housekeeping questions in
+the inbox; the switch that stops mirroring questions to WhatsApp.

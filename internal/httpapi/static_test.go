@@ -11,7 +11,14 @@ func TestStaticFilesServeAnInjectedFilesystem(t *testing.T) {
 	h := StaticHandler(fstest.MapFS{
 		"index.html":     {Data: []byte("page")},
 		"assets/app.txt": {Data: []byte("hello")},
+		"app/index.html": {Data: []byte("app page")},
 	})
+	// The manifest's type comes from the handler, not the host's MIME table.
+	w := httptest.NewRecorder()
+	StaticHandler(fstest.MapFS{"app/manifest.webmanifest": {Data: []byte("{}")}}).ServeHTTP(w, httptest.NewRequest("GET", "/app/manifest.webmanifest", nil))
+	if w.Code != 200 || w.Header().Get("Content-Type") != "application/manifest+json" {
+		t.Errorf("the manifest: %d %q", w.Code, w.Header().Get("Content-Type"))
+	}
 	for _, c := range []struct {
 		path, method, match  string
 		status               int
@@ -25,6 +32,9 @@ func TestStaticFilesServeAnInjectedFilesystem(t *testing.T) {
 		{"/missing", "GET", "", 404, "404 page not found\n", "", ""},
 		{"/index.html", "GET", "", 301, "", "", "./"},
 		{"/assets/app.txt/", "GET", "", 301, "", "", "../app.txt"},
+		{"/app/", "GET", "", 200, "app page", `"9aca0d3397da9732f9c33c4c"`, ""},
+		{"/app", "GET", "", 301, "", "", "/app/"},
+		{"/app/index.html", "GET", "", 301, "", "", "./"},
 	} {
 		t.Run(c.method+" "+c.path+c.match, func(t *testing.T) {
 			r := httptest.NewRequest(c.method, c.path, nil)

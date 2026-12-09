@@ -1,0 +1,94 @@
+// The Fridolin app (docs/APP.md): its pure helpers, and the Questions
+// tab against a stubbed bridge.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { installDom } from './fake-dom.js';
+import { serve, settle, noConsoleErrors } from './serve.js';
+import { h } from '../assets/lib/dom.js';
+import { runTone, runLinks, tabOf, recordingType } from '../assets/pwa/model.js';
+import { keyBytes } from '../assets/pwa/push.js';
+import { questionsView } from '../assets/pwa/questions.js';
+
+test('a run status reads as a word and a colour', () => {
+  assert.deepEqual(runTone('ok'), { label: 'ok', tone: 'ok' });
+  assert.deepEqual(runTone('nothing'), { label: 'nothing to do', tone: 'ok' });
+  assert.equal(runTone('interrupted').tone, 'failed');
+  assert.equal(runTone('running').tone, 'running');
+  assert.deepEqual(runTone('gated'), { label: 'gated', tone: 'quiet' });
+  assert.equal(runTone('').label, 'unknown');
+});
+
+test('a run links the pull requests, issues and FrIDE threads it names, each once', () => {
+  const text = 'Opened https://github.com/acme/api/pull/12 for https://github.com/acme/api/issues/7; FrIDE #3 asks. Again https://github.com/acme/api/pull/12 and FrIDE #3.';
+  assert.deepEqual(runLinks(text), [
+    { label: 'acme/api PR #12', href: 'https://github.com/acme/api/pull/12' },
+    { label: 'acme/api #7', href: 'https://github.com/acme/api/issues/7' },
+    { label: 'FrIDE #3', href: '' },
+  ]);
+  assert.deepEqual(runLinks(undefined), []);
+  assert.deepEqual(runLinks('http://github.com/acme/api/pull/1 javascript:alert(1)'), [], 'only https GitHub links');
+});
+
+test('the address names a tab, chat by default', () => {
+  assert.equal(tabOf('#runs'), 'runs');
+  assert.equal(tabOf('#/questions'), 'questions');
+  assert.equal(tabOf('#login=abc'), 'chat');
+  assert.equal(tabOf(''), 'chat');
+});
+
+test('a recording is made in the first type the browser can and the bridge takes', () => {
+  assert.equal(recordingType((t) => t === 'audio/mp4'), 'audio/mp4', 'Safari');
+  assert.equal(recordingType(() => true), 'audio/webm;codecs=opus');
+  assert.equal(recordingType(() => false), '');
+});
+
+test('the push key is the bytes of its base64url', () => {
+  assert.deepEqual([...keyBytes('_-8')], [255, 239]);
+  assert.equal(keyBytes('BAAA').length, 3);
+});
+
+test('the Questions tab shows each open ask with its controls, and sends the answer back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  installDom();
+  noConsoleErrors(t);
+  const asked = '2026-12-09T09:00:00Z';
+  const bridge = {
+    open: [
+      { id: 'q1', kind: 'question', source: 'scheduled agent fix-bugs', text: 'Which repo first?', context: 'Two are red.', options: ['api', 'web'], status: 'pending', asked },
+      { id: 'a1', kind: 'approval', source: 'scheduled agent fix-bugs', text: 'Close issue 4', options: [], risk: 'irreversible', status: 'pending', asked },
+      { id: 'fride:7', kind: 'fride', source: 'FrIDE #7', text: '<b>Which branch?</b>', options: [], status: 'pending', asked },
+    ],
+    answered: [{ id: 'q0', kind: 'question', source: 'brain main', text: 'Tea?', options: [], status: 'answered', answer: 'yes', asked }],
+  };
+  const calls = serve(t, (path, init) => {
+    if (init.method === 'POST') return { status: 'answered' };
+    if (path === '/api/app/questions') return bridge;
+    return {};
+  });
+  const root = h('div');
+  document.body.append(root);
+  const stop = questionsView(root);
+  t.after(stop);
+  await settle();
+
+  const cards = root.querySelectorAll('article.ask');
+  assert.equal(cards.length, 3);
+  assert.match(cards[0].textContent, /scheduled agent fix-bugs/);
+  assert.match(cards[0].textContent, /Two are red/, 'the context is there');
+  assert.match(cards[2].textContent, /<b>Which branch\?<\/b>/, 'text stays text');
+  const label = (el, l) => el.querySelectorAll('button').find((b) => b.textContent === l);
+  assert.ok(label(cards[1], 'Approve') && label(cards[1], 'Deny'), 'an approval has Approve and Deny');
+  assert.equal(cards[1].querySelectorAll('textarea').length, 0, 'and no free text');
+  assert.match(root.textContent, /answered: yes/);
+
+  label(cards[0], 'web').click();
+  await settle();
+  const post = calls.find((c) => c.method === 'POST');
+  assert.equal(post.path, '/api/app/questions/q1');
+  assert.deepEqual(post.body, { answer: 'web' });
+
+  label(cards[1], 'Deny').click();
+  await settle();
+  assert.deepEqual(calls.filter((c) => c.method === 'POST').at(-1), { ...calls.filter((c) => c.method === 'POST').at(-1), path: '/api/app/questions/a1', body: { answer: 'deny' } });
+});

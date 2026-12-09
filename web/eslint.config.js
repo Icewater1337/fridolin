@@ -12,7 +12,7 @@ const common = [
   'URL', 'URLSearchParams', 'AbortController', 'AbortSignal', 'DOMException', 'Event', 'fetch',
   'TextDecoder', 'TextEncoder', 'atob', 'btoa', 'FormData', 'File',
 ];
-const browser = [...common, 'window', 'document', 'location', 'navigator', 'localStorage', 'Node'];
+const browser = [...common, 'window', 'document', 'location', 'navigator', 'localStorage', 'Node', 'Blob', 'MediaRecorder', 'Notification', 'requestAnimationFrame'];
 // The tests also have the fake DOM's document (installDom), as the page has,
 // and build their stand-in fetch's responses with Headers.
 const node = [...common, 'setImmediate', 'document', 'Headers'];

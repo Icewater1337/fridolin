@@ -1,0 +1,17 @@
+{
+  "name": "Fridolin",
+  "short_name": "Fridolin",
+  "description": "Chat with your Fridolin, see its runs and answer its questions.",
+  "id": "/app/",
+  "start_url": "/app/#chat",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070814",
+  "theme_color": "#070814",
+  "icons": [
+    { "src": "/app/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

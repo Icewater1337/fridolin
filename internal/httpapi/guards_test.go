@@ -168,4 +168,10 @@ func TestHTTPSecurityHeaders(t *testing.T) {
 	if w.Code != 204 {
 		t.Fatalf("next handler did not run: %d", w.Code)
 	}
+	// Only the app may ask for the microphone, for its voice messages.
+	w = httptest.NewRecorder()
+	SecurityHeaders(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest("GET", "/app/", nil))
+	if got := w.Header().Get("Permissions-Policy"); got != "camera=(), microphone=(self), geolocation=()" {
+		t.Errorf("the app's Permissions-Policy: %q", got)
+	}
 }

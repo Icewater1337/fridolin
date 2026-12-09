@@ -328,6 +328,10 @@ func (f *frideRuntime) relay(node string, ev nodeproto.FrideEvent) (fridePost, b
 	if err := f.b.store.SaveFrideThread(ctx, t); err != nil {
 		log.Printf("fride: recording FrIDE #%d: %v", t.ID, err)
 	}
+	// A question for the owner is in the app's Questions tab (app_push.go).
+	if ev.Kind() == nodeproto.FrideQuestion && !chat.IsScheduleChat(t.Chat) {
+		go f.b.notifyApp()
+	}
 	kind := ev.Kind()
 	if kind == nodeproto.FrideQuestion && !outboundmsg.FrideAsks(ev.Text) {
 		// Progress FrIDE marked as needing a reply (fride#16): news.

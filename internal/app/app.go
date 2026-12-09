@@ -106,6 +106,8 @@ type App struct {
 	nodesListen  string
 	// fride is the core's side of FrIDE on the nodes (fride_runtime.go).
 	fride *frideRuntime
+	// appPush guards the app's push key and subscriptions (app_push.go).
+	appPush sync.Mutex
 	// work is the core's side of the workstation mode: agent sessions
 	// and terminals on nodes (workstation_runtime.go).
 	work    *workRuntime
@@ -596,11 +598,11 @@ func (b *App) keepWaiting(br *brainruntime.Brain, ms []brainruntime.Inbound) {
 }
 
 // keep keeps m, of kind (see inbound_store.go), which brain had ("" for
-// none), for the next start: a message from WhatsApp, which nothing would
-// send again. Whoever handed in another hears that it was dropped
-// (Inbound.Done), and can hand it in again.
+// none), for the next start: a message from WhatsApp or the app, which
+// nothing would send again. Whoever handed in another hears that it was
+// dropped (Inbound.Done), and can hand it in again.
 func (b *App) keep(kind, brain string, m brainruntime.Inbound) {
-	if m.Source != chat.SourceWhatsApp {
+	if m.Source != chat.SourceWhatsApp && m.Source != chat.SourceApp {
 		log.Printf("dropping a message for %s from %s as the bridge stops", m.JID, m.Source)
 		brainruntime.Dropped([]brainruntime.Inbound{m})
 		return
@@ -615,7 +617,7 @@ func (b *App) keep(kind, brain string, m brainruntime.Inbound) {
 // Not for an untagged message, whose run answers nobody, nor for a
 // hand-off, whose sender heard through Done.
 func (b *App) keepInterrupted(br *brainruntime.Brain, m brainruntime.Inbound) {
-	if m.Source != chat.SourceWhatsApp || m.Silent {
+	if (m.Source != chat.SourceWhatsApp && m.Source != chat.SourceApp) || m.Silent {
 		return
 	}
 	if err := KeepInterrupted(context.Background(), b.store, br.ID(), m); err != nil {

@@ -172,6 +172,7 @@ func TestLayoutNamesTheDataDirsPaths(t *testing.T) {
 		l.Nodes():             "nodes",
 		l.Tsnet():             "tsnet",
 		l.Core():              "core",
+		l.AppPush():           "core/app-push.json",
 	} {
 		if want = filepath.Join(root, filepath.FromSlash(want)); got != want {
 			t.Errorf("got %s, want %s", got, want)
