@@ -31,6 +31,14 @@ dependency.
   `/app/`), which caches the app's shell so it opens offline and shows
   "not connected", and handles push.
 
+## Opening it
+
+Sign the browser in as for the dashboard (`!dashboard` in WhatsApp, or
+`fridolin open --tailnet`), then open `/app/` on the same address; the
+app shares the dashboard's session. `/app/#login=CODE` signs in directly
+with a code. On a phone, "Add to home screen" installs it; "Notify me of
+questions" in the side panel (wide screens) turns on push.
+
 ## The API it talks to
 
 Polling with ETags, as the dashboard does (`writeJSONIfChanged` answers
