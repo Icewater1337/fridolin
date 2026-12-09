@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -187,5 +188,16 @@ func TestAppPushSubscriptions(t *testing.T) {
 	}
 	if p := key(); p.PublicKey != first.PublicKey || p.Devices != 1 {
 		t.Errorf("after subscribing: %+v, first key %s", p, first.PublicKey)
+	}
+}
+
+// A run that asks while no browser subscribed writes nothing: the push
+// key is made only once the app asks for it.
+func TestAppNotifyWithoutSubscribersWritesNothing(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "")
+	h.b.notifyApp()
+	if _, err := os.Stat(h.b.appPushPath()); !os.IsNotExist(err) {
+		t.Fatalf("notifyApp made %s: %v", h.b.appPushPath(), err)
 	}
 }

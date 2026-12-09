@@ -120,6 +120,11 @@ func (b *App) appSubscribe(_ context.Context, sub webpush.Subscription) error {
 func (b *App) notifyApp() {
 	b.appPush.Lock()
 	defer b.appPush.Unlock()
+	// Nothing subscribed, nothing to do: and no key made or file written
+	// for a bridge whose owner never opened the app.
+	if _, err := os.Stat(b.appPushPath()); err != nil {
+		return
+	}
 	f, k, err := b.loadAppPush()
 	if err != nil {
 		log.Printf("app push: %v", err)
