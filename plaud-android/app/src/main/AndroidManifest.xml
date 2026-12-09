@@ -82,6 +82,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Notifies the web app's questions (QuestionWatch.kt) -->
+        <receiver
+            android:name=".QuestionWatch"
+            android:exported="false" />
+
         <receiver
             android:name=".UpdateReceiver"
             android:exported="false" />

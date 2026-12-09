@@ -82,10 +82,12 @@ class MainActivity : Activity() {
         if (bleAllowed()) SyncService.checkIn(this, Trigger.OPENED)
         updateBanner.visibility = if (Fridolin.enabled && Updater.available(this) > 0) View.VISIBLE else View.GONE
         web?.onResume()
+        QuestionWatch.schedule(this)
     }
 
     override fun onPause() {
         Updater.foreground = false
+        keepBinding()
         web?.onPause()
         CookieManager.getInstance().flush() // the session cookie outlives the process
         super.onPause()
@@ -111,6 +113,11 @@ class MainActivity : Activity() {
 
     private fun bleAllowed() = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         .all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    /** Hands the web app's session binding to [QuestionWatch], which asks for questions as the web app. */
+    private fun keepBinding() {
+        web?.evaluateJavascript(BINDING_JS) { QuestionWatch.keepBinding(applicationContext, Questions.jsString(it)) }
+    }
 
     private fun openPlaud() = startActivity(Intent(this, PlaudActivity::class.java))
 
@@ -165,6 +172,10 @@ class MainActivity : Activity() {
                 // Links out (a pull request, a run's page) open in the browser, never in here.
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)) }
                 return true
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                keepBinding()
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -261,6 +272,8 @@ class MainActivity : Activity() {
         private const val KEY_ORIGIN = "origin"
         private const val REQ_MIC = 2
         private const val REQ_NOTIFY = 3
+        // The key web/assets/app/api.js keeps the session's binding under.
+        private const val BINDING_JS = "(function(){try{return localStorage.getItem('fridolin.session')}catch(e){return null}})()"
         /** The web app's tab to open (chat, runs, questions), for a notification. */
         const val EXTRA_TAB = "tab"
 
