@@ -3,10 +3,12 @@ package tailnet
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"tailscale.com/client/local"
 	"tailscale.com/tsnet"
@@ -85,10 +87,32 @@ func (n *tsnetNode) Listen(network, addr string) (net.Listener, error) {
 	return n.srv.Listen(network, addr)
 }
 
+// ListenTLS fetches the certificate first: tsnet's own ListenTLS succeeds
+// as soon as the tailnet lists a cert domain and fetches the certificate
+// only at the first handshake, so a certificate Tailscale cannot issue
+// would leave an https address that nobody can connect to. Failing here
+// makes the caller serve plain HTTP and say so.
 func (n *tsnetNode) ListenTLS(network, addr string) (net.Listener, error) {
 	n.used.Store(true)
+	domains := n.srv.CertDomains()
+	if len(domains) == 0 {
+		return nil, errors.New("tailnet: HTTPS is off in this tailnet")
+	}
+	lc, err := n.client()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), certTimeout)
+	defer cancel()
+	if _, _, err := lc.CertPair(ctx, domains[0]); err != nil {
+		return nil, fmt.Errorf("tailnet: getting the certificate of %s: %w", domains[0], err)
+	}
 	return n.srv.ListenTLS(network, addr)
 }
+
+// certTimeout bounds the first certificate fetch, which asks Let's Encrypt
+// through Tailscale and takes seconds to a minute.
+const certTimeout = 2 * time.Minute
 
 func (n *tsnetNode) WhoIs(ctx context.Context, remoteAddr string) (Identity, error) {
 	lc, err := n.client()

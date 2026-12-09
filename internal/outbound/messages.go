@@ -336,17 +336,27 @@ func JoinCodeReply(code, core string, lines JoinLines, minutes int) string {
 const DashboardOffNotice = "🔗 The dashboard is turned off (dashboard.disabled or http_enabled), so there is nothing to sign in to."
 
 // DashboardLinkReply answers !dashboard: the sign-in link at the core's
-// tailnet address (tailnet, "" when the core is not on the tailnet) and
-// on the core machine itself (local). Both carry one code, which signs
-// one browser in, once, within minutes.
-func DashboardLinkReply(tailnet, local string, minutes int) string {
+// tailnet name (tailnet, "" when the core is not on the tailnet), at its
+// tailnet IP (tailnetIP, "" unless the core serves plain HTTP there, for
+// a phone whose DNS does not resolve MagicDNS names) and on the core
+// machine itself (local). All carry one code, which signs one browser in,
+// once, within minutes.
+func DashboardLinkReply(tailnet, tailnetIP, local string, minutes int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "🔗 Dashboard sign-in link, works once within %d minutes:\n\n", minutes)
+	app := local
 	if tailnet != "" {
-		b.WriteString("*From any device on your tailnet:*\n" + tailnet + "\n\n*On the core machine:*\n" + local)
+		app = tailnet
+		b.WriteString("*From any device on your tailnet:*\n" + tailnet + "\n\n")
+		if tailnetIP != "" {
+			b.WriteString("*If that name does not open (a phone with Private DNS, say):*\n" + tailnetIP + "\n\n")
+		}
+		b.WriteString("*On the core machine:*\n" + local)
 	} else {
 		b.WriteString(local + "\n\nThe core is not on the tailnet, so it works only on the core machine.")
 	}
+	base, _, _ := strings.Cut(app, "#")
+	b.WriteString("\n\nOnce signed in, the app is at /app/ on the same address (" + base + "app/).")
 	b.WriteString("\n\nIt signs that browser in for 30 days; send `!dashboard` again for another link. Do not forward it.")
 	return b.String()
 }
