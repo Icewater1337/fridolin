@@ -52,6 +52,10 @@ pulls every recording off it, has Plaud transcribe it, and saves
 your Plaud account then, and Plaud makes no AI summary of them. The
 transcripts reach Fridolin through your site, or through a folder you sync.
 
+Plaud Sync is now the **Fridolin** Android app (#989): the same app, updated
+in place, which also shows the Fridolin web app ([APP.md](APP.md#the-android-app)).
+What this page calls Plaud Sync's screen is its **NotePin** tab.
+
 ### Through your site
 
 With [your site](SITE.md) running under a domain, the app uploads each
@@ -151,7 +155,7 @@ phone is paired), or ask the core brain, which has `plaud_app_update` and
 
 1. Fridolin builds the app as above. The build's versionCode is past the
    build before and past what each phone runs; its versionName is the
-   source's (`0.14`). Fridolin keeps it with its SHA-256 and the certificate
+   source's (`0.15`). Fridolin keeps it with its SHA-256 and the certificate
    it is signed with (`<data_dir>/plaud/app/release.json`).
 2. Only when the app is opened (never at a background check-in), the app asks for the release through the
    site, at `/_fridolin/devices/app/release` with a JWT (aud
@@ -169,7 +173,7 @@ phone is paired), or ask the core brain, which has `plaud_app_update` and
    APK stay out of it. Neither route is a public link: each wants a JWT
    that a paired phone's keystore key signed, which Fridolin checks again.
 4. The app checks what it got: the SHA-256 Fridolin named, and that
-   Android reads it as Plaud Sync, at that version, signed with the app's
+   Android reads it as this app (package `local.plaudsync`), at that version, signed with the app's
    own key. A build that fails these checks is not fetched again; the next
    one is. The app keeps the build and shows **New version available** with
    an **Install update** button when it is opened; nothing installs, asks
