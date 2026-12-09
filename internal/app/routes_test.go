@@ -297,6 +297,8 @@ var routeInventory = []httpRoute{
 	{"POST", "/api/app/voice", classAPI, ""},
 	{"GET", "/api/app/questions", classAPI, ""},
 	{"POST", "/api/app/questions/{id}", classAPI, "/api/app/questions/a1"},
+	{"GET", "/api/app/push", classAPI, ""},
+	{"POST", "/api/app/push", classAPI, ""},
 	{"GET", "/api/errands", classAPI, ""},
 	{"GET", "/api/errands/{id}", classAPI, "/api/errands/e1"},
 	{"POST", "/api/errands/{id}/stop", classAPI, "/api/errands/e1/stop"},

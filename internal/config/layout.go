@@ -80,6 +80,10 @@ func (l Layout) SiteDevices() string { return l.join("site", "devices.json") }
 
 // The folders of the core, the vault and nodes (docs/PLAN.md).
 
+// AppPush holds the Fridolin app's VAPID key and the browsers' push
+// subscriptions (docs/APP.md, "Notifications").
+func (l Layout) AppPush() string { return l.join("core", "app-push.json") }
+
 // Secrets holds age-encrypted secret files.
 func (l Layout) Secrets() string { return l.join("secrets") }
 

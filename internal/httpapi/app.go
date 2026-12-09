@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Icewater1337/fridolin/internal/webpush"
 	"github.com/Icewater1337/fridolin/internal/wiki"
 )
 
@@ -24,6 +25,17 @@ type AppAPI struct {
 	// Answer is POST /api/app/questions/{id}: an apperr.NotFound for no
 	// such question, an apperr.Conflict for one already settled.
 	Answer func(ctx context.Context, id, answer string) error
+	// PushKey is GET /api/app/push, Subscribe POST /api/app/push: an
+	// apperr.Invalid for a subscription to no known push service.
+	PushKey   func(context.Context) (AppPush, error)
+	Subscribe func(context.Context, webpush.Subscription) error
+}
+
+// AppPush is GET /api/app/push: the key a browser subscribes with, and
+// how many browsers did.
+type AppPush struct {
+	PublicKey string `json:"public_key"`
+	Devices   int    `json:"devices"`
 }
 
 // AppChat is GET /api/app/chat.
@@ -137,6 +149,26 @@ func (a *AppAPI) Register(mux *http.ServeMux) {
 			return
 		}
 		WriteJSONIfChanged(w, r, out)
+	})
+	mux.HandleFunc("GET /api/app/push", func(w http.ResponseWriter, r *http.Request) {
+		out, err := a.PushKey(r.Context())
+		if err != nil {
+			writeStatusErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("POST /api/app/push", func(w http.ResponseWriter, r *http.Request) {
+		var sub webpush.Subscription
+		if err := DecodeJSON(r, &sub); err != nil {
+			WriteErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := a.Subscribe(r.Context(), sub); err != nil {
+			writeStatusErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, OperationResponse{Status: "subscribed"})
 	})
 	mux.HandleFunc("POST /api/app/questions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

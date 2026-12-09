@@ -497,6 +497,9 @@ func (b *App) ask(ctx context.Context, c mcpCaller, a store.Approval) (store.App
 	}
 	b.audit.Append(audit.Entry{Kind: kind, Thread: a.Thread, Chat: a.Chat, Brain: a.Brain, Run: a.Run, ID: a.ID, Skill: a.Skill, Risk: a.Risk, Detail: detail, Outcome: "pending"})
 	log.Printf("brain %s: asked the owner in %s (%s %s)", a.Brain, a.Chat, a.Kind, a.ID)
+	if !b.inOwnerChat(a) {
+		go b.notifyApp()
+	}
 	return a, nil
 }
 

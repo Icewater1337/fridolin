@@ -27,7 +27,7 @@ import (
 // from WhatsApp, and the questions runs ask.
 
 func (b *App) newAppAPI() *httpapi.AppAPI {
-	return &httpapi.AppAPI{Chat: b.appChat, Say: b.appSay, Voice: b.appVoice, Questions: b.appQuestions, Answer: b.appAnswer}
+	return &httpapi.AppAPI{Chat: b.appChat, Say: b.appSay, Voice: b.appVoice, Questions: b.appQuestions, Answer: b.appAnswer, PushKey: b.appPushKey, Subscribe: b.appSubscribe}
 }
 
 // frideAskPrefix starts the id of a FrIDE thread's question in the app.

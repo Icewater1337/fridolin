@@ -106,6 +106,8 @@ type App struct {
 	nodesListen  string
 	// fride is the core's side of FrIDE on the nodes (fride_runtime.go).
 	fride *frideRuntime
+	// appPush guards the app's push key and subscriptions (app_push.go).
+	appPush sync.Mutex
 	// work is the core's side of the workstation mode: agent sessions
 	// and terminals on nodes (workstation_runtime.go).
 	work    *workRuntime

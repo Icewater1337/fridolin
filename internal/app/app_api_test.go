@@ -161,3 +161,31 @@ func TestAppTextHidesAttachmentPaths(t *testing.T) {
 		t.Errorf("appText: %q %+v", text, files)
 	}
 }
+
+// The app subscribes a browser with the bridge's key: a push service's
+// endpoint is kept once, anything else refused, and the key stays.
+func TestAppPushSubscriptions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "")
+	key := func() httpapi.AppPush {
+		w := h.Do("GET", "/api/app/push", nil)
+		var p httpapi.AppPush
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.PublicKey == "" {
+			t.Fatalf("GET /api/app/push: %d %s", w.Code, w.Body.String())
+		}
+		return p
+	}
+	first := key()
+	sub := map[string]any{"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": map[string]string{"p256dh": "x", "auth": "y"}}
+	for range 2 {
+		if w := h.Do("POST", "/api/app/push", sub); w.Code != 200 {
+			t.Fatalf("subscribe: %d %s", w.Code, w.Body.String())
+		}
+	}
+	if w := h.Do("POST", "/api/app/push", map[string]any{"endpoint": "https://127.0.0.1/x"}); w.Code != 422 {
+		t.Errorf("a made-up endpoint: %d, want 422", w.Code)
+	}
+	if p := key(); p.PublicKey != first.PublicKey || p.Devices != 1 {
+		t.Errorf("after subscribing: %+v, first key %s", p, first.PublicKey)
+	}
+}
