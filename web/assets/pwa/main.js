@@ -12,7 +12,7 @@ import { tabOf, TABS } from './model.js';
 import { chatView } from './chat.js';
 import { runsView, liveRuns } from './runs.js';
 import { questionsView, liveQuestions } from './questions.js';
-import { enablePush } from './push.js';
+import { pushButton } from './push.js';
 
 /** @import { Tab } from './model.js' */
 
@@ -43,7 +43,7 @@ function shell() {
     h('div.side-tabs', TABS.map((t, i) => tabLink(t, i))),
     h('h2.side-head', 'Conversations'),
     h('a.convo', { href: '#chat' }, h('span.convo-dot', { 'aria-hidden': 'true' }), h('span', 'Personal'), h('span.convo-sub', 'your DM')),
-    h('button.push-btn', { type: 'button', onclick: (/** @type {Event} */ e) => turnOnPush(/** @type {HTMLButtonElement} */ (e.currentTarget)) }, '🔔 Notify me of questions'));
+    pushButton());
   const live = h('aside.pane-right', { 'aria-label': 'Live' }, h('h2.side-head', 'Live'), liveRuns(), liveQuestions(setBadge));
   const bar = h('nav.tabbar', { 'aria-label': 'Tabs' }, TABS.map((t, i) => tabLink(t, i)));
   mount(root, h('div.app', side, main, live), bar);
@@ -79,17 +79,6 @@ function setBadge(n) {
   try {
     if (n) navigator.setAppBadge?.(n); else navigator.clearAppBadge?.();
   } catch { /* not supported */ }
-}
-
-/** @param {HTMLButtonElement} btn */
-async function turnOnPush(btn) {
-  btn.disabled = true;
-  try {
-    btn.textContent = await enablePush();
-  } catch (e) {
-    btn.textContent = errorMessage(e);
-    btn.disabled = false;
-  }
 }
 
 /**

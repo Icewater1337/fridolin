@@ -3,6 +3,8 @@
 // "Fridolin has a question".
 
 import { get, post } from '../app/api.js';
+import { h } from '../lib/dom.js';
+import { errorMessage } from '../lib/errors.js';
 
 /**
  * The bytes of a base64url string, as PushManager.subscribe takes a key.
@@ -18,7 +20,7 @@ export function keyBytes(s) {
  * bridge. Resolves with what to tell the person; rejects with why not.
  * @returns {Promise<string>}
  */
-export async function enablePush() {
+async function enablePush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     throw new Error('This browser has no Web Push here (on an iPhone: add the app to the home screen first; it needs HTTPS)');
   }
@@ -28,4 +30,19 @@ export async function enablePush() {
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
   await post('/api/app/push', sub.toJSON());
   return '🔔 Notifications on';
+}
+
+/** The button that turns notifications on, and then says so or why not. */
+export function pushButton() {
+  const btn = h('button.push-btn', { type: 'button' }, '🔔 Notify me of questions');
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      btn.textContent = await enablePush();
+    } catch (e) {
+      btn.textContent = errorMessage(e);
+      btn.disabled = false;
+    }
+  });
+  return btn;
 }

@@ -93,6 +93,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .convo { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-s); background: var(--card); color: var(--text); text-decoration: none; }
 .convo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
 .convo-sub { margin-left: auto; font-size: 12px; color: var(--muted); }
+.view-head .push-btn { margin: 0 0 0 auto; padding: 5px 10px; font-size: 12px; }
 .push-btn { margin-top: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: transparent; color: var(--muted); cursor: pointer; text-align: left; }
 
 .live-block { margin-bottom: 22px; }

@@ -7,6 +7,7 @@ import { resource } from '../app/resources.js';
 import { h, mount, reconcile } from '../lib/dom.js';
 import { errorMessage } from '../lib/errors.js';
 import { relTime } from '../lib/format.js';
+import { pushButton } from './push.js';
 
 /** @import { AppQuestion, AppQuestions } from '../../types/api.js' */
 
@@ -76,7 +77,7 @@ export function questionsView(root) {
     if (!q.open.length) mount(open, h('div.card.empty', h('p', 'Nothing waits for you.'), h('p.muted', 'Questions from scheduled agents, FrIDE and other runs land here.')));
     reconcile(settled, q.answered, (x) => `${x.id}|${x.status}`, settledRow);
   }, 5000);
-  mount(root, h('section.view.questions', h('header.view-head', h('h1.view-title', 'Questions')),
+  mount(root, h('section.view.questions', h('header.view-head', h('h1.view-title', 'Questions'), pushButton()),
     h('div.scroll', open, h('details.settled-box', h('summary', 'Answered'), settled))));
   return unfollow;
 }
