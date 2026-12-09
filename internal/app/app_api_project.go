@@ -1,0 +1,296 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Icewater1337/fridolin/internal/apperr"
+	brainruntime "github.com/Icewater1337/fridolin/internal/brain"
+	"github.com/Icewater1337/fridolin/internal/chat"
+	"github.com/Icewater1337/fridolin/internal/history"
+	"github.com/Icewater1337/fridolin/internal/httpapi"
+	mediafiles "github.com/Icewater1337/fridolin/internal/media"
+	"github.com/Icewater1337/fridolin/internal/nodeproto"
+	"github.com/Icewater1337/fridolin/internal/store"
+	"github.com/Icewater1337/fridolin/internal/wiki"
+)
+
+// The Fridolin app (docs/APP.md): the owner's DM, written from the app as
+// from WhatsApp, and the questions runs ask.
+
+func (b *App) newAppAPI() *httpapi.AppAPI {
+	return &httpapi.AppAPI{Chat: b.appChat, Say: b.appSay, Voice: b.appVoice, Questions: b.appQuestions, Answer: b.appAnswer}
+}
+
+// frideAskPrefix starts the id of a FrIDE thread's question in the app.
+const frideAskPrefix = "fride:"
+
+// appOwner is the owner's DM chat and number, or an error the app shows
+// when allowed_numbers names nobody.
+func (b *App) appOwner() (jid, number string, err error) {
+	jid = ownerChat(b.cfgs.Get())
+	if jid == "" {
+		return "", "", apperr.New(apperr.Precondition, "no owner yet: add your number under Chats → Allowed numbers")
+	}
+	return jid, chat.NormalizeJID(jid), nil
+}
+
+// appChat answers GET /api/app/chat.
+func (b *App) appChat(ctx context.Context, limit int) (httpapi.AppChat, error) {
+	out := httpapi.AppChat{Lines: []httpapi.AppChatLine{}, Asks: []httpapi.AppQuestion{}}
+	jid, _, err := b.appOwner()
+	if err != nil {
+		return out, err
+	}
+	if br := b.brainMgr.DMBrain(); br != nil {
+		out.Brain, out.BrainName = br.ID(), br.Name()
+		snap := br.Snapshot()
+		out.Working = snap.Running != nil && snap.Running.Chat == jid
+		for _, q := range snap.Queue {
+			out.Working = out.Working || q.Chat == jid
+		}
+		for _, e := range br.Backlog(jid, limit) {
+			if l, ok := b.appLine(e); ok {
+				out.Lines = append(out.Lines, l)
+			}
+		}
+	}
+	pending, _, err := b.store.Approvals(ctx, 100)
+	if err != nil {
+		return out, err
+	}
+	for _, a := range pending {
+		if b.inOwnerChat(a) {
+			out.Asks = append(out.Asks, appAsk(a))
+		}
+	}
+	return out, nil
+}
+
+// appLine is history entry e as the app shows it; false for the lines
+// that are no message (events, resets).
+func (b *App) appLine(e history.Entry) (httpapi.AppChatLine, bool) {
+	text, files := appText(e.Text)
+	l := httpapi.AppChatLine{At: e.TS, Text: text, Files: files}
+	switch {
+	case e.Type == history.In && b.isOwner(e.From):
+		l.Who = "owner"
+	case e.Type == history.Out && e.Via == "":
+		l.Who = "brain"
+		l.Doc = wiki.Render([]byte(l.Text), "", nil).Body
+	case e.Type == history.In || e.Type == history.Out:
+		l.Who = "other"
+	default:
+		return l, false
+	}
+	return l, true
+}
+
+// appText splits a history line's text (chat.HistoryText) into the text
+// and its attachments, by name only: their paths are the bridge's.
+func appText(text string) (string, []httpapi.AppFile) {
+	var keep []string
+	var files []httpapi.AppFile
+	for _, l := range strings.Split(text, "\n") {
+		p, ok := strings.CutPrefix(l, "[attachment: ")
+		if !ok || !strings.HasSuffix(p, "]") {
+			keep = append(keep, l)
+			continue
+		}
+		p = strings.TrimSuffix(p, "]")
+		files = append(files, httpapi.AppFile{Name: filepath.Base(p), Voice: isAudio(p)})
+	}
+	return strings.Join(keep, "\n"), files
+}
+
+func isAudio(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".ogg", ".opus", ".oga", ".m4a", ".mp3", ".wav", ".webm", ".aac":
+		return true
+	}
+	return false
+}
+
+// appInbound hands text and media to the pipeline as the owner's DM, as
+// a WhatsApp message comes in: commands, routing, the OTP guard and the
+// debouncer apply.
+func (b *App) appInbound(text string, media []string) error {
+	jid, number, err := b.appOwner()
+	if err != nil {
+		return err
+	}
+	m := brainruntime.Inbound{Inbound: chat.Inbound{JID: jid, Sender: number, Text: text, Media: media, Source: chat.SourceApp, At: time.Now()}}
+	go b.handleInbound(context.Background(), m)
+	return nil
+}
+
+// appSay answers POST /api/app/chat.
+func (b *App) appSay(_ context.Context, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return apperr.New(apperr.Invalid, "nothing to send")
+	}
+	return b.appInbound(text, nil)
+}
+
+// voiceExts are the recordings the app sends, by media type, and the
+// name the transcription skill knows them by.
+var voiceExts = map[string]string{"audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a", "audio/mpeg": ".mp3", "audio/wav": ".wav"}
+
+// appVoice answers POST /api/app/voice: the recording goes into the media
+// folder's incoming folder, as a WhatsApp voice note does, and the brain
+// that takes the message transcribes it.
+func (b *App) appVoice(ctx context.Context, contentType string, body io.Reader) error {
+	mt, _, _ := mime.ParseMediaType(contentType)
+	ext, ok := voiceExts[mt]
+	if !ok {
+		return apperr.New(apperr.Invalid, "not a recording the bridge takes: "+contentType)
+	}
+	cfg := b.cfgs.Get()
+	if _, _, err := b.appOwner(); err != nil {
+		return err
+	}
+	in := mediaInboxAt(filepath.Join(cfg.MediaDir, mediafiles.IncomingDir))
+	name := "voice-" + time.Now().Format("20060102-150405") + ext
+	path, err := in.Save(ctx, "voice message", name, 0, int64(cfg.MaxMediaMB)<<20, func(_ context.Context, f mediafiles.File) error {
+		_, err := io.Copy(f, body)
+		return err
+	})
+	if errors.Is(err, mediafiles.ErrTooLarge) {
+		return apperr.New(apperr.TooLarge, err.Error())
+	}
+	if err != nil {
+		return err
+	}
+	return b.appInbound("", []string{path})
+}
+
+// inOwnerChat reports whether a was asked in the owner's DM, by a run
+// that answers the owner there: the chat shows it, the Questions tab
+// does not.
+func (b *App) inOwnerChat(a store.Approval) bool {
+	return strings.HasSuffix(a.Thread, "@s.whatsapp.net") && b.isOwner(a.Thread)
+}
+
+// appAsk is approval a as the app shows it.
+func appAsk(a store.Approval) httpapi.AppQuestion {
+	q := httpapi.AppQuestion{ID: a.ID, Kind: a.Kind, Source: askSource(a), Brain: a.Brain, Text: a.Action, Context: a.Details,
+		Options: a.Options, Risk: a.Risk, Status: a.Status, Answer: a.Answer, Asked: a.CreatedAt, Decided: a.DecidedAt}
+	if q.Options == nil {
+		q.Options = []string{}
+	}
+	if a.Status == store.ApprovalPending && !a.ExpiresAt.IsZero() {
+		exp := a.ExpiresAt
+		q.Expires = &exp
+	}
+	return q
+}
+
+// askSource says in a few words which run asked a.
+func askSource(a store.Approval) string {
+	switch {
+	case a.Notify == housekeepingNotify:
+		return "housekeeping"
+	case chat.IsScheduleChat(a.Thread):
+		return "scheduled agent " + strings.TrimPrefix(a.Thread, chat.ScheduleChatPrefix)
+	case chat.IsDelegateChat(a.Thread):
+		return "delegated task of " + a.Brain
+	case chat.IsGroupJID(a.Thread):
+		return "group chat of " + a.Brain
+	case a.Brain != "":
+		return "brain " + a.Brain
+	}
+	return "Fridolin"
+}
+
+// appQuestionsShown is how many settled questions the app lists.
+const appQuestionsShown = 30
+
+// appQuestions answers GET /api/app/questions: the asks of runs that are
+// not the owner's DM, and the FrIDE threads that wait for a reply.
+func (b *App) appQuestions(ctx context.Context) (httpapi.AppQuestions, error) {
+	out := httpapi.AppQuestions{Open: []httpapi.AppQuestion{}, Answered: []httpapi.AppQuestion{}}
+	b.sweepApprovals(ctx)
+	pending, decided, err := b.store.Approvals(ctx, 100)
+	if err != nil {
+		return out, err
+	}
+	for _, a := range pending {
+		if !b.inOwnerChat(a) {
+			out.Open = append(out.Open, appAsk(a))
+		}
+	}
+	for _, a := range decided {
+		if !b.inOwnerChat(a) && len(out.Answered) < appQuestionsShown {
+			out.Answered = append(out.Answered, appAsk(a))
+		}
+	}
+	threads, err := b.store.FrideThreads(ctx, store.FrideSent)
+	if err != nil {
+		return out, err
+	}
+	for _, t := range threads {
+		// A scheduled agent's thread is answered by the agent itself.
+		if t.FrideStatus != "needs_reply" || chat.IsScheduleChat(t.Chat) {
+			continue
+		}
+		q := httpapi.AppQuestion{ID: frideAskPrefix + strconv.FormatInt(t.ID, 10), Kind: "fride", Source: fmt.Sprintf("FrIDE #%d", t.ID),
+			Brain: t.Brain, Text: "FrIDE waits for your reply.", Context: t.Message, Options: []string{}, Status: store.ApprovalPending, Asked: t.UpdatedAt}
+		news, err := b.store.FrideNews(ctx, t.ID)
+		if err != nil {
+			return out, err
+		}
+		for _, n := range news {
+			if n.Kind == nodeproto.FrideQuestion {
+				q.Text, q.Asked = n.Text, n.At
+			}
+		}
+		out.Open = append(out.Open, q)
+	}
+	return out, nil
+}
+
+// appAnswer answers POST /api/app/questions/{id}: the answer goes back to
+// the run that asked, as an answer in WhatsApp would.
+func (b *App) appAnswer(ctx context.Context, id, answer string) error {
+	answer = strings.TrimSpace(answer)
+	if answer == "" {
+		return apperr.New(apperr.Invalid, "no answer")
+	}
+	if n, ok := strings.CutPrefix(id, frideAskPrefix); ok {
+		thread, err := strconv.ParseInt(n, 10, 64)
+		if err != nil {
+			return apperr.New(apperr.NotFound, "no question "+id)
+		}
+		if _, err := b.fride.reply(ctx, thread, answer); err != nil {
+			return apperr.New(apperr.Conflict, err.Error())
+		}
+		return nil
+	}
+	a, err := b.store.ApprovalByID(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return apperr.New(apperr.NotFound, "no question "+id)
+	}
+	if err != nil {
+		return err
+	}
+	if a.Kind == approvalKind {
+		if answer != "approve" && answer != "deny" {
+			return apperr.New(apperr.Invalid, "an approval takes approve or deny")
+		}
+		_, err := b.dashboardDecide(ctx, id, answer == "approve")
+		return err
+	}
+	if got, ok := b.decide(ctx, id, store.ApprovalAnswered, answer, "app", answerAsMessage); !ok {
+		return apperr.New(apperr.Conflict, "that question is "+got.Status+" already")
+	}
+	return nil
+}

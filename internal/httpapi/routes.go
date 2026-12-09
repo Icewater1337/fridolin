@@ -130,6 +130,8 @@ type APIDeps struct {
 	GitIdentities func() *GitIdentitiesAPI
 	// Errands are the errands' page.
 	Errands func() *ErrandsAPI
+	// App is the Fridolin app's (docs/APP.md).
+	App func() *AppAPI
 }
 
 func NewAPIMux(d APIDeps) http.Handler {
@@ -262,6 +264,7 @@ func NewAPIMux(d APIDeps) http.Handler {
 	d.Connections().Register(mux)
 	d.GitIdentities().Register(mux)
 	d.Errands().Register(mux)
+	d.App().Register(mux)
 
 	// Only in dev mode: outside it they are not there at all (404).
 	if d.DevMode {

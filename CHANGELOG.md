@@ -10,6 +10,14 @@ for compatibility.
 
 ### Added
 
+- **The Fridolin app (first steps).** The bridge's API has what an app
+  needs for the owner's DM and for the questions runs ask:
+  `GET`/`POST /api/app/chat` (the DM with the brain that takes DMs, the
+  same chat and history as on WhatsApp), `POST /api/app/voice` (a
+  recording, handed in as a voice note) and `GET /api/app/questions`
+  with `POST /api/app/questions/{id}` (answer a run's `ask_user`, decide
+  its `request_approval`, or reply to a FrIDE thread that waits). Design:
+  [docs/APP.md](docs/APP.md).
 - **Red CI on a pull request is rerun, and filed as an issue if it stays
   red.** With the self-heal watcher on, the doctor reruns the failed jobs
   of a pull request's red GitHub Actions run (up to 3 runs), and opens one

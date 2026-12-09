@@ -96,7 +96,7 @@ func shownExcluder(m chat.Inbound, shown []history.Entry) func(memindex.Hit) boo
 func ownerAsked(c runInfo, cfg *config.Settings) bool {
 	m := c.Message
 	call := m.Source == chat.SourceCall
-	if m.Silent || m.IsGroup() || (m.Brain != "" && !call) || (m.Source != chat.SourceWhatsApp && m.Source != chat.SourceDev && !call) {
+	if m.Silent || m.IsGroup() || (m.Brain != "" && !call) || (m.Source != chat.SourceWhatsApp && m.Source != chat.SourceApp && m.Source != chat.SourceDev && !call) {
 		return false
 	}
 	sender := chat.IdentityKey(m.Sender)

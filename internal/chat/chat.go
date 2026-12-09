@@ -34,7 +34,7 @@ type Inbound struct {
 	// to keep up with the conversation, gives it an observe-only run only
 	// when it observes with runs (observeRuns), and sends nothing back.
 	Silent bool
-	Source string // SourceWhatsApp, SourceIngest, SourceDev or SourceSchedule
+	Source string // SourceWhatsApp, SourceApp, SourceIngest, SourceDev or SourceSchedule
 	At     time.Time
 	// ID is the WhatsApp message's ID, "" for one from elsewhere. An edit
 	// or a deletion on WhatsApp names the message it changes by it.
@@ -92,6 +92,10 @@ const (
 	SourceIngest = "ingest"
 	// SourceDev is the dashboard's dev page (--no-whatsapp).
 	SourceDev = "dev"
+	// SourceApp is the owner writing in their DM from the Fridolin app
+	// (docs/APP.md): the same chat as their WhatsApp DM, and treated as
+	// a WhatsApp message from them.
+	SourceApp = "app"
 	// SourceDelegate is a task the core brain delegated to a sub-brain, on
 	// a chat of its own (DelegateChatPrefix): what the run answers goes
 	// back to the core brain's waiting run, never to a WhatsApp chat.
