@@ -253,6 +253,7 @@ func mitm(t *testing.T, up, down net.Conn, code string, got chan<- string) {
 		return m
 	}
 	k1, _ := age.GenerateHybridIdentity()
+	//lint:ignore SA1019 the sender's handshake key is X25519, as Send makes it.
 	k2, _ := age.GenerateX25519Identity()
 	recvHello := read(ur)
 	write(down, message{Type: msgHello, Pub: k1.Recipient().String()})

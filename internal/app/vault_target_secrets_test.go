@@ -41,6 +41,7 @@ func TestTargetSecrets(t *testing.T) {
 		t.Error("the age file is not encrypted to the post-quantum identity")
 	}
 	// A file made for the X25519 identity of before still opens.
+	//lint:ignore SA1019 the legacy X25519 identity is what this case tests.
 	old, err := age.GenerateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
