@@ -8,7 +8,7 @@ import { pausePollsWhen, resumePolls, retryPolls } from '../app/poll.js';
 import { resource } from '../app/resources.js';
 import { h, mount } from '../lib/dom.js';
 import { errorMessage } from '../lib/errors.js';
-import { tabOf, TABS } from './model.js';
+import { tabOf, TABS, inAndroidApp, PLAUD_LINK } from './model.js';
 import { chatView } from './chat.js';
 import { runsView, liveRuns } from './runs.js';
 import { questionsView, liveQuestions } from './questions.js';
@@ -36,16 +36,22 @@ function tabLink(tab, i) {
     tab === 'questions' ? badges[i] : null);
 }
 
+/** The Android app's NotePin screen, as a tab beside the others; only inside the app. */
+function plaudLink() {
+  if (!inAndroidApp()) return null;
+  return h('a.tab', { href: PLAUD_LINK }, h('span.tab-icon', { 'aria-hidden': 'true' }, '🎙'), h('span.tab-label', 'NotePin'));
+}
+
 function shell() {
   const main = h('main.pane-main', { id: 'main', tabindex: '-1' });
   const side = h('nav.pane-left', { 'aria-label': 'Fridolin' },
     h('div.brand', h('span.brand-mark', { 'aria-hidden': 'true' }), h('span', 'Fridolin')),
-    h('div.side-tabs', TABS.map((t, i) => tabLink(t, i))),
+    h('div.side-tabs', TABS.map((t, i) => tabLink(t, i)), plaudLink()),
     h('h2.side-head', 'Conversations'),
     h('a.convo', { href: '#chat' }, h('span.convo-dot', { 'aria-hidden': 'true' }), h('span', 'Personal'), h('span.convo-sub', 'your DM')),
     pushButton());
   const live = h('aside.pane-right', { 'aria-label': 'Live' }, h('h2.side-head', 'Live'), liveRuns(), liveQuestions(setBadge));
-  const bar = h('nav.tabbar', { 'aria-label': 'Tabs' }, TABS.map((t, i) => tabLink(t, i)));
+  const bar = h('nav.tabbar', { 'aria-label': 'Tabs' }, TABS.map((t, i) => tabLink(t, i)), plaudLink());
   mount(root, h('div.app', side, main, live), bar);
   root.classList.remove('boot');
 
@@ -100,7 +106,9 @@ function connect(reason) {
       }
     },
   }, h('div.brand.big', h('span.brand-mark', { 'aria-hidden': 'true' }), h('span', 'Fridolin')), msg,
-  h('p.muted', 'Send !dashboard to Fridolin in WhatsApp and open the link it sends, or paste the dashboard token.'),
+  h('p.muted', inAndroidApp()
+    ? 'Send !dashboard to Fridolin in WhatsApp and share the link it sends to this app (Share → Fridolin), or paste the dashboard token.'
+    : 'Send !dashboard to Fridolin in WhatsApp and open the link it sends, or paste the dashboard token.'),
   input, h('button.primary', { type: 'submit' }, 'Sign in'));
   mount(root, form);
   root.classList.remove('boot');

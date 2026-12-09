@@ -48,6 +48,18 @@ export const TABS = /** @type {const} */ (['chat', 'runs', 'questions']);
 
 /** @typedef {typeof TABS[number]} Tab */
 
+/** Opens the Fridolin Android app's NotePin screen; the app catches the link (MainActivity.kt). */
+export const PLAUD_LINK = 'fridolin-app://plaud';
+
+/**
+ * Whether the page runs inside the Fridolin Android app, which adds
+ * FridolinAndroid/<version> to its user agent (plaud-android, MainActivity.kt).
+ * @param {string | undefined} [ua]
+ */
+export function inAndroidApp(ua = globalThis.navigator?.userAgent) {
+  return /\bFridolinAndroid\//.test(String(ua || ''));
+}
+
 /**
  * The tab an address's hash names, chat for none or an unknown one.
  * @param {string} hash
