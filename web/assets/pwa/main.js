@@ -131,4 +131,6 @@ async function boot() {
   await start();
 }
 
-boot();
+// Whatever boot throws ends on the sign-in form with the reason, never on
+// the boot screen (pwa-boot.js watches what this cannot catch).
+boot().catch((e) => connect(errorMessage(e)));
