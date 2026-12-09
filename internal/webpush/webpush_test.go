@@ -2,7 +2,6 @@ package webpush
 
 import (
 	"context"
-	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
@@ -72,15 +71,13 @@ func verify(t *testing.T, jwt, pub string) map[string]any {
 		t.Fatalf("not a JWT: %q", jwt)
 	}
 	raw, _ := b64.DecodeString(pub)
-	p, err := ecdh.P256().NewPublicKey(raw)
+	key, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	x, y := new(big.Int).SetBytes(p.Bytes()[1:33]), new(big.Int).SetBytes(p.Bytes()[33:])
 	sig, _ := b64.DecodeString(parts[2])
 	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	key := ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}
-	if len(sig) != 64 || !ecdsa.Verify(&key, sum[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
+	if len(sig) != 64 || !ecdsa.Verify(key, sum[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
 		t.Fatal("the JWT's signature does not verify")
 	}
 	body, _ := b64.DecodeString(parts[1])
