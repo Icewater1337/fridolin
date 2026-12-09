@@ -202,7 +202,7 @@ class SyncService : Service() {
         super.onCreate()
         AppLog.init(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("sync", "Plaud sync", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel("sync", "NotePin sync", NotificationManager.IMPORTANCE_LOW)
         )
         startForeground(1, notification("Starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         speaker = Speaker(this) { refreshNotification() }
@@ -1212,13 +1212,14 @@ class SyncService : Service() {
      */
     private fun notification(text: String): Notification {
         val b = Notification.Builder(this, "sync")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("Plaud Sync")
+            .setSmallIcon(R.drawable.ic_stat_fridolin)
+            .setColor(Midnight.VIOLET)
+            .setContentTitle("NotePin sync")
             .setContentText(text)
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(
-                PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+                PendingIntent.getActivity(this, 0, Intent(this, PlaudActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             )
         val fetch = Notification.Action.Builder(null, "Fetch now",
             PendingIntent.getService(this, 13, Intent(this, SyncService::class.java).setAction(ACTION_CHECK_IN)
@@ -1228,7 +1229,7 @@ class SyncService : Service() {
             if (offerFetch) b.addAction(fetch)
             return b.build()
         }
-        b.setContentTitle("Plaud Sync · voice mode")
+        b.setContentTitle("NotePin sync · voice mode")
         b.setSubText(
             when {
                 speaker.held -> "Answer ready, unlock to hear it"

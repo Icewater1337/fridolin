@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Midnight, the web app's colours (web/assets/pwa.css); Midnight.kt has them for code. -->
+<resources>
+    <color name="bg">#070814</color>
+    <color name="card">#12152E</color>
+    <color name="line">#262B52</color>
+    <color name="text">#E9EAF6</color>
+    <color name="muted">#9A9DC0</color>
+    <color name="violet">#7C5CFF</color>
+    <color name="pink">#FF4FA3</color>
+</resources>
