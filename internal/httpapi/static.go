@@ -59,6 +59,11 @@ func StaticHandler(root fs.FS) http.Handler {
 		// The file server answers /index.html and a file's name with a
 		// slash after it with a redirect to the file's own address, which
 		// the file's validator does not describe.
+		// Go's own table has no type for a web app manifest, and the host's
+		// may not either (Ubuntu's has none): it must not answer text/plain.
+		if path.Ext(name) == ".webmanifest" {
+			w.Header().Set("Content-Type", "application/manifest+json")
+		}
 		if r.URL.Path == "/" || r.URL.Path+"index.html" == name || (r.URL.Path == name && path.Base(name) != "index.html") {
 			w.Header().Set("ETag", etag)
 			w.Header().Set("Cache-Control", "no-cache")
