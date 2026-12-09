@@ -202,6 +202,7 @@ func TestCoreSecrets(t *testing.T) {
 	if secrets[hostsecrets.AgeIdentity] != "AGE-SECRET-KEY-1OLD" {
 		t.Error("the age identity was replaced")
 	}
+	//lint:ignore SA1019 age.identity holds the X25519 identity of before.
 	id, _ := age.GenerateX25519Identity()
 	if code, _, errOut := run(id.String(), terminalIO{}, "set", "age.identity", "--replace"); code != 0 || secrets[hostsecrets.AgeIdentity] != id.String() {
 		t.Errorf("--replace: %s", errOut)
