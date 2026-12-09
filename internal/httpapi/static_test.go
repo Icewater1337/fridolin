@@ -11,6 +11,7 @@ func TestStaticFilesServeAnInjectedFilesystem(t *testing.T) {
 	h := StaticHandler(fstest.MapFS{
 		"index.html":     {Data: []byte("page")},
 		"assets/app.txt": {Data: []byte("hello")},
+		"app/index.html": {Data: []byte("app page")},
 	})
 	for _, c := range []struct {
 		path, method, match  string
@@ -25,6 +26,9 @@ func TestStaticFilesServeAnInjectedFilesystem(t *testing.T) {
 		{"/missing", "GET", "", 404, "404 page not found\n", "", ""},
 		{"/index.html", "GET", "", 301, "", "", "./"},
 		{"/assets/app.txt/", "GET", "", 301, "", "", "../app.txt"},
+		{"/app/", "GET", "", 200, "app page", `"9aca0d3397da9732f9c33c4c"`, ""},
+		{"/app", "GET", "", 301, "", "", "/app/"},
+		{"/app/index.html", "GET", "", 301, "", "", "./"},
 	} {
 		t.Run(c.method+" "+c.path+c.match, func(t *testing.T) {
 			r := httptest.NewRequest(c.method, c.path, nil)

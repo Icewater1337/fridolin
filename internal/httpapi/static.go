@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"strings"
 )
 
 // StaticHandler serves the page's files from root. http.FileServer alone
@@ -40,6 +41,16 @@ func StaticHandler(root fs.FS) http.Handler {
 		if name == "/" {
 			name = "/index.html"
 		}
+		// A folder with a page, such as the app's /app/: the page, at the
+		// address with the slash that its relative links need.
+		if _, ok := etags[name+"/index.html"]; ok && name != "/" {
+			if !strings.HasSuffix(r.URL.Path, "/") {
+				w.Header().Set("Location", name+"/")
+				w.WriteHeader(http.StatusMovedPermanently)
+				return
+			}
+			name += "/index.html"
+		}
 		etag, ok := etags[name]
 		if !ok {
 			http.NotFound(w, r)
@@ -48,7 +59,7 @@ func StaticHandler(root fs.FS) http.Handler {
 		// The file server answers /index.html and a file's name with a
 		// slash after it with a redirect to the file's own address, which
 		// the file's validator does not describe.
-		if r.URL.Path == "/" || (r.URL.Path == name && name != "/index.html") {
+		if r.URL.Path == "/" || r.URL.Path+"index.html" == name || (r.URL.Path == name && path.Base(name) != "index.html") {
 			w.Header().Set("ETag", etag)
 			w.Header().Set("Cache-Control", "no-cache")
 		}
