@@ -197,9 +197,17 @@ func (a *Agent) exec(ctx context.Context, eff nodeproto.Capabilities, p nodeprot
 	cmd.WaitDelay = 2 * time.Second
 	start := time.Now()
 	err := cmd.Run()
+	if cmd.Process != nil {
+		// What the command left behind stops with it, on success too:
+		// CommandContext kills the group only when ctx ends before Run returns.
+		_ = platform.KillProcessGroup(cmd.Process.Pid)
+	}
+	// It exited, but a child kept its stdout or stderr open past WaitDelay:
+	// its result is the exit code and the output read so far (#981).
+	leftover := errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil
 	res := nodeproto.ExecResult{
 		Stdout: stdout.buf.String(), Stderr: stderr.buf.String(),
-		Truncated:  stdout.truncated || stderr.truncated,
+		Truncated:  stdout.truncated || stderr.truncated || leftover,
 		TimedOut:   errors.Is(ctx.Err(), context.DeadlineExceeded),
 		DurationMS: time.Since(start).Milliseconds(),
 	}
@@ -207,6 +215,10 @@ func (a *Agent) exec(ctx context.Context, eff nodeproto.Capabilities, p nodeprot
 	if err != nil {
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 			res.ExitCode = ee.ExitCode()
+			return res, nil
+		}
+		if leftover && !res.TimedOut {
+			res.ExitCode = cmd.ProcessState.ExitCode()
 			return res, nil
 		}
 		if res.TimedOut {
