@@ -8,9 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
+	"github.com/Icewater1337/fridolin/internal/platform"
 )
 
 // fullAccessNode is a node that declares exec (hostname only) and
@@ -116,5 +120,47 @@ func TestLookAgentFindsTheCLIBelowTheHomeFolder(t *testing.T) {
 	}
 	if got, _ := lookAgentIn("claude", home, func(string) (string, error) { return "/usr/bin/claude", nil }); got != "/usr/bin/claude" {
 		t.Errorf("the PATH's comes first: %q", got)
+	}
+}
+
+// TestExecThatLeavesAProcessBehind: a command that exits but leaves a
+// child holding its stdout returns its exit code and the output read so
+// far, marked truncated, instead of failing after WaitDelay, and the
+// child is stopped (#981).
+func TestExecThatLeavesAProcessBehind(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("runs /bin/sh")
+	}
+	dir := t.TempDir()
+	a := fullAccessNode(t, dir, true, true)
+	raw, _ := json.Marshal(nodeproto.ExecParams{Argv: []string{"/bin/sh", "-c", "echo hi; sleep 30 & echo $! > sleep.pid"}, Dir: dir, Full: true})
+	start := time.Now()
+	res := a.handle(context.Background(), nodeproto.Request{Method: nodeproto.MethodExec, Params: raw})
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("exec took %v", took)
+	}
+	if res.Error != nil {
+		t.Fatalf("exec: %v", res.Error)
+	}
+	var out nodeproto.ExecResult
+	if err := json.Unmarshal(res.Result, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.ExitCode != 0 || out.Stdout != "hi\n" || !out.Truncated {
+		t.Errorf("result: %+v", out)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "sleep.pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); platform.ProcessAlive(pid); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the leftover sleep still runs")
+		}
 	}
 }
