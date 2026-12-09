@@ -77,7 +77,7 @@ const testImports = fs.readdirSync(path.join(WEB, 'test')).filter((f) => f.endsW
 });
 
 // Modules nothing imports, which the page loads itself (index.html).
-const ENTRY_POINTS = new Set([path.join('app', 'main.js')]);
+const ENTRY_POINTS = new Set([path.join('app', 'main.js'), path.join('pwa', 'main.js')]);
 
 test('every export is imported somewhere', async (t) => {
   const used = new Map(modules.map((m) => [m.file, new Set()]));
@@ -102,6 +102,8 @@ test('modules keep their layers', async (t) => {
     components: ['lib', 'components', 'app'],
     pages: ['lib', 'components', 'app'],
     app: ['lib', 'components', 'app', 'pages'],
+    // The Fridolin app (docs/APP.md) shares the dashboard's plumbing.
+    pwa: ['lib', 'components', 'app', 'pwa'],
   };
   for (const m of modules) {
     if (!m.rel.includes(path.sep)) continue; // theme.js runs before the modules

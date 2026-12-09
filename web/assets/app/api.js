@@ -176,7 +176,11 @@ async function request(method, path, body, { signal, timeout = DEFAULT_TIMEOUT_M
   const init = { method, headers, signal: deadline.signal, cache: 'no-store', credentials: 'same-origin' };
   if (method !== 'GET' && method !== 'HEAD') {
     headers['X-Bridge-Dashboard'] = '1';
-    if (body !== undefined) {
+    // A Blob (the app's voice message) goes as it is, with its own type.
+    if (body instanceof Blob) {
+      headers['Content-Type'] = body.type;
+      init.body = body;
+    } else if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
     }

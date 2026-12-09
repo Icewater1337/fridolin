@@ -1312,6 +1312,59 @@ export interface ErrandLine {
 }
 
 /** GET /api/errands/{id}. */
+// The Fridolin app (docs/APP.md): GET /api/app/chat and /api/app/questions
+
+/** An attachment of a chat line (httpapi.AppFile). */
+export interface AppFile {
+  name: string;
+  voice?: boolean;
+}
+
+/** A line of the owner's DM (httpapi.AppChatLine). */
+export interface AppChatLine {
+  at: string;
+  who: 'owner' | 'brain' | 'other';
+  text: string;
+  /** The brain's Markdown as a tree, for the brain's lines. */
+  doc?: WikiNode[];
+  files?: AppFile[];
+}
+
+/** A run's question or approval, or a FrIDE thread that waits (httpapi.AppQuestion). */
+export interface AppQuestion {
+  /** The approval's id, or fride:<thread>. */
+  id: string;
+  kind: 'question' | 'approval' | 'fride';
+  source: string;
+  brain?: string;
+  text: string;
+  context?: string;
+  options: string[];
+  risk?: string;
+  /** pending, answered, approved, denied or expired. */
+  status: string;
+  answer?: string;
+  asked: string;
+  expires?: string;
+  decided?: string;
+}
+
+/** GET /api/app/chat: the owner's DM with the brain that takes DMs. */
+export interface AppChat {
+  brain: string;
+  brain_name: string;
+  working: boolean;
+  lines: AppChatLine[];
+  /** The questions and approvals pending in the chat itself. */
+  asks: AppQuestion[];
+}
+
+/** GET /api/app/questions: what runs ask, newest first. */
+export interface AppQuestions {
+  open: AppQuestion[];
+  answered: AppQuestion[];
+}
+
 export interface ErrandDetail extends ErrandView {
   goal: string;
   brief: string;
@@ -3027,6 +3080,8 @@ export interface ApiGet {
   '/api/run-files': RunFilesItem[];
   '/api/approvals': Approvals;
   '/api/errands': Errands;
+  '/api/app/chat': AppChat;
+  '/api/app/questions': AppQuestions;
   '/api/policy': PolicyStatus;
   '/api/backup/status': BackupStatus;
   '/api/vault/status': VaultStatus;
