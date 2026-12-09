@@ -39,6 +39,13 @@ app shares the dashboard's session. `/app/#login=CODE` signs in directly
 with a code. On a phone, "Add to home screen" installs it; "Notify me of
 questions" in the side panel (wide screens) turns on push.
 
+The app never stays on its "Fridolin" boot screen: `assets/pwa-boot.js`,
+a classic script that runs before the modules, watches the boot. A module
+that fails to load or throws, a promise nobody catches, or 15 seconds
+without the shell or the sign-in form reloads the app once in that tab,
+and then shows why with a Reload button; an error `boot()` throws itself
+ends on the sign-in form with the reason.
+
 ## The API it talks to
 
 Polling with ETags, as the dashboard does (`writeJSONIfChanged` answers

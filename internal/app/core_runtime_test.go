@@ -96,6 +96,12 @@ func TestTailnetServesTheDashboardWithTheToken(t *testing.T) {
 	if st := c.tailnetStatus(); st.URL != "http://fridolin-core.example.ts.net/" || st.Hostname != "fridolin-core" {
 		t.Errorf("tailnet status = %+v", st)
 	}
+	if got := c.tailnetIPLoginURL("http://fridolin-core.example.ts.net/", "CODE"); got != "http://100.64.0.1/#login=CODE" {
+		t.Errorf("IP link over plain HTTP = %q", got)
+	}
+	if got := c.tailnetIPLoginURL("https://fridolin-core.example.ts.net/", "CODE"); got != "" {
+		t.Errorf("IP link with TLS = %q, want none: port 80 redirects to the name", got)
+	}
 	do := func(method, host, path, body string, hdr map[string]string) *http.Response {
 		t.Helper()
 		req, err := http.NewRequest(method, "http://"+addr+path, strings.NewReader(body))
