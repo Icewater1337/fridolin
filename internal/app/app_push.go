@@ -31,8 +31,10 @@ type appPushFile struct {
 const (
 	// maxAppDevices bounds the subscriptions kept: the oldest goes first.
 	maxAppDevices = 10
-	// appPushSubject is whom a push service may contact about the pushes.
-	appPushSubject = "https://github.com/Icewater1337/fridolin"
+	// appPushSubject is whom a push service may contact about the pushes
+	// (RFC 8292: an https: or mailto: URI; Apple refuses localhost). The
+	// config holds no public https origin of the app, so a neutral one.
+	appPushSubject = "https://example.com"
 	// appPushTTL is how long a push service keeps a push for a device
 	// that is offline.
 	appPushTTL = 24 * time.Hour
