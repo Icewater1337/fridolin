@@ -73,12 +73,14 @@ func TestTypistKeepsTypingWhileRunsWork(t *testing.T) {
 		name  string
 		steps func(ty *Typist)
 		want  []string
+		// orWant is also right: the case races the Typist's goroutine.
+		orWant []string
 	}{
 		{"one run", func(ty *Typist) {
 			end := ty.Start("a")
 			time.Sleep(50 * time.Second)
 			end()
-		}, []string{"0s a on", "20s a on", "40s a on", "50s a off"}},
+		}, []string{"0s a on", "20s a on", "40s a on", "50s a off"}, nil},
 		{"two runs in one chat", func(ty *Typist) {
 			endA := ty.Start("a")
 			time.Sleep(10 * time.Second)
@@ -88,7 +90,7 @@ func TestTypistKeepsTypingWhileRunsWork(t *testing.T) {
 			endA() // once is enough
 			time.Sleep(5 * time.Second)
 			endB()
-		}, []string{"0s a on", "20s a on", "30s a off"}},
+		}, []string{"0s a on", "20s a on", "30s a off"}, nil},
 		{"two chats", func(ty *Typist) {
 			endA := ty.Start("a")
 			time.Sleep(5 * time.Second)
@@ -97,7 +99,10 @@ func TestTypistKeepsTypingWhileRunsWork(t *testing.T) {
 			endA()
 			time.Sleep(5 * time.Second)
 			endB()
-		}, []string{"0s a on", "5s b on", "10s a off", "15s b off"}},
+		}, []string{"0s a on", "5s b on", "10s a off", "15s b off"}, nil},
+		// The goroutine may look between Start and end and see a live run:
+		// it then shows typing and takes it away at once. No Typist can rule
+		// that out without blocking Start on the network, so both are right.
 		{"a run that ended before typing showed, then another", func(ty *Typist) {
 			ty.Start("a")()
 			synctest.Wait()
@@ -105,7 +110,7 @@ func TestTypistKeepsTypingWhileRunsWork(t *testing.T) {
 			end := ty.Start("a")
 			time.Sleep(time.Second)
 			end()
-		}, []string{"1s a on", "2s a off"}},
+		}, []string{"1s a on", "2s a off"}, []string{"0s a on", "0s a off", "1s a on", "2s a off"}},
 		{"a run after the last one ended", func(ty *Typist) {
 			end := ty.Start("a")
 			synctest.Wait()
@@ -115,7 +120,7 @@ func TestTypistKeepsTypingWhileRunsWork(t *testing.T) {
 			end = ty.Start("a")
 			time.Sleep(time.Second)
 			end()
-		}, []string{"0s a on", "0s a off", "1s a on", "2s a off"}},
+		}, []string{"0s a on", "0s a off", "1s a on", "2s a off"}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -124,7 +129,7 @@ func TestTypistKeepsTypingWhileRunsWork(t *testing.T) {
 				ty := NewTypist(func() Presence { return f }, TypingEvery)
 				c.steps(ty)
 				synctest.Wait()
-				if got := f.sent(); !slices.Equal(got, c.want) {
+				if got := f.sent(); !slices.Equal(got, c.want) && (c.orWant == nil || !slices.Equal(got, c.orWant)) {
 					t.Errorf("sent %q, want %q", got, c.want)
 				}
 				ty.mu.Lock()
