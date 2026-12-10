@@ -32,3 +32,14 @@ func KillProcessGroup(pid int) error {
 	}
 	return err
 }
+
+// StartGroup starts cmd, isolated by IsolateProcessGroup, and returns stop,
+// which kills what the command left behind once Wait has returned: its
+// process group.
+func StartGroup(cmd *exec.Cmd) (stop func(), err error) {
+	if err := cmd.Start(); err != nil {
+		return func() {}, err
+	}
+	pid := cmd.Process.Pid
+	return func() { _ = KillProcessGroup(pid) }, nil
+}

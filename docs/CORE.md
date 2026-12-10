@@ -401,8 +401,13 @@ sign-in link.
 
 On the tailnet it serves the dashboard and the API: with TLS on port 443,
 the certificate of its MagicDNS name from Tailscale, when the tailnet has
-MagicDNS and HTTPS on (and a redirect on 80); else plain HTTP on port 80,
-inside WireGuard. The loopback listener stays as it was. On the tailnet:
+MagicDNS and HTTPS on and Tailscale issues that certificate (and a
+redirect on 80); else plain HTTP on port 80, inside WireGuard. The
+certificate is fetched before 443 is served, so a tailnet that lists
+HTTPS but cannot issue one gets plain HTTP and an `http://` address, not
+an `https://` one nobody can reach. Over plain HTTP, `!dashboard` also
+sends the link at the core's tailnet IP, for a phone whose DNS skips
+MagicDNS names (Android's Private DNS). The loopback listener stays as it was. On the tailnet:
 
 - the dashboard API always wants the dashboard token or a session, even
   with `dashboard.require_token` off; `/send` and `/ingest` want a token;

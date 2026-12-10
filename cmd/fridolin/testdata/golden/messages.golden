@@ -209,8 +209,25 @@ dashboardLinkReply(tailnet)
 	*From any device on your tailnet:*
 	http://fridolin-core.example.ts.net/#login=CODE
 
+	*If that name does not open (a phone with Private DNS, say):*
+	http://100.64.0.1/#login=CODE
+
 	*On the core machine:*
 	http://127.0.0.1:8765/#login=CODE
+
+	Once signed in, the app is at /app/ on the same address (http://fridolin-core.example.ts.net/app/).
+
+	It signs that browser in for 30 days; send `!dashboard` again for another link. Do not forward it.
+dashboardLinkReply(https)
+	🔗 Dashboard sign-in link, works once within 10 minutes:
+
+	*From any device on your tailnet:*
+	https://fridolin-core.example.ts.net/#login=CODE
+
+	*On the core machine:*
+	http://127.0.0.1:8765/#login=CODE
+
+	Once signed in, the app is at /app/ on the same address (https://fridolin-core.example.ts.net/app/).
 
 	It signs that browser in for 30 days; send `!dashboard` again for another link. Do not forward it.
 dashboardLinkReply(local)
@@ -219,6 +236,8 @@ dashboardLinkReply(local)
 	http://127.0.0.1:8765/#login=CODE
 
 	The core is not on the tailnet, so it works only on the core machine.
+
+	Once signed in, the app is at /app/ on the same address (http://127.0.0.1:8765/app/).
 
 	It signs that browser in for 30 days; send `!dashboard` again for another link. Do not forward it.
 coreMoveEnded(done)

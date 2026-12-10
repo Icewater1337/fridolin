@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/store"
 	"github.com/Icewater1337/fridolin/internal/testutil"
+	"github.com/Icewater1337/fridolin/internal/webpush"
 )
 
 // fakeFrideNode is frideNode with a fake FrIDE, which needs no FrIDE
@@ -511,5 +514,50 @@ func TestFrideStallNoticeOnce(t *testing.T) {
 	}
 	if stalls != 1 {
 		t.Errorf("the DM got the stall notice %d times: %q", stalls, h.SentTo(harnessDM)[dm:])
+	}
+}
+
+// The app is pushed only for what stays a question for the owner: not for
+// progress FrIDE marks as needing a reply, nor for a stall notice (#993).
+func TestFrideAppPushOnlyRealQuestions(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	ff := testutil.StartFakeFride(t, "api")
+	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8767"}}`)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	h.fakeFrideNode("mini", addr, ff)
+	var pushes atomic.Int32
+	push := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		pushes.Add(1)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(push.Close)
+	h.b.appPush.Lock()
+	f, _, err := h.b.loadAppPush()
+	if err == nil {
+		f.Subscriptions = append(f.Subscriptions, webpush.Subscription{Endpoint: push.URL + "/sub"})
+		err = h.b.saveAppPush(f)
+	}
+	h.b.appPush.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply := h.coreSays("fix it", step("fride_task", `{"message":"Fix issue","repos":["api"]}`)); !strings.Contains(reply, "as FrIDE #1") {
+		t.Fatalf("fride_task:\n%s", reply)
+	}
+	ff.Emit(map[string]any{"event": "question", "thread_id": 1, "text": "FrIDE inbox #1 · needs your reply\nThe agent is still working; I'd resend it later.", "status": "needs_reply"})
+	for _, n := range []string{"2", "3"} {
+		ff.Emit(map[string]any{"event": "question", "thread_id": 1, "text": "Agent fix-1 has not moved for " + n + "h. Should I nudge it?", "status": "needs_reply"})
+		time.Sleep(200 * time.Millisecond)
+	}
+	ff.Emit(map[string]any{"event": "question", "thread_id": 1, "text": "Which way should I fix it?", "status": "needs_reply"})
+	h.WaitSent(harnessDM, "Which way should I fix it?")
+	for deadline := time.Now().Add(10 * time.Second); pushes.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if n := pushes.Load(); n != 1 {
+		t.Errorf("the app got %d pushes, want 1: the real question only", n)
 	}
 }

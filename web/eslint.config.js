@@ -12,7 +12,7 @@ const common = [
   'URL', 'URLSearchParams', 'AbortController', 'AbortSignal', 'DOMException', 'Event', 'fetch',
   'TextDecoder', 'TextEncoder', 'atob', 'btoa', 'FormData', 'File',
 ];
-const browser = [...common, 'window', 'document', 'location', 'navigator', 'localStorage', 'Node', 'Blob', 'MediaRecorder', 'Notification', 'requestAnimationFrame'];
+const browser = [...common, 'window', 'document', 'location', 'navigator', 'localStorage', 'sessionStorage', 'Node', 'Blob', 'MediaRecorder', 'Notification', 'requestAnimationFrame'];
 // The tests also have the fake DOM's document (installDom), as the page has,
 // and build their stand-in fetch's responses with Headers.
 const node = [...common, 'setImmediate', 'document', 'Headers'];
@@ -60,7 +60,7 @@ export default [
     rules,
   },
   // Runs before the modules, as a classic script.
-  { files: ['assets/theme.js'], languageOptions: { sourceType: 'script' } },
+  { files: ['assets/theme.js', 'assets/pwa-boot.js'], languageOptions: { sourceType: 'script' } },
   {
     files: ['test/**/*.js', 'eslint.config.js'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: globals(node) },

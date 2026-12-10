@@ -209,12 +209,13 @@ func (b *App) dashboardCommand(record func(id, outcome string)) string {
 		return outboundmsg.OwnerCommandRateLimited("!dashboard", ownerAsksPerHour)
 	}
 	code, _ := b.sessions.NewCodeFor(httpapi.RemoteLoginCodeLifetime)
-	tailnet := ""
+	tailnet, ip := "", ""
 	if base := b.tailnetDashboardURL(); base != "" {
 		tailnet = httpapi.TailnetLoginURL(base, code)
+		ip = b.tailnetIPLoginURL(base, code)
 	}
 	record("", "ok")
-	return outboundmsg.DashboardLinkReply(tailnet, httpapi.LoginURL(b.listen, code), int(httpapi.RemoteLoginCodeLifetime/time.Minute))
+	return outboundmsg.DashboardLinkReply(tailnet, ip, httpapi.LoginURL(b.listen, code), int(httpapi.RemoteLoginCodeLifetime/time.Minute))
 }
 
 // nodeCommand answers !approve id, which approves the device and what it
