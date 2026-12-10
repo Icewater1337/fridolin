@@ -328,10 +328,6 @@ func (f *frideRuntime) relay(node string, ev nodeproto.FrideEvent) (fridePost, b
 	if err := f.b.store.SaveFrideThread(ctx, t); err != nil {
 		log.Printf("fride: recording FrIDE #%d: %v", t.ID, err)
 	}
-	// A question for the owner is in the app's Questions tab (app_push.go).
-	if ev.Kind() == nodeproto.FrideQuestion && !chat.IsScheduleChat(t.Chat) {
-		go f.b.notifyApp()
-	}
 	kind := ev.Kind()
 	if kind == nodeproto.FrideQuestion && !outboundmsg.FrideAsks(ev.Text) {
 		// Progress FrIDE marked as needing a reply (fride#16): news.
@@ -350,6 +346,11 @@ func (f *frideRuntime) relay(node string, ev nodeproto.FrideEvent) (fridePost, b
 	}
 	if err := f.b.store.AddFrideNews(ctx, store.FrideNewsItem{Thread: t.ID, Kind: kind, Text: ev.Text}); err != nil {
 		log.Printf("fride: keeping FrIDE #%d's news: %v", t.ID, err)
+	}
+	// A question for the owner is in the app's Questions tab (app_push.go):
+	// only once the downgrade and the stall de-dup above kept it one (#993).
+	if kind == nodeproto.FrideQuestion && !chat.IsScheduleChat(t.Chat) {
+		go f.b.notifyApp()
 	}
 	quiet := f.b.cfgs.Get().Live.Fride.News != config.FrideNewsAll
 	if kind == nodeproto.FrideFailed && nodeproto.FrideNotLoggedIn(ev.Text) && t.Instance != "" {
