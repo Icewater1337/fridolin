@@ -75,11 +75,14 @@ func TestSelfHealPausesAFailingAgent(t *testing.T) {
 }
 
 // TestSelfHealStopsASilentRun: a brain run with no log line for
-// silent_run_minutes is stopped and ends as failed, with a log record.
+// silent_run_minutes is stopped and ends as failed, with a log record. A
+// look before the brain's lane runs it does not keep it from the next look
+// (#1005), and the run timeout is out of reach, so only the silent heal can
+// stop it.
 func TestSelfHealStopsASilentRun(t *testing.T) {
 	t.Parallel()
 	optionsOf(t).waits.runTimeoutUnit = 100 * time.Millisecond
-	h := newHarness(t, `{"selfheal":{"mode":"on","silent_run_minutes":1}}`)
+	h := newHarness(t, `{"run_timeout_minutes":1440,"selfheal":{"mode":"on","silent_run_minutes":1}}`)
 	setenv(t, "FRIDOLIN_FAKE_SLEEP_MS", "20000")
 	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
 		{Name: "quiet", When: "daily 03:00", Prompt: "x", Report: manifest.ReportSilent},
@@ -87,8 +90,10 @@ func TestSelfHealStopsASilentRun(t *testing.T) {
 	if w := h.Do("POST", "/api/schedules/main/quiet/run", nil); w.Code != 200 {
 		t.Fatalf("run: %d", w.Code)
 	}
+	// Most likely before the lane has started it.
+	h.b.agents.healSilent(time.Now().Add(time.Hour))
 	h.WaitFor("the silent run stopped", func() bool {
-		h.b.agents.healSilent(time.Now())
+		h.b.agents.healSilent(time.Now().Add(time.Hour))
 		runs := h.agentRuns("main", "quiet")
 		return len(runs) > 0 && runs[0].Status != sched.StatusRunning
 	})

@@ -145,23 +145,30 @@ func (a *agents) healSilent(now time.Time) {
 	for _, ar := range silent {
 		key := "scheduled_run:" + sched.Key(ar.run.Brain, ar.run.Agent)
 		detail := fmt.Sprintf("no output or tool use for %d minutes", cfg.SilentRunMinutes)
-		if cfg.Mode == "on" && a.stopSilent(ar) {
+		if cfg.Mode == "on" && a.stopSilent(ar, now, limit) {
 			a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "stop_silent", Outcome: selfheal.OutcomeOK, Detail: detail})
-		} else if cfg.Mode != "on" {
+		} else if cfg.Mode == "on" {
+			// Not in its lane yet, or only just started there (#1005):
+			// the next look tries again.
+			a.mu.Lock()
+			ar.silentSeen = false
+			a.mu.Unlock()
+		} else {
 			a.healLog(selfheal.Record{Key: key, Source: selfheal.SourceScheduledRun, Action: "stop_silent", Outcome: selfheal.OutcomeDryRun, Detail: detail})
 		}
 	}
 }
 
 // stopSilent stops ar's run in its brain's background lane, if that lane
-// runs it (not another agent's), and marks it so that it ends as failed.
-func (a *agents) stopSilent(ar *agentRun) bool {
+// runs it (not another agent's) and has for longer than limit, and marks
+// it so that it ends as failed. Time spent queued is not silence.
+func (a *agents) stopSilent(ar *agentRun, now time.Time, limit time.Duration) bool {
 	br := a.b.brainMgr.Get(ar.run.Brain)
 	if br == nil {
 		return false
 	}
 	cur := br.Snapshot().Background
-	if cur == nil || cur.Chat != chat.ScheduleChatPrefix+ar.run.Agent || cur.Source != chat.SourceScheduled {
+	if cur == nil || cur.Chat != chat.ScheduleChatPrefix+ar.run.Agent || cur.Source != chat.SourceScheduled || now.Sub(cur.Started) <= limit {
 		return false
 	}
 	a.mu.Lock()
