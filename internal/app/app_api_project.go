@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -166,6 +167,10 @@ func (b *App) appVoice(ctx context.Context, contentType string, body io.Reader) 
 	})
 	if errors.Is(err, mediafiles.ErrTooLarge) {
 		return apperr.New(apperr.TooLarge, err.Error())
+	}
+	// The voice route caps the body at 16 MiB (httpapi's maxVoiceBytes).
+	if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
+		return apperr.New(apperr.TooLarge, "the recording is too long: the app takes at most 16 MiB")
 	}
 	if err != nil {
 		return err
