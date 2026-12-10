@@ -36,6 +36,9 @@ function tabLink(tab, i) {
     tab === 'questions' ? badges[i] : null);
 }
 
+/** @type {Node[] | null} the shell's nodes, kept while the sign-in form replaces them */
+let shellNodes = null;
+
 function shell() {
   const main = h('main.pane-main', { id: 'main', tabindex: '-1' });
   const side = h('nav.pane-left', { 'aria-label': 'Fridolin' },
@@ -46,7 +49,8 @@ function shell() {
     pushButton());
   const live = h('aside.pane-right', { 'aria-label': 'Live' }, h('h2.side-head', 'Live'), liveRuns(), liveQuestions(setBadge));
   const bar = h('nav.tabbar', { 'aria-label': 'Tabs' }, TABS.map((t, i) => tabLink(t, i)));
-  mount(root, h('div.app', side, main, live), bar);
+  shellNodes = [h('div.app', side, main, live), bar];
+  mount(root, ...shellNodes);
   root.classList.remove('boot');
 
   /** @type {(() => void) | null} */
@@ -87,6 +91,9 @@ function setBadge(n) {
  * @param {string} reason
  */
 function connect(reason) {
+  // One form while signed out: a later 401 keeps the typed token and the error shown.
+  if (signedOut) return;
+  signedOut = true;
   const input = h('input.field', { type: 'password', autocomplete: 'current-password', placeholder: 'Dashboard token', 'aria-label': 'Dashboard token' });
   const msg = h('p.muted', reason);
   const form = h('form.connect', {
@@ -106,20 +113,26 @@ function connect(reason) {
   root.classList.remove('boot');
 }
 
-let started = false;
+// Signed out: the sign-in form is up and every poll waits behind it.
+let signedOut = false;
+
 async function start() {
+  signedOut = false;
   try {
     await resource('/api/app/questions').refresh();
   } catch (e) {
     if (errorStatus(e) === 401) return connect('Sign in to talk to Fridolin.');
   }
-  if (started) return retryPolls();
-  started = true;
-  shell();
+  if (signedOut) return; // a 401 on the way brought the form back
+  if (!shellNodes) return shell();
+  // Signed in again: the same shell and views come back, and their polls go on.
+  if (shellNodes[0].parentNode !== root) mount(root, ...shellNodes);
+  resumePolls();
+  retryPolls();
 }
 
 async function boot() {
-  pausePollsWhen(() => document.hidden);
+  pausePollsWhen(() => document.hidden || signedOut);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resumePolls(); });
   onApi('unauthorized', () => connect('Your sign-in ended. Sign in again.'));
   const cred = credentialFromHash(location.hash);
