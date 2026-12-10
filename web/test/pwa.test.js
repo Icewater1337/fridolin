@@ -92,3 +92,50 @@ test('the Questions tab shows each open ask with its controls, and sends the ans
   await settle();
   assert.deepEqual(calls.filter((c) => c.method === 'POST').at(-1), { ...calls.filter((c) => c.method === 'POST').at(-1), path: '/api/app/questions/a1', body: { answer: 'deny' } });
 });
+
+test('after a 401 the app shows one sign-in form, its polls wait behind it, and signing in brings the shell back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const document = installDom();
+  Object.assign(document, { addEventListener() {} });
+  noConsoleErrors(t);
+  const root = h('div', { id: 'app' });
+  document.body.append(root);
+  const listeners = [];
+  Object.assign(globalThis, {
+    location: { hash: '#questions', pathname: '/app/' },
+    window: { addEventListener: (type, fn) => listeners.push([type, fn]), history: { replaceState() {} } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  });
+  t.after(() => { for (const k of ['location', 'window', 'localStorage']) delete globalThis[k]; });
+  let signedIn = true;
+  const calls = serve(t, (path) => {
+    if (path === '/api/login') { signedIn = true; return { binding: 'b' }; }
+    if (!signedIn) return { status: 401, body: { error: 'unauthorized' } };
+    if (path === '/api/app/questions') return { open: [], answered: [] };
+    return path.startsWith('/api/app/chat') ? { lines: [] } : { agents: [] };
+  });
+  await import('../assets/pwa/main.js');
+  await settle();
+  assert.ok(root.querySelector('div.app'), 'the shell is up');
+
+  signedIn = false;
+  t.mock.timers.tick(30000);
+  await settle();
+  const form = root.querySelector('form.connect');
+  assert.ok(form, 'a 401 shows the sign-in form');
+  const input = form.querySelector('input');
+  input.value = 'tok';
+  const asked = calls.length;
+  t.mock.timers.tick(60000);
+  await settle();
+  assert.equal(calls.length, asked, 'the polls wait behind the form');
+  assert.equal(root.querySelector('form.connect'), form, 'and nothing mounts it again');
+  assert.equal(input.value, 'tok', 'so the typed token stays');
+
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await settle();
+  assert.deepEqual(calls[asked].body, { token: 'tok' });
+  assert.ok(root.querySelector('div.app'), 'signing in brings the shell back');
+  assert.equal(root.querySelector('form.connect'), null);
+  assert.ok(calls.slice(asked + 1).some((c) => c.method === 'GET'), 'and its polls go on');
+});
