@@ -91,7 +91,7 @@ golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 (BSD-3-Clause)
 golang.org/x/net v0.63.0 (BSD-3-Clause)
 golang.org/x/oauth2 v0.36.0 (BSD-3-Clause)
 golang.org/x/sync v0.25.0 (BSD-3-Clause)
-golang.org/x/sys v0.50.0 (BSD-3-Clause)
+golang.org/x/sys v0.51.0 (BSD-3-Clause)
 golang.org/x/term v0.48.0 (BSD-3-Clause)
 golang.org/x/text v0.44.0 (BSD-3-Clause)
 golang.org/x/time v0.15.0 (BSD-3-Clause)
@@ -4906,7 +4906,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ==============================================================================
-golang.org/x/sys v0.50.0: LICENSE
+golang.org/x/sys v0.51.0: LICENSE
 ==============================================================================
 
 Copyright 2009 The Go Authors.
