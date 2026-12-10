@@ -90,6 +90,9 @@ func TestAppVoiceIsAVoiceNote(t *testing.T) {
 	if w := h.DoRaw("POST", "/api/app/voice", "audio/x-unknown", []byte("x")); w.Code != 422 {
 		t.Errorf("an unknown recording: %d, want 422", w.Code)
 	}
+	if w := h.DoRaw("POST", "/api/app/voice", "audio/webm", make([]byte, 16<<20+1)); w.Code != 413 {
+		t.Errorf("a recording over 16 MiB: %d %s, want 413", w.Code, w.Body.String())
+	}
 }
 
 // A question a scheduled agent asks is in the Questions tab, not in the
