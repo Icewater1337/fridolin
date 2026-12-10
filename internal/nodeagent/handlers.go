@@ -196,11 +196,13 @@ func (a *Agent) exec(ctx context.Context, eff nodeproto.Capabilities, p nodeprot
 	platform.IsolateProcessGroup(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	start := time.Now()
-	err := cmd.Run()
-	if cmd.Process != nil {
+	stop, err := platform.StartGroup(cmd)
+	if err == nil {
+		err = cmd.Wait()
 		// What the command left behind stops with it, on success too:
-		// CommandContext kills the group only when ctx ends before Run returns.
-		_ = platform.KillProcessGroup(cmd.Process.Pid)
+		// CommandContext kills the group only when ctx ends before Wait
+		// returns. Never by PID here: on Windows it may be reused (#991).
+		stop()
 	}
 	// It exited, but a child kept its stdout or stderr open past WaitDelay:
 	// its result is the exit code and the output read so far (#981).
