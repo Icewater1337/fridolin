@@ -10,6 +10,9 @@
     <!-- Updates from Fridolin (Updater.kt): installing them, and without asking once allowed -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- The web app (MainActivity): reaching the core, and the microphone for voice notes -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Voice mode: the phone's text-to-speech engine and speech recognizer -->
     <queries>
@@ -21,27 +24,47 @@
         </intent>
     </queries>
 
+    <!-- The package stays local.plaudsync: the Fridolin app is Plaud Sync updated in place
+         (docs/PLAUD.md, "Updates"; PackageIdTest). -->
     <application
-        android:label="Plaud Sync"
-        android:icon="@android:drawable/ic_btn_speak_now"
-        android:theme="@android:style/Theme.Material.Light"
+        android:label="Fridolin"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.Fridolin"
         android:usesCleartextTraffic="${cleartext}">
 
+        <!-- Fridolin's web app; still .MainActivity, the launcher entry phones already have -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Share the sign-in link !dashboard sends to the app -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
+
+        <!-- The Plaud section: the NotePin's status and settings (the old Plaud Sync screen) -->
+        <activity
+            android:name=".PlaudActivity"
+            android:exported="false"
+            android:label="NotePin"
+            android:parentActivityName=".MainActivity" />
 
         <activity
             android:name=".AskActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/Theme.Fridolin.Translucent" />
 
         <service
             android:name=".SyncService"
@@ -58,6 +81,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Notifies the web app's questions (QuestionWatch.kt) -->
+        <receiver
+            android:name=".QuestionWatch"
+            android:exported="false" />
 
         <receiver
             android:name=".UpdateReceiver"

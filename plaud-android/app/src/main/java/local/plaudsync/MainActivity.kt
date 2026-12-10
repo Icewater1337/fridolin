@@ -3,259 +3,291 @@ package local.plaudsync
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Typeface
-import android.net.Uri
 import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
-import android.text.InputType
+import android.view.Gravity
 import android.view.View
-import android.widget.Button
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
-import android.widget.Toast
-import androidx.core.content.FileProvider
-import java.io.File
 
-/** Status, a few buttons and the log. All the work happens in [SyncService]. */
+/**
+ * The Fridolin app: Fridolin's web app (/app/ on the core: Chat, Runs, Questions; docs/APP.md)
+ * full-screen in a WebView, with the dashboard's session sign-in. The web app's Plaud tab, shown
+ * only in here, opens [PlaudActivity]; the NotePin's sync goes on in [SyncService] as before.
+ * Until the app knows the core's address it asks for the sign-in link `!dashboard` sends.
+ */
 class MainActivity : Activity() {
 
-    private val blePermissions = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-    private lateinit var statusView: TextView
-    private lateinit var logView: TextView
-    private lateinit var allowUpdates: Button
-    private lateinit var installUpdate: Button
-    private val own by lazy { Updater.own(this) }
+    private lateinit var root: FrameLayout
+    private var web: WebView? = null
+    private var origin: String? = null
+    private var micRequest: PermissionRequest? = null
+    private lateinit var updateBanner: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppLog.init(this)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        fun button(label: String, onClick: () -> Unit) =
-            Button(this).apply { text = label; setOnClickListener { onClick() } }
-        fun switch(label: String, on: Boolean, onChange: (Boolean) -> Unit) =
-            Switch(this).apply { text = label; isChecked = on; setOnCheckedChangeListener { _, v -> onChange(v) } }
-
-        // Voice mode needs a build from Fridolin's dashboard: it asks through the site.
-        val ask = button("Ask Fridolin") { startActivity(Intent(this, AskActivity::class.java)) }
-        val speakLocked = switch("Speak answers while the phone is locked", VoicePrefs.speakLocked(this)) {
-            VoicePrefs.setSpeakLocked(this, it)
+        root = FrameLayout(this).apply { setBackgroundColor(Midnight.BG) }
+        setContentView(root)
+        Midnight.edgeToEdge(this, root)
+        updateBanner = Midnight.body(this, "New version available · open NotePin to install", size = 13f).apply {
+            setBackgroundColor(Midnight.VIOLET)
+            gravity = Gravity.CENTER
+            val p = Midnight.dp(context, 10)
+            setPadding(p, p, p, p)
+            visibility = View.GONE
+            setOnClickListener { openPlaud() }
         }
-        fun showVoice(on: Boolean) {
-            ask.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
-            speakLocked.visibility = ask.visibility
+        origin = savedOrigin(this)
+        val link = linkOf(intent)
+        val o = origin
+        when {
+            o != null -> showWeb(AppLink(o, null).url(tabOf(intent)))
+            else -> showConnect(null)
         }
-        val voice = switch("Voice mode: recordings go to Fridolin's voice brain, answers are read aloud", VoicePrefs.enabled(this)) {
-            VoicePrefs.setEnabled(this, it)
-            AppLog.i(if (it) "voice mode on" else "voice mode off")
-            showVoice(it)
-            if (bleAllowed()) {
-                SyncService.start(this, SyncService.ACTION_REFRESH)
-                SyncService.checkIn(this, Trigger.SETTINGS) // voice mode checks in more often
-            }
-            render()
+        if (link != null) offer(link)
+        // Notifications for the NotePin's service and, later, for questions.
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
         }
-        showVoice(VoicePrefs.enabled(this))
-
-        statusView = TextView(this).apply { textSize = 16f }
-        // Android lets the app install Fridolin's builds only once this is allowed (Updater.kt).
-        allowUpdates = button("Allow app updates") { startActivity(Updater.allowIntent(this)) }
-        // Updates install only on this tap; nothing in the background does (Updater.kt).
-        installUpdate = button("Install update") {
-            SyncService.installUpdate(this)
-            Toast.makeText(this, "Installing now", Toast.LENGTH_SHORT).show()
-        }
-        logView = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f; setTextIsSelectable(true) }
-        setContentView(ScrollView(this).apply {
-            fitsSystemWindows = true
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(pad, pad, pad, pad)
-                addView(statusView)
-                if (Fridolin.enabled) {
-                    addView(installUpdate)
-                    addView(allowUpdates)
-                    addView(voice)
-                    addView(ask)
-                    addView(speakLocked)
-                }
-                addView(button("Fetch from NotePin now") { if (bleAllowed()) SyncService.checkIn(this@MainActivity, Trigger.SYNC_NOW) })
-                addView(syncSetting())
-                if (Fridolin.enabled) addView(audioSetting())
-                addView(button("Pair NotePin") { SyncService.start(this@MainActivity, SyncService.ACTION_PAIR) })
-                addView(button("Allow running in background") { askBatteryExemption() })
-                addView(button("Share log") { shareLog() })
-                addView(button("Unpair (give back to Plaud app)") { confirmUnpair() })
-                addView(logView)
-            })
-        })
-        requestPermissions(blePermissions + Manifest.permission.POST_NOTIFICATIONS, 1)
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        startServiceIfAllowed()
-        render()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val link = linkOf(intent)
+        val o = origin
+        when {
+            link != null -> offer(link)
+            o != null && intent.hasExtra(EXTRA_TAB) -> web?.loadUrl(AppLink(o, null).url(tabOf(intent))) ?: showWeb(AppLink(o, null).url(tabOf(intent)))
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        // As the Plaud screen did when it was the app: opening the app checks in with the pin and
+        // for an update (docs/PLAUD.md, "Updates"), and lets the update ask to install.
         Updater.foreground = true
-        AppLog.onChange = { runOnUiThread { render() } }
         if (bleAllowed()) SyncService.checkIn(this, Trigger.OPENED)
-        render()
+        updateBanner.visibility = if (Fridolin.enabled && Updater.available(this) > 0) View.VISIBLE else View.GONE
+        web?.onResume()
+        QuestionWatch.schedule(this)
     }
 
     override fun onPause() {
         Updater.foreground = false
-        AppLog.onChange = null
+        keepBinding()
+        web?.onPause()
+        CookieManager.getInstance().flush() // the session cookie outlives the process
         super.onPause()
     }
 
-    private fun bleAllowed() = blePermissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-
-    private fun startServiceIfAllowed() {
-        if (bleAllowed()) SyncService.start(this)
+    override fun onDestroy() {
+        web?.destroy()
+        super.onDestroy()
     }
 
-    /** Sync: instant / smart / every N minutes, with what each costs the pin (docs/PLAUD.md, "The pin's battery"). */
-    private fun syncSetting(): View {
-        val modes = listOf(
-            SyncMode.SMART to "Smart (default): checks in every ${SyncPolicy.SMART_MINUTES} min, and when you open the app, plug in or unlock the phone",
-            SyncMode.INTERVAL to "Every N seconds, and when you open the app",
-            SyncMode.INSTANT to "Instant: stays connected, recordings arrive seconds after they stop (uses more pin battery)",
-        )
-        val minutes = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            hint = "Seconds (${SyncPolicy.MIN_SECONDS}–${SyncPolicy.MAX_SECONDS})"
-            setText(SyncPrefs.seconds(this@MainActivity).toString())
-            setOnFocusChangeListener { _, focused -> if (!focused) saveSeconds(this) }
-            setOnEditorActionListener { v, _, _ -> saveSeconds(v as EditText); false }
-        }
-        val group = RadioGroup(this)
-        modes.forEachIndexed { i, (mode, label) ->
-            group.addView(RadioButton(this).apply { id = 100 + i; text = label; isChecked = SyncPrefs.mode(this@MainActivity) == mode })
-        }
-        fun showMinutes() {
-            minutes.visibility = if (SyncPrefs.mode(this) == SyncMode.INTERVAL) View.VISIBLE else View.GONE
-        }
-        group.setOnCheckedChangeListener { _, id ->
-            val mode = modes[id - 100].first
-            if (mode == SyncPrefs.mode(this)) return@setOnCheckedChangeListener
-            SyncPrefs.setMode(this, mode)
-            showMinutes()
-            if (bleAllowed()) SyncService.checkIn(this, Trigger.SETTINGS)
-        }
-        showMinutes()
-        val note = TextView(this).apply {
-            textSize = 12f
-            text = "A connected NotePin cannot sleep, so instant runs its battery down fast. " +
-                "Smart and every N seconds connect only to fetch, then let it sleep: a recording can wait on the pin until the " +
-                "next check-in. With voice mode on, they check in at least every ${SyncPolicy.VOICE_MINUTES} min; " +
-                "Fetch now (here and in the notification) gets a question off the pin at once."
-        }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(TextView(this@MainActivity).apply { text = "Sync with the NotePin"; textSize = 16f })
-            addView(group)
-            addView(minutes)
-            addView(note)
-        }
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val w = web
+        if (w != null && w.canGoBack()) w.goBack() else super.onBackPressed()
     }
 
-    /** Recordings longer than N minutes also send their audio to Fridolin (docs/PLAUD.md, "Audio"). */
-    private fun audioSetting(): View {
-        val minutes = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            hint = "Minutes (1–${SyncPolicy.MAX_AUDIO_MINUTES})"
-            setText(SyncPrefs.audioMinutes(this@MainActivity).toString())
-            fun save(field: EditText) {
-                field.text.toString().toIntOrNull()?.let { SyncPrefs.setAudioMinutes(this@MainActivity, it) }
-                field.setText(SyncPrefs.audioMinutes(this@MainActivity).toString())
-            }
-            setOnFocusChangeListener { _, focused -> if (!focused) save(this) }
-            setOnEditorActionListener { v, _, _ -> save(v as EditText); false }
-        }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(TextView(this@MainActivity).apply { text = "Send the audio too, for recordings longer than (minutes)"; textSize = 16f })
-            addView(minutes)
-            addView(TextView(this@MainActivity).apply {
-                textSize = 12f
-                text = "Shorter recordings send the transcript only. If the audio cannot be sent, the transcript still arrives and says so."
-            })
-        }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode != REQ_MIC) return
+        val req = micRequest ?: return
+        micRequest = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else req.deny()
     }
 
-    private fun saveSeconds(field: EditText) {
-        val n = field.text.toString().toIntOrNull() ?: return field.setText(SyncPrefs.seconds(this).toString())
-        val before = SyncPrefs.seconds(this)
-        SyncPrefs.setSeconds(this, n)
-        field.setText(SyncPrefs.seconds(this).toString())
-        if (SyncPrefs.seconds(this) != before && bleAllowed()) SyncService.checkIn(this, Trigger.SETTINGS)
+    private fun bleAllowed() = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        .all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    /** Hands the web app's session binding to [QuestionWatch], which asks for questions as the web app. */
+    private fun keepBinding() {
+        web?.evaluateJavascript(BINDING_JS) { QuestionWatch.keepBinding(applicationContext, Questions.jsString(it)) }
     }
 
-    private fun render() {
-        val unrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-        statusView.text = buildString {
-            appendLine(if (bleAllowed()) SyncService.status else "Bluetooth permission missing: allow 'Nearby devices'")
-            SyncPrefs.battery(this@MainActivity)?.let { b ->
-                val at = java.text.SimpleDateFormat("dd.MM. HH:mm", java.util.Locale.getDefault()).format(java.util.Date(b.at))
-                appendLine("NotePin battery: ${b.level}%${if (b.charging == true) ", charging" else ""} (at $at)")
-            }
-            appendLine("Background: ${if (unrestricted) "allowed" else "NOT allowed, tap the button below"}")
-            appendLine("Transcripts: ${if (BuildConfig.API_KEY.isEmpty()) "off (no api_key in build)" else "on"}")
-            if (Fridolin.enabled) {
-                val waiting = File(filesDir, "outbox").list()?.size ?: 0
-                appendLine("Fridolin: ${if (Fridolin.device(this@MainActivity) == null) "not paired yet" else "paired"}" +
-                    if (waiting > 0) ", $waiting transcript(s) waiting to be sent" else "")
-            }
-            if (Fridolin.enabled && VoicePrefs.enabled(this@MainActivity)) appendLine("Voice mode: on")
-            appendLine("App: ${own.name} (${own.code})")
-            if (Fridolin.enabled) {
-                Updater.available(this@MainActivity).takeIf { it > 0 }?.let { appendLine("New version available: build $it, tap Install update") }
-                Updater.describe(this@MainActivity)?.let { appendLine(it) }
-                if (!Updater.allowed(this@MainActivity)) appendLine("App updates: NOT allowed, tap the button below")
-            }
-            append("Files: Documents/PlaudSync")
-        }
-        installUpdate.visibility = if (Fridolin.enabled && Updater.available(this) > 0) View.VISIBLE else View.GONE
-        allowUpdates.visibility = if (Updater.allowed(this)) View.GONE else View.VISIBLE
-        logView.text = AppLog.tail(200).asReversed().joinToString("\n")
-    }
-
-    private fun askBatteryExemption() {
-        if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
-        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-    }
+    private fun openPlaud() = startActivity(Intent(this, PlaudActivity::class.java))
 
     /**
-     * The whole log as a file. As EXTRA_TEXT it was cut off by the receiving app (the 27.11 share
-     * ended mid-line and lost the newest hours), and a text is cut at its end, where the news is.
+     * A link another app handed in: signs in at once on the address the app already uses, but asks
+     * before moving the app to another one, so that no app can quietly point it elsewhere.
      */
-    private fun shareLog() {
-        val copy = File(cacheDir, "shared/plaud-sync-log.txt")
-        if (!AppLog.copyTo(copy)) return Toast.makeText(this, "No log yet", Toast.LENGTH_SHORT).show()
-        val uri = FileProvider.getUriForFile(this, "$packageName.logs", copy)
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        send.clipData = ClipData.newRawUri("log", uri)
-        startActivity(Intent.createChooser(send, "Share log"))
+    private fun offer(link: AppLink) {
+        val o = origin
+        if (o == null || o == link.origin) return open(link)
+        AlertDialog.Builder(this, R.style.Theme_Fridolin_Dialog)
+            .setTitle("Change Fridolin's address?")
+            .setMessage("The app opens Fridolin at $o. Open it at ${link.origin} from now on?")
+            .setPositiveButton("Change") { _, _ -> open(link) }
+            .setNegativeButton("Keep", null)
+            .show()
     }
 
-    private fun confirmUnpair() {
-        AlertDialog.Builder(this)
-            .setMessage("Unbind the NotePin from this app so it can be added to the Plaud app again? Keep it close by: the app connects to it first.")
-            .setPositiveButton("Unpair") { _, _ -> SyncService.start(this, SyncService.ACTION_UNPAIR) }
-            .setNegativeButton("Cancel", null)
-            .show()
+    /** Keeps the link's origin and opens the web app there, signing in with its code. */
+    private fun open(link: AppLink) {
+        origin = link.origin
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ORIGIN, link.origin).apply()
+        AppLog.i("web app address set")
+        val w = web
+        if (w != null) w.loadUrl(link.url()) else showWeb(link.url())
+    }
+
+    private fun showWeb(url: String) {
+        root.removeAllViews()
+        val w = WebView(this)
+        web = w
+        w.setBackgroundColor(Midnight.BG)
+        w.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true // the session's binding lives in localStorage (web/assets/app/api.js)
+            mediaPlaybackRequiresUserGesture = true
+            allowFileAccess = false
+            allowContentAccess = false
+            // The web app shows its Plaud tab only in here (web/assets/pwa/model.js, inAndroidApp).
+            userAgentString = "$userAgentString FridolinAndroid/${Updater.own(this@MainActivity).name}"
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        w.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val u = request.url
+                if (u.scheme == "fridolin-app") {
+                    if (u.host == "plaud") openPlaud()
+                    return true
+                }
+                val o = origin ?: return true
+                if (AppLink.sameOrigin(u.toString(), o)) return false
+                // Links out (a pull request, a run's page) open in the browser, never in here.
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                return true
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                keepBinding()
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                // The service worker shows the cached app when it can; this is when it could not.
+                // Posted: the WebView must not be destroyed inside its own callback.
+                if (request.isForMainFrame) root.post { showOffline(request.url.toString(), error.description?.toString()) }
+            }
+        }
+        w.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                // The microphone for voice notes, to the web app's own origin only.
+                val o = origin
+                val wantsMic = PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources
+                if (o == null || !wantsMic || !AppLink.sameOrigin(request.origin.toString(), o)) return request.deny()
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                } else {
+                    micRequest?.deny()
+                    micRequest = request
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+                }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (micRequest == request) micRequest = null
+            }
+        }
+        root.addView(w, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(updateBanner.also { (it.parent as? FrameLayout)?.removeView(it) },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        w.loadUrl(url)
+    }
+
+    /** Fridolin cannot be reached (Tailscale off, the core moving): say so in Midnight, not Android's error page. */
+    private fun showOffline(url: String, why: String?) {
+        val retry = Midnight.primary(this, "Try again") { web?.loadUrl(url) }
+        page(
+            Midnight.title(this, "Fridolin cannot be reached", 20f),
+            Midnight.body(this, "Is Tailscale on? The app reaches Fridolin over your tailnet." + (why?.let { "\n\n$it" } ?: ""), muted = true),
+            retry,
+            Midnight.ghost(this, "Change address") { showConnect(null) },
+            Midnight.ghost(this, "NotePin") { openPlaud() },
+        )
+    }
+
+    /** Asks for the sign-in link `!dashboard` sends, which says where the core is. */
+    private fun showConnect(error: String?) {
+        val input = Midnight.field(EditText(this)).apply {
+            hint = "https://…/#login=…"
+            isSingleLine = true
+        }
+        val msg = Midnight.body(this, error ?: "", size = 13f).apply {
+            setTextColor(Midnight.BAD)
+            visibility = if (error == null) View.GONE else View.VISIBLE
+        }
+        page(
+            Midnight.title(this, "Connect to Fridolin", 20f),
+            Midnight.body(this, "Send !dashboard to Fridolin in WhatsApp. Share the tailnet link it sends to this app " +
+                "(Share → Fridolin), or paste it here. Tailscale must be on.", muted = true),
+            input,
+            msg,
+            Midnight.primary(this, "Connect") {
+                val link = AppLink.parse(input.text.toString())
+                if (link == null) {
+                    msg.text = "That is not a link. Paste the whole link, starting with https://"
+                    msg.visibility = View.VISIBLE
+                } else {
+                    open(link)
+                }
+            },
+            Midnight.ghost(this, "NotePin") { openPlaud() },
+        )
+    }
+
+    /** A native page in the web app's look: the brand, then a card with [children]. */
+    private fun page(vararg children: View) {
+        web?.destroy()
+        web = null
+        root.removeAllViews()
+        val pad = Midnight.dp(this, 20)
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad * 3, pad, pad)
+            addView(Midnight.brand(this@MainActivity, size = 34f).apply { setPadding(0, 0, 0, pad) })
+            addView(Midnight.card(this@MainActivity, *children))
+        }
+        root.addView(ScrollView(this).apply { addView(column) })
+        root.addView(updateBanner.also { (it.parent as? FrameLayout)?.removeView(it) },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+    }
+
+    companion object {
+        private const val PREFS = "app_web"
+        private const val KEY_ORIGIN = "origin"
+        private const val REQ_MIC = 2
+        private const val REQ_NOTIFY = 3
+        // The key web/assets/app/api.js keeps the session's binding under.
+        private const val BINDING_JS = "(function(){try{return localStorage.getItem('fridolin.session')}catch(e){return null}})()"
+        /** The web app's tab to open (chat, runs, questions), for a notification. */
+        const val EXTRA_TAB = "tab"
+
+        fun savedOrigin(ctx: Context): String? =
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ORIGIN, null)
+
+        /** A sign-in link handed to the app: shared as text, or opened as a link. */
+        private fun linkOf(intent: Intent?): AppLink? = when (intent?.action) {
+            Intent.ACTION_SEND -> AppLink.parse(intent.getStringExtra(Intent.EXTRA_TEXT))
+            Intent.ACTION_VIEW -> AppLink.parse(intent.dataString)
+            else -> null
+        }
+
+        private fun tabOf(intent: Intent?) =
+            intent?.getStringExtra(EXTRA_TAB)?.takeIf { it in setOf("chat", "runs", "questions") } ?: "chat"
     }
 }

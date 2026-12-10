@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,6 +54,36 @@ func TestSourceVersionOfTheApp(t *testing.T) {
 	}
 	if _, err := sourceVersion(t.TempDir()); err == nil {
 		t.Error("a source without app/build.gradle has a version")
+	}
+}
+
+// TestTheAppKeepsPlaudSyncsPackage: the Fridolin Android app is Plaud
+// Sync updated in place (docs/APP.md, "The Android app"). A phone takes a
+// build as an update only under the same package, and the update check
+// asks for that (Updater.kt), so the id, and the log provider's authority
+// derived from it, must not change. PackageIdTest.kt says the same in the
+// app's own tests, which CI does not run.
+func TestTheAppKeepsPlaudSyncsPackage(t *testing.T) {
+	gradle, err := os.ReadFile(filepath.Join(repoDir, "plaud-android", "app", "build.gradle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"namespace = 'local.plaudsync'", "applicationId 'local.plaudsync'"} {
+		if !strings.Contains(string(gradle), want) {
+			t.Errorf("app/build.gradle lost %q", want)
+		}
+	}
+	if strings.Contains(string(gradle), "signingConfig") {
+		t.Error("app/build.gradle sets a signing config: builds must keep the builder's debug key")
+	}
+	manifest, err := os.ReadFile(filepath.Join(repoDir, "plaud-android", "app", "src", "main", "AndroidManifest.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`android:authorities="${applicationId}.logs"`, `android:name=".MainActivity"`} {
+		if !strings.Contains(string(manifest), want) {
+			t.Errorf("AndroidManifest.xml lost %q", want)
+		}
 	}
 }
 

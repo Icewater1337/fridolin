@@ -10,6 +10,16 @@ for compatibility.
 
 ### Added
 
+- **Plaud Sync becomes the Fridolin Android app.** Its next build (0.15)
+  updates the Plaud Sync on the phone in place, as every update does (same
+  package, signing key, pairing and settings; no reinstall, no re-pair). It
+  opens the Fridolin web app full-screen: share the `!dashboard` sign-in link
+  to it once (Share → Fridolin), or paste it. The NotePin's screen is its
+  **NotePin** tab, unchanged in what it does; the sync, voice mode, the
+  notification's actions and the updates go on as before. The app notifies
+  run questions itself (Web Push does not reach it), checking every 15
+  minutes over the tailnet. Midnight look throughout, new icon
+  ([plaud-android/README.md](plaud-android/README.md), [docs/APP.md](docs/APP.md#the-android-app)).
 - **The Fridolin app** at `/app/` (on the core's tailnet address, with
   HTTPS on in the tailnet to install it): an installable web app with
   three tabs. **Chat** is your DM with the brain that takes DMs, the same

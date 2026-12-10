@@ -1,4 +1,21 @@
-# Plaud Sync (Android)
+# Fridolin (Android), formerly Plaud Sync
+
+The Fridolin Android app: [Fridolin's web app](../docs/APP.md#the-android-app) (Chat, Runs,
+Questions) full-screen, with a **NotePin** tab for what this app did as Plaud Sync, which it
+still does. It is Plaud Sync updated in place: the package stays `local.plaudsync`
+(`PackageIdTest`), and with it the signing key, the pairing and the settings, so a phone takes
+it through its own [updates](#updates). The rest of this page is the NotePin's part.
+
+## The web app
+
+`MainActivity` shows `/app/` of the core in a WebView (`AppLink.kt` reads the address from the
+`!dashboard` sign-in link, shared to the app or pasted on its first screen). It asks Android for
+the microphone when the web app records a voice message, opens links to anywhere else in the
+browser, and notifies run questions itself, since a WebView has no Web Push (`QuestionWatch.kt`,
+every 15 minutes over the tailnet). The native screens use the web app's Midnight look
+(`Midnight.kt`, `res/`).
+
+## The NotePin
 
 A small Android app that takes a Plaud NotePin's recordings off the pin in the background,
 instead of waiting until Plaud's own app is opened (on Android, Plaud's app syncs a NotePin only
@@ -114,7 +131,9 @@ ANDROID_HOME=$(brew --prefix)/share/android-commandlinetools ./gradlew testDebug
 The unit tests run on the JVM: when to check in with the pin and how to back off
 (`SyncPolicyTest`), the text made for speech, what waits to go in voice mode and which refusals
 are for good (`VoiceQueueTest`), opening an answer the bridge
-sealed (the vector of `TestVoiceSealVector` in `internal/plaud/voice_test.go`), and when to
+sealed (the vector of `TestVoiceSealVector` in `internal/plaud/voice_test.go`), the web app's
+address from a sign-in link (`AppLinkTest`), which questions to notify (`QuestionsTest`), that
+the package id stays Plaud Sync's (`PackageIdTest`), and when to
 fetch and install an update and opening a build the bridge sealed (`UpdatePolicyTest`,
 `UpdateCryptoTest`, the vector of `TestSealAppVector` in `internal/plaud/app_release_test.go`).
 
@@ -128,8 +147,9 @@ debug key, so a new APK installs over the old one and keeps the pairing.
 
 1. In Plaud's app, sync once, then remove the NotePin there: a pin belongs to one app at a time.
 2. Copy the APK to the phone and install it (allow installing from that source).
-3. Open it, allow **Nearby devices** and notifications, tap **Pair NotePin** with the pin close
-   by, then **Allow running in background**.
+3. Open it and its **NotePin** tab (on the first screen, before the web app is connected, the
+   **NotePin** button), allow **Nearby devices** and notifications, tap **Pair NotePin** with
+   the pin close by, then **Allow running in background**.
 4. Record something. It shows up in `Documents/PlaudSync` at the next check-in (seconds after
    you stop it in instant mode, or tap **Fetch now**), and the transcript once Plaud is done. Built by Fridolin, the app then sends the transcript on; its
    screen says whether it is paired and how many transcripts wait to be sent (offline, say).

@@ -5,6 +5,7 @@
 import { get, post } from '../app/api.js';
 import { h } from '../lib/dom.js';
 import { errorMessage } from '../lib/errors.js';
+import { inAndroidApp } from './model.js';
 
 /**
  * The bytes of a base64url string, as PushManager.subscribe takes a key.
@@ -32,8 +33,13 @@ async function enablePush() {
   return '🔔 Notifications on';
 }
 
-/** The button that turns notifications on, and then says so or why not. */
+/**
+ * The button that turns notifications on, and then says so or why not.
+ * None inside the Android app: a WebView has no Web Push, and the app
+ * notifies itself.
+ */
 export function pushButton() {
+  if (inAndroidApp()) return null;
   const btn = h('button.push-btn', { type: 'button' }, '🔔 Notify me of questions');
   btn.addEventListener('click', async () => {
     btn.disabled = true;

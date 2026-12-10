@@ -2,8 +2,9 @@
 
 An installable web app (PWA) for the owner's daily chat with the personal
 brain, the scheduled agents' runs and the questions runs ask. It will in
-time replace WhatsApp for that chat and take in the Plaud Sync Android
-app. Issue #985. This page is the design; what v1 does is marked.
+time replace WhatsApp for that chat. On Android it comes as the Fridolin
+app, which Plaud Sync became ([The Android app](#the-android-app)).
+Issues #985, #989. This page is the design; what v1 does is marked.
 
 ## Where it runs
 
@@ -138,6 +139,41 @@ rounded cards, one type scale. Its tokens are its own (`web/assets/pwa.css`)
 so the dashboard's theme is untouched. Bottom tabs on a phone; on a wide
 screen three panes: conversations (just the DM in v1) on the left, the chat
 in the middle, live context (runs going now, open questions) on the right.
+
+## The Android app
+
+Plaud Sync (`plaud-android/`) is the Fridolin Android app (#989): one app
+for the web app and the NotePin. It is Plaud Sync updated in place: the
+package (`local.plaudsync`), the signing key and the app's storage stay,
+so a phone takes it through the app's own updates ([docs/PLAUD.md,
+Updates](PLAUD.md#updates)) with its pairing and settings.
+
+- **The web app inside.** `MainActivity`, still the launcher entry, shows
+  `/app/` full-screen in a WebView, edge to edge. A Trusted Web Activity
+  would need Digital Asset Links on a public origin and Chrome; the core is
+  on the tailnet. The app learns the core's address from the sign-in link
+  `!dashboard` sends (`https://<core>/#login=CODE`), shared to the app or
+  pasted on its first screen, and opens `/app/#login=CODE` there: the same
+  session sign-in as in a browser. A link shared later from another
+  address asks before moving the app. Links off that address open in the
+  browser; the microphone goes to that address only, after Android's own
+  permission prompt. Offline, the service worker's copy shows, and
+  without one a page that says to turn Tailscale on.
+- **NotePin tab.** The app adds `FridolinAndroid/<version>` to its user
+  agent; the web app then shows a **NotePin** tab (`fridolin-app://plaud`,
+  which the app catches) that opens the native NotePin screen, the former
+  Plaud Sync screen, and drops the Web Push button. In a browser the web
+  app is as before.
+- **Questions notify natively.** A WebView has no Web Push. The app asks
+  `GET /api/app/questions` every 15 minutes (an inexact alarm, which Doze
+  may stretch) with the web app's session (its cookie and the binding the
+  web app keeps in `localStorage`), over the tailnet, and notifies each
+  open ask once; the tap opens the Questions tab. The question's text is
+  hidden on the lock screen. With Tailscale off nothing arrives until it
+  is on again.
+- **Look.** Midnight in the native screens too (`Midnight.kt`): the same
+  colours, rounded cards and gradient buttons; the web app's icon as an
+  adaptive icon and the Android 12 splash.
 
 ## Not in v1
 

@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { installDom } from './fake-dom.js';
 import { serve, settle, noConsoleErrors } from './serve.js';
 import { h } from '../assets/lib/dom.js';
-import { runTone, runLinks, tabOf, recordingType } from '../assets/pwa/model.js';
-import { keyBytes } from '../assets/pwa/push.js';
+import { runTone, runLinks, tabOf, recordingType, inAndroidApp, PLAUD_LINK } from '../assets/pwa/model.js';
+import { keyBytes, pushButton } from '../assets/pwa/push.js';
 import { questionsView } from '../assets/pwa/questions.js';
 
 test('a run status reads as a word and a colour', () => {
@@ -35,6 +35,22 @@ test('the address names a tab, chat by default', () => {
   assert.equal(tabOf('#/questions'), 'questions');
   assert.equal(tabOf('#login=abc'), 'chat');
   assert.equal(tabOf(''), 'chat');
+});
+
+test('the Android app is known by its user agent, and gets no Web Push button', () => {
+  const android = 'Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36 FridolinAndroid/0.15';
+  assert.equal(inAndroidApp(android), true);
+  assert.equal(inAndroidApp('Mozilla/5.0 (Linux; Android 15) Chrome/140.0 Mobile Safari/537.36'), false);
+  assert.equal(inAndroidApp(''), false);
+  assert.equal(PLAUD_LINK, 'fridolin-app://plaud', 'MainActivity.kt catches this link');
+  installDom();
+  const ua = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { userAgent: android }, configurable: true });
+  try {
+    assert.equal(pushButton(), null);
+  } finally {
+    if (ua) Object.defineProperty(globalThis, 'navigator', ua); else delete (/** @type {any} */ (globalThis)).navigator;
+  }
 });
 
 test('a recording is made in the first type the browser can and the bridge takes', () => {

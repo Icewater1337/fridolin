@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark throughout, edge to edge (the bars show the background), with Android 12's splash. -->
+    <style name="Theme.Fridolin" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/violet</item>
+        <item name="android:colorPrimaryDark">@color/bg</item>
+        <item name="android:colorAccent">@color/pink</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:alertDialogTheme">@style/Theme.Fridolin.Dialog</item>
+        <item name="android:windowSplashScreenBackground">@color/bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_mark</item>
+    </style>
+
+    <!-- Dialogs on a rounded Midnight card instead of Android's grey. -->
+    <style name="Theme.Fridolin.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_card</item>
+        <item name="android:colorBackground">@color/card</item>
+        <item name="android:colorAccent">@color/pink</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+    </style>
+
+    <!-- AskActivity: only the speech recognizer shows. -->
+    <style name="Theme.Fridolin.Translucent" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:colorAccent">@color/pink</item>
+    </style>
+</resources>
