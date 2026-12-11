@@ -219,12 +219,12 @@ func TestFrideInstances(t *testing.T) {
 		}
 	}
 	want := []string{
-		"work core brain ok: started on mini (" + mini.ID + ") [sandbox] with 6144 MB: FrIDE #1",
-		"fridolin core brain ok: started on mini (" + mini.ID + ") [sandbox] with 3072 MB, less than the 12288 MB asked: a heavy build",
+		"work core brain ok: started on mini (" + mini.ID + ") [sandbox] with 6144 MB (no priority list: most room): FrIDE #1",
+		"fridolin core brain ok: started on mini (" + mini.ID + ") [sandbox] with 3072 MB, less than the 12288 MB asked (no priority list: most room): a heavy build",
 		"work dashboard ok: stopped on mini (" + mini.ID + ") [sandbox]: stopped on the dashboard, with its open threads",
-		"work core brain ok: started on mini (" + mini.ID + ") [sandbox] with 6144 MB: FrIDE #1",
+		"work core brain ok: started on mini (" + mini.ID + ") [sandbox] with 6144 MB (no priority list: most room): FrIDE #1",
 		"work core brain ok: stopped on mini (" + mini.ID + ") [sandbox]: the core brain asked",
-		"work dashboard ok: started on mini (" + mini.ID + ") [sandbox] with 3072 MB: started on the dashboard",
+		"work dashboard ok: started on mini (" + mini.ID + ") [sandbox] with 3072 MB (no priority list: most room): started on the dashboard",
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("the audit:\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
@@ -881,5 +881,74 @@ func TestFrideInstanceNoSecondCopy(t *testing.T) {
 	}
 	if got := instanceStarts(b, "fridolin"); len(got) != 0 {
 		t.Errorf("bravo got %d starts", len(got))
+	}
+}
+
+// fride.node_priority: a start goes to the first listed node that is ready
+// and has room, skips one that is not ready, and fride_instances shows the
+// order.
+func TestFrideInstanceNodePriority(t *testing.T) {
+	t.Parallel()
+	optionsOf(t).waits.frideRetry = time.Hour
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"node_priority": ["node-b", "node-a"], "instances": {"work": {}, "site": {}}}}`)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	// node-a has far more room, but node-b is first in the list.
+	a := h.fakeHostNode("node-a", addr, 65536, 60000, 6144)
+	b := h.fakeHostNode("node-b", addr, 16384, 13144, 6144)
+
+	reply := h.coreSays("start", step("fride_spawn", `{"instance":"work","reason":"test"}`))
+	if !strings.Contains(reply, "on node-b") {
+		t.Fatalf("priority:\n%s", reply)
+	}
+	if !slices.ContainsFunc(h.auditOf("fride_instance"), func(l map[string]any) bool {
+		d, _ := l["detail"].(string)
+		return l["id"] == "work" && strings.Contains(d, "priority rank 1")
+	}) {
+		t.Errorf("the audit does not say why: %v", h.auditOf("fride_instance"))
+	}
+	reply = h.coreSays("what runs", step("fride_instances", `{}`))
+	for _, want := range []string{`"node_priority": [`, `"priority": 1`, `"priority": 2`} {
+		if !strings.Contains(reply, want) {
+			t.Errorf("fride_instances lacks %s:\n%s", want, reply)
+		}
+	}
+
+	// Not ready: skipped, the next in the list takes it.
+	b.breakSandboxes("sbx is not signed in")
+	h.WaitFor("node-b not ready", func() bool {
+		for _, v := range h.b.fride.inst.views() {
+			if v.ID == b.ID && !v.Effective.FrideHost.Ready {
+				return true
+			}
+		}
+		return false
+	})
+	reply = h.coreSays("start", step("fride_spawn", `{"instance":"site","reason":"test"}`))
+	if !strings.Contains(reply, "on node-a") {
+		t.Fatalf("a node that is not ready:\n%s", reply)
+	}
+	_ = a
+}
+
+// A higher-priority node that comes online later takes no running work:
+// the instance stays where it runs, with or without open threads.
+func TestFrideInstanceNodePriorityMovesNothing(t *testing.T) {
+	t.Parallel()
+	optionsOf(t).waits.frideRetry = time.Hour
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"node_priority": ["node-b", "node-a"], "instances": {"work": {}}}}`)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	h.fakeHostNode("node-a", addr, 32768, 16000, 6144)
+	reply := h.coreSays("start", step("fride_task", `{"message":"Fix it","instance":"work"}`))
+	if !strings.Contains(reply, "on node-a") {
+		t.Fatalf("first start:\n%s", reply)
+	}
+	b := h.fakeHostNode("node-b", addr, 32768, 16000, 6144)
+	reply = h.coreSays("more", step("fride_task", `{"message":"And this","instance":"work"}`))
+	if strings.Contains(reply, "node-b") || len(instanceStarts(b, "work")) != 0 {
+		t.Fatalf("running work moved to the higher node:\n%s", reply)
 	}
 }

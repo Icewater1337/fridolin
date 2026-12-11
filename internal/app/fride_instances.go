@@ -482,7 +482,7 @@ func (i *frideInstances) hosts(name string, ic config.FrideInstanceConfig, views
 	// Only nodes the owner let the core hand the instance's repositories to.
 	for _, v := range i.f.b.repoApproved(instanceRepoNames(ic), ready) {
 		fh := v.Effective.FrideHost
-		h := frideHost{ID: v.ID, Name: v.Name, FreeMB: fh.AvailableMemoryMB - fh.ReserveMB}
+		h := frideHost{ID: v.ID, Name: v.Name, FreeMB: fh.AvailableMemoryMB - fh.ReserveMB, Rank: frideRank(i.f.b.cfgs.Get().Fride.NodePriority, v)}
 		for _, in := range fh.Instances {
 			up := in.Up()
 			if in.Name == name {
@@ -737,6 +737,7 @@ func (i *frideInstances) start(ctx context.Context, name, size, by, why string) 
 	if out.less() {
 		detail += fmt.Sprintf(", less than the %d MB asked", out.Wanted)
 	}
+	detail += " (" + spot.Why + ")"
 	if why != "" {
 		detail += ": " + why
 	}

@@ -575,7 +575,8 @@ func (f *frideRuntime) noFrideNode(want string, repos []string) string {
 
 // place hands thread t to the FrIDE of a node other than skip that may
 // take it: one that matches, whose memory check says a stack may start,
-// the one with the most memory free first, and one whose Claude is not
+// the first in fride.node_priority, then the one with the most memory
+// free, and one whose Claude is not
 // logged in only when no other takes it. It reports why none took it.
 func (f *frideRuntime) place(ctx context.Context, t *store.FrideThread, skip string) (placed bool, why string) {
 	cands := slices.DeleteFunc(f.frideNodesSkipping(t.WantNode, t.Repos, skip), func(v nodes.View) bool { return v.ID == skip })
@@ -599,12 +600,15 @@ func (f *frideRuntime) place(ctx context.Context, t *store.FrideThread, skip str
 			fits = append(fits, fit{v, mem})
 		}
 	}
+	prio := f.b.cfgs.Get().Fride.NodePriority
 	slices.SortStableFunc(fits, func(a, b fit) int {
 		switch al, bl := a.v.Effective.Fride.NotLoggedIn, b.v.Effective.Fride.NotLoggedIn; {
 		case al != bl && bl:
 			return -1
 		case al != bl:
 			return 1
+		case rankOrder(frideRank(prio, a.v), frideRank(prio, b.v)) != 0:
+			return rankOrder(frideRank(prio, a.v), frideRank(prio, b.v))
 		case a.mem.HostFree > b.mem.HostFree:
 			return -1
 		case a.mem.HostFree < b.mem.HostFree:
@@ -622,7 +626,11 @@ func (f *frideRuntime) place(ctx context.Context, t *store.FrideThread, skip str
 		if err := f.b.store.SaveFrideThread(ctx, *t); err != nil {
 			log.Printf("fride: recording where FrIDE #%d went: %v", t.ID, err)
 		}
-		log.Printf("fride: FrIDE #%d went to %s (%s) as its thread %d", t.ID, c.v.Name, c.v.ID, th.ThreadID)
+		why := "most room"
+		if r := frideRank(prio, c.v); r > 0 {
+			why = fmt.Sprintf("priority rank %d", r)
+		}
+		log.Printf("fride: FrIDE #%d went to %s (%s) as its thread %d (%s)", t.ID, c.v.Name, c.v.ID, th.ThreadID, why)
 		return true, ""
 	}
 	return false, strings.Join(reasons, "; ")

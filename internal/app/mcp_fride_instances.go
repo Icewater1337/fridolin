@@ -148,7 +148,9 @@ type frideCopyToolView struct {
 
 // frideHostToolView is a machine that runs instances.
 type frideHostToolView struct {
-	Node string `json:"node"`
+	// Priority is the node's place in fride.node_priority from 1; 0: unlisted.
+	Priority int    `json:"priority"`
+	Node     string `json:"node"`
 	// Mode is how its instances run: "sandbox" (a microVM), or "native"
 	// (no VM, no network allowlist; only for instances that list the node
 	// in native_nodes).
@@ -191,7 +193,7 @@ func (b *App) callFrideInstances(ctx context.Context, _ mcpCaller, _ json.RawMes
 		if v.Device != nodeproto.DeviceApproved || fh == nil {
 			continue
 		}
-		h := frideHostToolView{Node: v.Name, Mode: runMode(v), Ready: fh.Ready && v.Online, Problem: fh.Problem, TotalMB: fh.TotalMemoryMB, AvailableMB: fh.AvailableMemoryMB,
+		h := frideHostToolView{Priority: frideRank(b.cfgs.Get().Fride.NodePriority, v), Node: v.Name, Mode: runMode(v), Ready: fh.Ready && v.Online, Problem: fh.Problem, TotalMB: fh.TotalMemoryMB, AvailableMB: fh.AvailableMemoryMB,
 			ReserveMB: fh.ReserveMB, FreeMB: max(fh.AvailableMemoryMB-fh.ReserveMB, 0), Running: []string{}}
 		if !v.Online {
 			h.Problem = "offline"
@@ -203,7 +205,7 @@ func (b *App) callFrideInstances(ctx context.Context, _ mcpCaller, _ json.RawMes
 		}
 		hosts = append(hosts, h)
 	}
-	out := map[string]any{"instances": list, "hosts": hosts, "sizes_mb": frideSizeMB}
+	out := map[string]any{"instances": list, "hosts": hosts, "sizes_mb": frideSizeMB, "node_priority": append([]string{}, b.cfgs.Get().Fride.NodePriority...)}
 	data, _ := json.MarshalIndent(out, "", "  ")
 	return mcp.TextResult(string(data)), nil
 }

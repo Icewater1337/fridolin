@@ -245,3 +245,29 @@ func TestNativeHostNeedsItsOwnApproval(t *testing.T) {
 		t.Fatal("native is served before it is approved")
 	}
 }
+
+// The node priority orders native nodes like any other: a listed native
+// node first in the list takes the instance, and one that does not list
+// it is skipped whatever its rank.
+func TestNativeInstanceFollowsNodePriority(t *testing.T) {
+	t.Parallel()
+	optionsOf(t).waits.frideRetry = time.Hour
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"node_priority": ["node-n", "node-s"], "instances": {
+		"listed": {"native_nodes": ["node-n"]}, "unlisted": {}}}}`)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	h.hostNative = true
+	n := h.fakeHostNode("node-n", addr, 32768, 16000, 6144)
+	h.hostNative = false
+	s := h.fakeHostNode("node-s", addr, 65536, 60000, 6144)
+
+	h.coreSays("go", step("fride_task", `{"message":"Go","instance":"listed"}`))
+	h.coreSays("go", step("fride_task", `{"message":"Go","instance":"unlisted"}`))
+	if len(instanceStarts(n, "listed")) != 1 || len(instanceStarts(s, "listed")) != 0 {
+		t.Errorf("listed: native %d, sandbox %d starts", len(instanceStarts(n, "listed")), len(instanceStarts(s, "listed")))
+	}
+	if len(instanceStarts(s, "unlisted")) != 1 || len(instanceStarts(n, "unlisted")) != 0 {
+		t.Errorf("unlisted: native %d, sandbox %d starts", len(instanceStarts(n, "unlisted")), len(instanceStarts(s, "unlisted")))
+	}
+}
