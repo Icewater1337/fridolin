@@ -134,11 +134,24 @@ func (n nativeDriver) command(ctx context.Context, sandbox string, argv []string
 	if _, err := os.Stat(home); err != nil {
 		return nil, fmt.Errorf("the instance %s has no home: %w", name, err)
 	}
+	// Only the programs instanceOps runs, each a literal: no caller names
+	// another.
+	var prog string
+	switch argv[0] {
+	case "sh":
+		prog = "sh"
+	case "tar":
+		prog = "tar"
+	case "git":
+		prog = "git"
+	default:
+		return nil, fmt.Errorf("native: %q is not a program a native instance runs", argv[0])
+	}
 	var c *exec.Cmd
 	if ctx != nil {
-		c = exec.CommandContext(ctx, argv[0], argv[1:]...)
+		c = exec.CommandContext(ctx, prog, argv[1:]...)
 	} else {
-		c = exec.Command(argv[0], argv[1:]...)
+		c = exec.Command(prog, argv[1:]...)
 	}
 	c.Dir, c.Env = home, n.env(name, home)
 	if acct := nativeAccount(name); acct != "" {

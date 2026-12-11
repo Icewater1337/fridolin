@@ -65,7 +65,7 @@ func TestNativeInstanceLifecycle(t *testing.T) {
 	if !strings.Contains(out, "home="+home) {
 		t.Fatalf("the instance's home is not its own: %q (want %s)", out, home)
 	}
-	if env, _, _ := n.run(context.Background(), nil, nil, "exec", "fride-a", "env"); strings.Contains(string(env), "hunter2") || !strings.Contains(string(env), "FRIDE_BIN="+n.fride) {
+	if env, _, _ := n.run(context.Background(), nil, nil, "exec", "fride-a", "sh", "-c", "env"); strings.Contains(string(env), "hunter2") || !strings.Contains(string(env), "FRIDE_BIN="+n.fride) {
 		t.Fatalf("the node's environment reaches the instance, or FRIDE_BIN is missing:\n%s", env)
 	}
 	if list, _ := parseSbxList(n.list()); len(list) != 1 || list[0].Name != "fride-a" || list[0].Status != "stopped" {
