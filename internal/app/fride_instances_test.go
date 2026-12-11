@@ -362,7 +362,7 @@ func TestFrideInstanceIdleStop(t *testing.T) {
 		}
 	}
 	idle := h.auditOf("fride_instance")
-	if i := slices.IndexFunc(idle, func(l map[string]any) bool { return l["by"] == "idle" }); i < 0 || idle[i]["id"] != "site" || idle[i]["detail"] != "stopped on mini ("+mini.ID+"): idle for 3 minutes" {
+	if i := slices.IndexFunc(idle, func(l map[string]any) bool { return l["by"] == "idle" }); i < 0 || idle[i]["id"] != "site" || idle[i]["detail"] != "stopped on mini ("+mini.ID+") [sandbox]: idle for 3 minutes" {
 		t.Errorf("the audit has no idle stop of site: %v", idle)
 	}
 }
@@ -438,7 +438,7 @@ func TestFrideInstanceMakesRoom(t *testing.T) {
 		t.Errorf("site is %s", in.State)
 	}
 	if !slices.ContainsFunc(h.auditOf("fride_instance"), func(l map[string]any) bool {
-		return l["id"] == "site" && l["by"] == "core" && l["detail"] == "stopped on mini ("+mini.ID+"): to make room for work"
+		return l["id"] == "site" && l["by"] == "core" && l["detail"] == "stopped on mini ("+mini.ID+") [sandbox]: to make room for work"
 	}) {
 		t.Errorf("the audit: %v", h.auditOf("fride_instance"))
 	}

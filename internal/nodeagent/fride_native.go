@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
+	"github.com/Icewater1337/fridolin/internal/platform"
 )
 
 // FrIDE instances without a VM (docs/NODES.md, "FrIDE instances without a
@@ -112,9 +113,9 @@ func (n nativeDriver) ensure(ctx context.Context, name, home string) error {
 func (n nativeDriver) env(name, home string) []string {
 	acct := nativeAccount(name)
 	if acct == "" {
-		acct = os.Getenv("USER")
+		acct = platform.Getenv("USER")
 	}
-	return []string{"HOME=" + home, "USER=" + acct, "LOGNAME=" + acct, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "TERM=dumb", "FRIDE_BIN=" + n.fride, "FRIDE_NATIVE=1"}
+	return []string{"HOME=" + home, "USER=" + acct, "LOGNAME=" + acct, "PATH=" + platform.Getenv("PATH"), "LANG=C.UTF-8", "TERM=dumb", "FRIDE_BIN=" + n.fride, "FRIDE_NATIVE=1"}
 }
 
 // command is argv in the instance's home, as its user.
@@ -387,12 +388,12 @@ func nativeProblem(n nativeDriver) string {
 	}
 	var missing []string
 	for _, tool := range []string{"sh", "git", "jq", "tar", "setsid", "claude"} {
-		if _, err := exec.LookPath(tool); err != nil {
+		if _, err := platform.LookPath(tool); err != nil {
 			missing = append(missing, tool)
 		}
 	}
 	if os.Geteuid() == 0 {
-		if _, err := exec.LookPath("useradd"); err != nil {
+		if _, err := platform.LookPath("useradd"); err != nil {
 			missing = append(missing, "useradd (the node runs as root, and an instance must not)")
 		}
 	}
