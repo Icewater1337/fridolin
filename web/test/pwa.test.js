@@ -8,6 +8,7 @@ import { serve, settle, noConsoleErrors } from './serve.js';
 import { h } from '../assets/lib/dom.js';
 import { runTone, runLinks, tabOf, recordingType, inAndroidApp, PLAUD_LINK } from '../assets/pwa/model.js';
 import { keyBytes, pushButton } from '../assets/pwa/push.js';
+import { THEMES, themeId, DEFAULT_THEME } from '../assets/pwa/themes.js';
 import { questionsView } from '../assets/pwa/questions.js';
 
 test('a run status reads as a word and a colour', () => {
@@ -154,4 +155,15 @@ test('after a 401 the app shows one sign-in form, its polls wait behind it, and 
   assert.ok(root.querySelector('div.app'), 'signing in brings the shell back');
   assert.equal(root.querySelector('form.connect'), null);
   assert.ok(calls.slice(asked + 1).some((c) => c.method === 'GET'), 'and its polls go on');
+});
+
+test('themes: unknown saved values fall back, and every theme has its tokens in pwa.css', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../assets/pwa.css', import.meta.url), 'utf8');
+  assert.equal(themeId('fox'), 'fox');
+  assert.equal(themeId('nope'), DEFAULT_THEME);
+  assert.equal(themeId(null), DEFAULT_THEME);
+  assert.deepEqual(THEMES.map((t) => t.id), ['midnight', 'light', 'fridolin', 'fox']);
+  for (const t of THEMES.filter((x) => x.id !== DEFAULT_THEME)) assert.ok(css.includes(`html[data-pwa-theme="${t.id}"] {`), t.id);
+  assert.equal(tabOf('#settings'), 'settings');
 });

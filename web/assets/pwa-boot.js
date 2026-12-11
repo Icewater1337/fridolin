@@ -8,6 +8,11 @@
 // this tab (a first load right after signing in elsewhere has hung where
 // the second worked), then says why and offers a reload button.
 (function () {
+  // The saved theme, before the first paint (pwa/themes.js knows the ids; pwa.css ignores others).
+  try {
+    var theme = localStorage.getItem('fridolin.theme');
+    if (theme && /^[a-z]+$/.test(theme)) document.documentElement.setAttribute('data-pwa-theme', theme);
+  } catch (e) { /* storage blocked: the default theme */ }
   var TIMEOUT = 15000;
   var KEY = 'fridolinAppRetried';
   var done = false;

@@ -44,7 +44,7 @@ export function runLinks(text) {
 }
 
 /** The app's tabs, in the order the bar shows them. */
-export const TABS = /** @type {const} */ (['chat', 'runs', 'questions']);
+export const TABS = /** @type {const} */ (['chat', 'runs', 'questions', 'settings']);
 
 /** @typedef {typeof TABS[number]} Tab */
 

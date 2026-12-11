@@ -13,12 +13,16 @@ import { chatView } from './chat.js';
 import { runsView, liveRuns } from './runs.js';
 import { questionsView, liveQuestions } from './questions.js';
 import { pushButton } from './push.js';
+import { settingsView } from './settings.js';
+import { applyTheme, savedTheme } from './themes.js';
 
 /** @import { Tab } from './model.js' */
 
-const LABELS = { chat: 'Chat', runs: 'Runs', questions: 'Questions' };
-const ICONS = { chat: '💬', runs: '⏱', questions: '❓' };
-const VIEWS = { chat: chatView, runs: runsView, questions: questionsView };
+const LABELS = { chat: 'Chat', runs: 'Runs', questions: 'Questions', settings: 'Settings' };
+const ICONS = { chat: '💬', runs: '⏱', questions: '❓', settings: '⚙' };
+const VIEWS = { chat: chatView, runs: runsView, questions: questionsView, settings: settingsView };
+
+applyTheme(savedTheme(), { save: false }); // the meta tags; pwa-boot.js set the page's theme before it painted
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 

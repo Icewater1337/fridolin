@@ -1,6 +1,8 @@
 /* The Fridolin app (docs/APP.md), "Midnight": near-black navy, violet to
    pink accents, rounded cards. Its own tokens, so the dashboard's theme
-   (assets/css) stays as it is. Bottom tabs on a phone; three panes from
+   (assets/css) stays as it is. The other themes (Light, Fridolin, Fox) only
+   override the tokens, at the end of this file; the Settings tab picks one
+   (pwa/themes.js) and the page's data-pwa-theme says which is on. Bottom tabs on a phone; three panes from
    1100px, two from 760px. */
 
 :root {
@@ -15,6 +17,17 @@
   --violet: #7c5cff;
   --pink: #ff4fa3;
   --accent: linear-gradient(135deg, var(--violet), var(--pink));
+  --on-accent: #fff; /* text on the accent */
+  --link: #b9a8ff;
+  --glow: #1b1450; /* the page's corner glow */
+  --bar: rgb(12 15 36 / 0.9); /* tab bar, side panes, composer */
+  --shadow: rgb(124 92 255 / 0.4);
+  --log-bg: #04050d;
+  --send: var(--accent); /* the send button */
+  --on-send: #fff;
+  --online: var(--ok); /* the DM's status dot */
+  --icon-filter: grayscale(1) brightness(1.4);
+  --focus: var(--violet);
   --ok: #3ddc97;
   --run: #6cb6ff;
   --bad: #ff6b81;
@@ -28,13 +41,13 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  background: radial-gradient(1200px 600px at 80% -10%, #1b1450 0%, transparent 60%), var(--bg);
+  background: radial-gradient(1200px 600px at 80% -10%, var(--glow) 0%, transparent 60%), var(--bg);
   color: var(--text);
   font: 15px/1.5 var(--font);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
-a { color: #b9a8ff; }
+a { color: var(--link); }
 button, input, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 .muted { color: var(--muted); }
@@ -51,24 +64,24 @@ button, input, textarea { font: inherit; color: inherit; }
 .pane-main { min-height: 0; display: flex; flex-direction: column; outline: none; }
 .tabbar {
   display: flex; justify-content: space-around; height: calc(var(--tabbar) + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom); background: rgb(12 15 36 / 0.92);
+  padding-bottom: env(safe-area-inset-bottom); background: var(--bar);
   border-top: 1px solid var(--line); backdrop-filter: blur(14px);
 }
 .tab {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   position: relative; color: var(--muted); text-decoration: none; font-size: 12px; font-weight: 600;
 }
-.tab-icon { font-size: 20px; line-height: 1; filter: grayscale(1) brightness(1.4); }
+.tab-icon { font-size: 20px; line-height: 1; filter: var(--icon-filter); }
 .tab.on { color: var(--text); }
 .tab.on .tab-icon { filter: none; }
 .tab.on::before { content: ""; position: absolute; top: 0; width: 36px; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent); }
 .badge {
   position: absolute; top: 8px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px;
-  border-radius: 9px; background: var(--pink); color: #fff; font-size: 11px; line-height: 18px; text-align: center;
+  border-radius: 9px; background: var(--pink); color: var(--on-accent); font-size: 11px; line-height: 18px; text-align: center;
 }
 
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; letter-spacing: 0.2px; }
-.brand-mark { width: 28px; height: 28px; border-radius: 9px; background: var(--accent); box-shadow: 0 6px 20px rgb(124 92 255 / 0.45); }
+.brand-mark { width: 28px; height: 28px; border-radius: 9px; background: var(--accent); box-shadow: 0 6px 20px var(--shadow); }
 .brand.big { font-size: 26px; }
 .brand.big .brand-mark { width: 40px; height: 40px; border-radius: 12px; }
 
@@ -77,7 +90,7 @@ button, input, textarea { font: inherit; color: inherit; }
   .tabbar { display: none; }
   .pane-left {
     display: flex; flex-direction: column; gap: 6px; padding: 20px 14px;
-    border-right: 1px solid var(--line); background: rgb(12 15 36 / 0.6); overflow-y: auto;
+    border-right: 1px solid var(--line); background: var(--bar); overflow-y: auto;
   }
   .side-tabs { display: flex; flex-direction: column; gap: 4px; margin: 18px 0 8px; }
   .side-tabs .tab { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 10px 12px; border-radius: var(--radius-s); font-size: 14px; }
@@ -87,12 +100,12 @@ button, input, textarea { font: inherit; color: inherit; }
 }
 @media (min-width: 1100px) {
   .app { grid-template-columns: 250px 1fr 300px; }
-  .pane-right { display: block; padding: 20px 16px; border-left: 1px solid var(--line); background: rgb(12 15 36 / 0.6); overflow-y: auto; }
+  .pane-right { display: block; padding: 20px 16px; border-left: 1px solid var(--line); background: var(--bar); overflow-y: auto; }
 }
 
 .side-head { margin: 14px 4px 6px; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
 .convo { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-s); background: var(--card); color: var(--text); text-decoration: none; }
-.convo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.convo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--online); box-shadow: 0 0 10px var(--online); }
 .convo-sub { margin-left: auto; font-size: 12px; color: var(--muted); }
 .view-head .push-btn { margin: 0 0 0 auto; padding: 5px 10px; font-size: 12px; }
 .push-btn { margin-top: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: transparent; color: var(--muted); cursor: pointer; text-align: left; }
@@ -114,7 +127,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .card.empty { text-align: center; color: var(--muted); }
 .empty { color: var(--muted); text-align: center; margin-top: 30px; }
 
-.chip { display: inline-block; padding: 2px 9px; border-radius: 999px; background: var(--card-2); border: 1px solid var(--line); font-size: 12px; color: #cfc6ff; text-decoration: none; }
+.chip { display: inline-block; padding: 2px 9px; border-radius: 999px; background: var(--card-2); border: 1px solid var(--line); font-size: 12px; color: var(--link); text-decoration: none; }
 .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
 .tone-ok, .st-approved, .st-answered { color: var(--ok); }
 .tone-running { color: var(--run); }
@@ -123,13 +136,13 @@ button, input, textarea { font: inherit; color: inherit; }
 .risk-irreversible { color: var(--bad); border-color: var(--bad); }
 
 button.primary, button.ghost, button.option { border-radius: var(--radius-s); padding: 9px 16px; font-weight: 600; cursor: pointer; }
-button.primary { border: 0; background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgb(124 92 255 / 0.35); }
+button.primary { border: 0; background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px var(--shadow); }
 button.ghost { border: 1px solid var(--line); background: transparent; }
-button.option { border: 1px solid var(--violet); background: rgb(124 92 255 / 0.12); }
+button.option { border: 1px solid var(--violet); background: color-mix(in srgb, var(--violet) 12%, transparent); }
 button.small { padding: 5px 10px; font-size: 13px; }
 button:disabled { opacity: 0.5; cursor: default; }
 .field { width: 100%; padding: 10px 12px; border-radius: var(--radius-s); border: 1px solid var(--line); background: var(--bg-2); resize: none; }
-.field:focus, button:focus-visible, a:focus-visible { outline: 2px solid var(--violet); outline-offset: 1px; }
+.field:focus, button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 /* Chat */
 .msgs { display: flex; flex-direction: column; gap: 10px; max-width: 860px; margin: 0 auto; }
@@ -138,14 +151,14 @@ button:disabled { opacity: 0.5; cursor: default; }
 .msg .bubble { padding: 10px 14px; border-radius: var(--radius); overflow-wrap: anywhere; }
 .msg .when { font-size: 11px; color: var(--muted); margin: 3px 8px 0; }
 .from-owner { align-self: flex-end; align-items: flex-end; }
-.from-owner .bubble { background: var(--accent); color: #fff; border-bottom-right-radius: 6px; }
+.from-owner .bubble { background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 6px; }
 .from-owner.sending { opacity: 0.6; }
 .from-brain { align-self: flex-start; }
 .from-brain .bubble { background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
 .from-other { align-self: center; max-width: 90%; }
 .from-other .bubble { background: transparent; border: 1px dashed var(--line); color: var(--muted); font-size: 13px; }
 .plain { white-space: pre-wrap; }
-.file { display: inline-block; margin-top: 4px; padding: 4px 10px; border-radius: 999px; background: rgb(255 255 255 / 0.12); font-size: 13px; }
+.file { display: inline-block; margin-top: 4px; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); font-size: 13px; }
 
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
@@ -172,17 +185,17 @@ button:disabled { opacity: 0.5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .typing span { animation: none; } }
 
 .asks { display: flex; flex-direction: column; gap: 10px; max-width: 860px; margin: 12px auto 0; }
-.composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: rgb(12 15 36 / 0.85); }
+.composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--bar); }
 .composer-text { flex: 1; max-height: 160px; }
 .composer-status { margin: 0; padding: 0 16px; font-size: 13px; color: var(--muted); }
 .composer-status:empty { display: none; }
 .icon-btn { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); cursor: pointer; font-size: 18px; }
-.icon-btn.send { border: 0; background: var(--accent); color: #fff; }
-.icon-btn.mic.recording { border-color: var(--pink); background: rgb(255 79 163 / 0.2); animation: pulse 1.2s infinite; }
-@keyframes pulse { 50% { box-shadow: 0 0 0 8px rgb(255 79 163 / 0.15); } }
+.icon-btn.send { border: 0; background: var(--send); color: var(--on-send); }
+.icon-btn.mic.recording { border-color: var(--pink); background: color-mix(in srgb, var(--pink) 20%, transparent); animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--pink) 15%, transparent); } }
 
 /* Questions */
-.ask { display: flex; flex-direction: column; gap: 10px; border-color: rgb(124 92 255 / 0.5); }
+.ask { display: flex; flex-direction: column; gap: 10px; border-color: color-mix(in srgb, var(--violet) 50%, transparent); }
 .ask-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ask-head .when { margin-left: auto; font-size: 12px; color: var(--muted); }
 .ask-text { margin: 0; font-size: 16px; font-weight: 600; white-space: pre-wrap; }
@@ -216,8 +229,72 @@ button:disabled { opacity: 0.5; cursor: default; }
 .run-error { color: var(--bad); }
 .run-meta { color: var(--muted); font-size: 12px; }
 .links { display: flex; flex-wrap: wrap; gap: 6px; }
-.log { max-height: 360px; overflow: auto; margin: 0; padding: 10px; border-radius: var(--radius-s); background: #04050d; font: 12px/1.45 var(--mono); white-space: pre-wrap; }
+.log { max-height: 360px; overflow: auto; margin: 0; padding: 10px; border-radius: var(--radius-s); background: var(--log-bg); font: 12px/1.45 var(--mono); white-space: pre-wrap; }
 
 /* Sign-in */
 .connect { margin: auto; width: min(380px, 100% - 32px); display: flex; flex-direction: column; gap: 14px; text-align: center; }
 .connect .brand { justify-content: center; }
+
+/* Themes. Midnight is :root above. Each of these only sets tokens. */
+
+/* Light: the same layout on white and soft lavender. */
+html[data-pwa-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f6fb; --bg-2: #eceef8; --card: #ffffff; --card-2: #eef0fa; --line: #d3d7ea;
+  --text: #1b1d36; --muted: #565a7e; --violet: #5b3fd6; --pink: #c42a80;
+  --ok: #12805a; --run: #1a62c4; --bad: #c12644;
+  --link: #4a2fbf; --glow: #e3e0fb; --bar: rgb(255 255 255 / 0.92);
+  --shadow: rgb(91 63 214 / 0.25); --log-bg: #eceef8; --icon-filter: grayscale(1) brightness(0.8);
+}
+
+/* Fridolin: the logo's colours (web/favicon.svg), dark: deep teal, the fox's orange and cream. */
+html[data-pwa-theme="fridolin"] {
+  color-scheme: dark;
+  --bg: #08201a; --bg-2: #0d2b24; --card: #11352c; --card-2: #17443a; --line: #25594b;
+  --text: #fff3e6; --muted: #a3c7ba; --violet: #ef7d2d; --pink: #ffa968;
+  --accent: linear-gradient(135deg, #e8712a, #f4954a);
+  --on-accent: #2b1d16; --on-send: #2b1d16;
+  --ok: #4fd1a5; --run: #7fd6ff; --bad: #ff8a80;
+  --link: #ffc089; --glow: #0f7b62; --bar: rgb(8 32 26 / 0.92);
+  --shadow: rgb(239 125 45 / 0.35); --log-bg: #041510;
+}
+
+/* Fox: a flat orange fox on a circuit board. Off-white, black lines and text, orange as the
+   accent, cyan for what is live (online dot, send, focus). Square-ish, high contrast. */
+html[data-pwa-theme="fox"] {
+  color-scheme: light;
+  --bg: #eeece8; --bg-2: #e4e1db; --card: #f9f7f3; --card-2: #e4e1db; --line: #111111;
+  --text: #111111; --muted: #4d4a45; --violet: #f57c1f; --pink: #f57c1f;
+  --accent: #f57c1f; --on-accent: #111111;
+  --send: #2ec4e6; --on-send: #111111; --online: #2ec4e6;
+  --ok: #0b7a52; --run: #0a7f99; --bad: #b3261e;
+  --link: #0a6f87; --glow: transparent; --bar: rgb(238 236 232 / 0.95);
+  --shadow: transparent; --log-bg: #e4e1db; --icon-filter: grayscale(1) brightness(0.3);
+  --focus: #2ec4e6;
+  --radius: 10px; --radius-s: 6px;
+}
+html[data-pwa-theme="fox"] .card, html[data-pwa-theme="fox"] .from-brain .bubble, html[data-pwa-theme="fox"] .from-owner .bubble,
+html[data-pwa-theme="fox"] .field, html[data-pwa-theme="fox"] .icon-btn,
+html[data-pwa-theme="fox"] button.ghost, html[data-pwa-theme="fox"] button.primary { border-width: 2px; border-style: solid; border-color: #111; }
+html[data-pwa-theme="fox"] .convo-dot { box-shadow: 0 0 0 3px rgb(46 196 230 / 0.35); }
+html[data-pwa-theme="fox"] .tab.on::before { background: #f57c1f; }
+html[data-pwa-theme="fox"] .brand-mark { border: 2px solid #111; }
+html[data-pwa-theme="fox"] .typing span { background: #2ec4e6; }
+
+/* Settings: the theme choices */
+.themes { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.theme-opt { display: flex; flex-direction: column; gap: 8px; text-align: left; padding: 12px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); cursor: pointer; }
+.theme-opt[aria-checked="true"] { border-color: var(--violet); }
+.theme-opt strong { font-size: 15px; }
+.theme-opt span.note { font-size: 13px; color: var(--muted); }
+.swatches { display: flex; gap: 0; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); height: 26px; }
+.swatches i { flex: 1; }
+
+/* Attachments */
+.attach-strip { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 12px 0; }
+.attach-strip:empty { display: none; }
+.attach-chip { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-size: 13px; max-width: 220px; }
+.attach-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-chip button { border: 0; background: transparent; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; }
+.thumb { display: block; max-width: min(240px, 100%); max-height: 240px; margin-top: 6px; border-radius: var(--radius-s); cursor: zoom-in; background: var(--bg-2); }
+.thumb.pending { width: 160px; height: 100px; }
