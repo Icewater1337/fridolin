@@ -49,8 +49,8 @@ ARG GH_VERSION=2.106.1
 WORKDIR /dl
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) gh_sha=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033 ;; \
-      arm64) gh_sha=5e8a0c51e1a8345f36bd0b8bb88604b6a5388df16f3ab3e3b9b6d794fa223a67 ;; \
+      amd64) gh_sha=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d ;; \
+      arm64) gh_sha=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024 ;; \
       *) echo "unsupported architecture ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 30 -o gh.tar.gz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${TARGETARCH}.tar.gz"; \
