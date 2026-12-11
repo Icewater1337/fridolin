@@ -55,6 +55,11 @@ type FrideInstanceConfig struct {
 	// Nodes are where it may run, by id or name; empty: any approved
 	// node that offers fride_host.
 	Nodes []string `json:"nodes,omitempty"`
+	// NativeNodes are the nodes, by id or name, where it may run as a
+	// native FrIDE with no VM (docs/NODES.md, "FrIDE instances without a
+	// VM"): empty for none, which is the default. A node must also declare
+	// and have approved fride_host with native.
+	NativeNodes []string `json:"native_nodes,omitempty"`
 	// MemoryMB is a fixed size; 0 lets the core decide at each start.
 	MemoryMB int `json:"memory_mb,omitempty"`
 	// IdleStopMinutes stops it after this long with no open thread and
@@ -107,8 +112,13 @@ func validateFrideInstances(in map[string]FrideInstanceConfig) error {
 		if !frideInstanceName.MatchString(name) || name == "native" {
 			return fmt.Errorf("fride.instances: %q is no instance name: a lower-case letter, then up to 23 lower-case letters, digits and dashes, and not \"native\"", name)
 		}
-		if len(f.Repos) > maxFrideInstanceList || len(f.Egress) > maxFrideInstanceList || len(f.Nodes) > maxFrideInstanceList {
+		if len(f.Repos) > maxFrideInstanceList || len(f.Egress) > maxFrideInstanceList || len(f.Nodes) > maxFrideInstanceList || len(f.NativeNodes) > maxFrideInstanceList {
 			return fmt.Errorf("fride.instances.%s: at most %d repos, egress hosts and nodes each", name, maxFrideInstanceList)
+		}
+		for _, n := range f.NativeNodes {
+			if strings.TrimSpace(n) == "" || strings.ContainsAny(n, "\t\r\n") {
+				return fmt.Errorf("fride.instances.%s.native_nodes: %q is no node id or name", name, n)
+			}
 		}
 		for _, r := range f.Repos {
 			if r == "" || strings.ContainsAny(r, " \t\r\n") {

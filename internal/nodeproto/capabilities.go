@@ -429,7 +429,7 @@ func Covers(approved, declared Capabilities) bool {
 	if declared.Host && !approved.Host || declared.Notify && !approved.Notify || declared.FullAccess && !approved.FullAccess || declared.Fride != nil && approved.Fride == nil {
 		return false
 	}
-	if declared.FrideHost != nil && approved.FrideHost == nil {
+	if declared.FrideHost != nil && (approved.FrideHost == nil || declared.FrideHost.Native && !approved.FrideHost.Native) {
 		return false
 	}
 	if declared.AndroidBuild != nil && approved.AndroidBuild == nil || declared.Update != nil && approved.Update == nil {
@@ -477,7 +477,8 @@ func (c Capabilities) Asked() Capabilities {
 		c.Fride = &FrideCap{}
 	}
 	if c.FrideHost != nil {
-		c.FrideHost = &FrideHostCap{}
+		// Native is what the owner approves: running with no VM.
+		c.FrideHost = &FrideHostCap{Native: c.FrideHost.Native}
 	}
 	if c.AndroidBuild != nil {
 		c.AndroidBuild = &AndroidBuildCap{}
@@ -509,7 +510,7 @@ func Intersect(declared, approved Capabilities) Capabilities {
 		f.Repos = slices.Clone(f.Repos)
 		out.Fride = &f
 	}
-	if declared.FrideHost != nil && approved.FrideHost != nil {
+	if declared.FrideHost != nil && approved.FrideHost != nil && (!declared.FrideHost.Native || approved.FrideHost.Native) {
 		out.FrideHost = declared.FrideHost.clone()
 	}
 	if declared.AndroidBuild != nil && approved.AndroidBuild != nil {
@@ -594,6 +595,10 @@ func (c Capabilities) Summary() string {
 	}
 	if h := c.FrideHost; h != nil {
 		switch {
+		case h.Native && !h.Ready:
+			parts = append(parts, "fride-host native (not ready)")
+		case h.Native:
+			parts = append(parts, fmt.Sprintf("fride-host native, no VM (%d instances)", len(h.Instances)))
 		case !h.Ready:
 			parts = append(parts, "fride-host (not ready)")
 		case h.NoLogin != "":

@@ -369,7 +369,7 @@ export default /** @satisfies {PageModule} */ ({
       const { cap, canStop } = v;
       const instances = cap.instances || [];
       return [
-        h('div', h('strong', 'FrIDE instances: '), cap.version ? `sbx ${cap.version}` : 'sbx', ' · ',
+        h('div', h('strong', 'FrIDE instances: '), cap.native ? h('span.warn-text', 'native, no VM (no network allowlist)') : (cap.version ? `sbx ${cap.version}` : 'sbx'), ' · ',
           cap.ready ? 'ready' : h('span.warn-text', cap.problem ? `not ready: ${cap.problem}` : 'not ready'),
           h('span.muted', ` · memory ${hostMemoryText(cap)}`)),
         cap.ready && cap.no_login ? h('div.warn-text', `No Claude login for its agents, so the core gives them no work: ${cap.no_login}`) : null,

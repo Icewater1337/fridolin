@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/manifest"
+	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/testutil"
 )
 
@@ -184,5 +185,63 @@ func TestRepoNodeLockdown(t *testing.T) {
 	// A no is allowed: it only narrows.
 	if _, err := h.b.answerRepoNode("app", a.ID, false, "owner"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+const nativeConfig = `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"news": "all", "instances": {
+	"listed": {"description": "may run natively on node-n", "native_nodes": ["node-n"]},
+	"unlisted": {"description": "no native_nodes"},
+	"fridolin": {"description": "fridolin", "native_nodes": ["node-n"], "nodes": ["node-s"]}
+}}}`
+
+// A native node (no VM) takes only the instances whose config lists it;
+// the audit says native or sandbox; a sandbox node is unchanged.
+func TestNativeInstanceNeedsOptIn(t *testing.T) {
+	t.Parallel()
+	optionsOf(t).waits.frideRetry = time.Hour
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	h := newServedHarness(t, nativeConfig)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	h.hostNative = true
+	n := h.fakeHostNode("node-n", addr, 32768, 16000, 6144)
+	h.hostNative = false
+
+	// Not listed: never placed there, and the reason names native_nodes.
+	reply := h.coreSays("go", step("fride_task", `{"message":"Go","instance":"unlisted"}`))
+	if !strings.Contains(reply, "runs instances natively (no VM)") || !strings.Contains(reply, "native_nodes") || len(instanceStarts(n, "unlisted")) != 0 {
+		t.Fatalf("an instance without native_nodes:\n%s", reply)
+	}
+	// Listed: it starts there, and the tool shows the mode.
+	reply = h.coreSays("go", step("fride_task", `{"message":"Go","instance":"listed"}`))
+	if !strings.Contains(reply, "Handed to FrIDE on node-n/listed") || len(instanceStarts(n, "listed")) != 1 {
+		t.Fatalf("an instance that lists the node:\n%s", reply)
+	}
+	if reply = h.coreSays("what runs", step("fride_instances", `{}`)); !strings.Contains(reply, `"mode": "native"`) {
+		t.Fatalf("fride_instances does not say native:\n%s", reply)
+	}
+	found := false
+	for _, l := range h.auditOf("fride_instance") {
+		found = found || strings.Contains(l["detail"].(string), "started on node-n ("+n.ID+") [native]")
+	}
+	if !found {
+		t.Fatalf("the audit does not say native: %v", h.auditOf("fride_instance"))
+	}
+}
+
+// A node approved without native that starts declaring it asks again: its
+// native part is not covered by the approval it has.
+func TestNativeHostNeedsItsOwnApproval(t *testing.T) {
+	t.Parallel()
+	approved := nodeproto.Capabilities{Host: true, FrideHost: &nodeproto.FrideHostCap{}}
+	native := nodeproto.Capabilities{Host: true, FrideHost: &nodeproto.FrideHostCap{Native: true, Ready: true}}
+	if nodeproto.Covers(approved.Asked(), native) {
+		t.Fatal("an approval of fride_host covers native")
+	}
+	if !nodeproto.Covers(native.Asked(), native) || !nodeproto.Covers(native.Asked(), approved) {
+		t.Fatal("an approval of native does not cover itself, or the sandbox mode")
+	}
+	if nodeproto.Intersect(native, approved.Asked()).FrideHost != nil {
+		t.Fatal("native is served before it is approved")
 	}
 }

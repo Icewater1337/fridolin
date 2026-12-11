@@ -219,12 +219,12 @@ func TestFrideInstances(t *testing.T) {
 		}
 	}
 	want := []string{
-		"work core brain ok: started on mini (" + mini.ID + ") with 6144 MB: FrIDE #1",
-		"fridolin core brain ok: started on mini (" + mini.ID + ") with 3072 MB, less than the 12288 MB asked: a heavy build",
-		"work dashboard ok: stopped on mini (" + mini.ID + "): stopped on the dashboard, with its open threads",
-		"work core brain ok: started on mini (" + mini.ID + ") with 6144 MB: FrIDE #1",
-		"work core brain ok: stopped on mini (" + mini.ID + "): the core brain asked",
-		"work dashboard ok: started on mini (" + mini.ID + ") with 3072 MB: started on the dashboard",
+		"work core brain ok: started on mini (" + mini.ID + ") [sandbox] with 6144 MB: FrIDE #1",
+		"fridolin core brain ok: started on mini (" + mini.ID + ") [sandbox] with 3072 MB, less than the 12288 MB asked: a heavy build",
+		"work dashboard ok: stopped on mini (" + mini.ID + ") [sandbox]: stopped on the dashboard, with its open threads",
+		"work core brain ok: started on mini (" + mini.ID + ") [sandbox] with 6144 MB: FrIDE #1",
+		"work core brain ok: stopped on mini (" + mini.ID + ") [sandbox]: the core brain asked",
+		"work dashboard ok: started on mini (" + mini.ID + ") [sandbox] with 3072 MB: started on the dashboard",
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("the audit:\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
