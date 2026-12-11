@@ -78,7 +78,10 @@ func TestBrainSessionRunsTheNodesClaudeWithTheCoresToken(t *testing.T) {
 		t.Fatalf("started: %+v", first)
 	}
 	run := readFakeBrain(t, fake)
-	sessDir := filepath.Join(a.brainsDir(), first.ID)
+	sessDir := filepath.Dir(run.Env["FRIDOLIN_BRAIN_INBOX"])
+	if filepath.Dir(sessDir) != a.brainsDir() {
+		t.Errorf("the session's files are in %s, not below %s", sessDir, a.brainsDir())
+	}
 	cfgFile := filepath.Join(sessDir, "mcp.json")
 	if want := append([]string{"--mcp-config", cfgFile}, start.Args...); !slices.Equal(run.Args, want) {
 		t.Errorf("args %q, want %q", run.Args, want)

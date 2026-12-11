@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/Icewater1337/fridolin/internal/claudecli"
 	"github.com/Icewater1337/fridolin/internal/fsx"
@@ -115,9 +117,6 @@ func (a *Agent) brainStart(p nodeproto.BrainStartParams) (any, *nodeproto.Error)
 	if err := p.Check(); err != nil {
 		return nil, nodeproto.Errorf(nodeproto.CodeBadRequest, "%v", err)
 	}
-	if fi, err := os.Stat(p.Folder); err != nil || !fi.IsDir() {
-		return nil, nodeproto.Errorf(nodeproto.CodeNotFound, "the brain's folder %s is not on this node", p.Folder)
-	}
 	// The node's own fridolin, which `fridolin node run` sets: the
 	// session's MCP server and hooks.
 	self := a.Executable
@@ -132,9 +131,11 @@ func (a *Agent) brainStart(p nodeproto.BrainStartParams) (any, *nodeproto.Error)
 
 	a.brains.mu.Lock()
 	a.brains.n++
-	id := fmt.Sprintf("%s-%d", p.Brain, a.brains.n)
+	n := a.brains.n
 	a.brains.mu.Unlock()
-	dir := filepath.Join(a.brainsDir(), id)
+	id := fmt.Sprintf("%s-%d", p.Brain, n)
+	// The session's files go in a folder named by the count alone.
+	dir := filepath.Join(a.brainsDir(), strconv.Itoa(n))
 	if err := os.MkdirAll(filepath.Join(dir, "inbox"), 0o700); err != nil {
 		return nil, nodeproto.Errorf(nodeproto.CodeFailed, "the session's folder: %v", err)
 	}
@@ -175,6 +176,10 @@ func (a *Agent) brainStart(p nodeproto.BrainStartParams) (any, *nodeproto.Error)
 	// The core's brain, in the owner's folder, as the owner: what full
 	// access is for (docs/NODES.md, "The brain on its node").
 	proc, err := claudecli.StartLive(context.Background(), claudecli.Spawn{Binary: claude, Args: args, Dir: p.Folder, Env: env})
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		_ = os.RemoveAll(dir)
+		return nil, nodeproto.Errorf(nodeproto.CodeNotFound, "the brain's folder %s is not on this node: %v", p.Folder, err)
+	}
 	if err != nil {
 		return fail("starting claude: %v", err)
 	}
@@ -229,25 +234,29 @@ func (a *Agent) brainFile(p nodeproto.BrainFileParams) (any, *nodeproto.Error) {
 	if s == nil {
 		return nil, nodeproto.Errorf(nodeproto.CodeNotFound, "no session %s on this node", p.ID)
 	}
-	path := filepath.Join(s.dir, "inbox", p.Name)
+	// Within the inbox, whatever the name: os.Root refuses a way out,
+	// a symlink's included.
+	inbox := filepath.Join(s.dir, "inbox")
+	root, err := os.OpenRoot(inbox)
+	if err != nil {
+		return nil, nodeproto.Errorf(nodeproto.CodeFailed, "the session's inbox: %v", err)
+	}
+	defer root.Close()
 	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	if p.Append {
 		flags = os.O_WRONLY | os.O_APPEND
 	}
-	f, err := os.OpenFile(path, flags, 0o600)
+	f, err := root.OpenFile(p.Name, flags, 0o600)
 	if err != nil {
 		return nil, nodeproto.Errorf(nodeproto.CodeFailed, "%s: %v", p.Name, err)
 	}
 	_, werr := f.Write(p.Data)
+	fi, serr := f.Stat()
 	cerr := f.Close()
-	if err := errors.Join(werr, cerr); err != nil {
+	if err := errors.Join(werr, serr, cerr); err != nil {
 		return nil, nodeproto.Errorf(nodeproto.CodeFailed, "%s: %v", p.Name, err)
 	}
-	fi, err := os.Stat(path)
-	if err != nil {
-		return nil, nodeproto.Errorf(nodeproto.CodeFailed, "%s: %v", p.Name, err)
-	}
-	return nodeproto.BrainFile{Path: path, Size: fi.Size()}, nil
+	return nodeproto.BrainFile{Path: filepath.Join(inbox, p.Name), Size: fi.Size()}, nil
 }
 
 // brainPATH is the session's PATH: the node's, after the places a user's
