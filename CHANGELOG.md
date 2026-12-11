@@ -105,6 +105,11 @@ for compatibility.
 
 ### Fixed
 
+- **The Fridolin app signs in from a shared link, also after the session
+  ended, and no longer shows the sign-in form again for a used link.**
+  "Try again" on the offline page reloads the app, and opening the app
+  again while it is up tries the saved address once more. (Part of the
+  0.15 build, which no one has installed yet, so no version bump.)
 - **Shared contact cards keep their numbers.** A card from an iPhone
   writes its numbers as grouped vCard lines (`item1.TEL:…`), which the
   brain got without the numbers, or not at all when the card had no
