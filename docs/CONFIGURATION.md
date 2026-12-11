@@ -1990,6 +1990,7 @@ and dashes; `native` is the node's own FrIDE and taken.
 | `identities` | none | The git identities it gets, `github` and `gitlab` ([CONNECTIONS.md](CONNECTIONS.md#gitlab)); only these reach it, as placeholders that sbx's proxy swaps for the tokens on the node |
 | `egress` | | Hosts it may reach beyond its baseline: its AI provider, its identities' hosts, Go's proxy, npm and Docker Hub |
 | `nodes` | any | Where it may run, by node id or name; empty: any approved node that offers `fride_host` |
+| `native_nodes` | none | Nodes (id or name) where it may run as a native FrIDE with **no VM and no network allowlist**: weaker isolation, your explicit choice, never on by default. The node must also declare `fride_host` with `native` and you must have approved it ([NODES.md](NODES.md#fride-instances-without-a-vm)) |
 | `memory_mb` | `0` | A fixed memory size, 2048 to 65536; `0`: the core decides at each start from the task and the node's free memory |
 | `idle_stop_minutes` | `0` | It stops after this long with no open thread and no news: `0` is 30 minutes, `-1` never |
 | `core_login` | `false` | Lend the core's Claude token (`CLAUDE_CODE_OAUTH_TOKEN` in the core's environment) to its agents with each start, so that a node needs no token of its own ([NODES.md](NODES.md#the-claude-login)). The token then sits in the instance's VM, as a node's own would |
