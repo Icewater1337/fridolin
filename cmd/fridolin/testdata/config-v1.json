@@ -235,6 +235,7 @@
   "fride": {
     "news": "all",
     "failover_minutes": 90,
+    "node_priority": ["node-a", "node-b"],
     "instances": {
       "work": {
         "description": "work repositories",

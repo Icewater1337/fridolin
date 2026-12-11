@@ -1962,6 +1962,21 @@ another node that can take it, in minutes: `0` (default) is 60, `-1`
 never, at most 10080 (a week). The work resumes there from its pushed
 branch ([NODES.md](NODES.md#failover)).
 
+### `fride.node_priority`
+
+The order in which coding work looks for a node: a list of node ids,
+names or tags, the first one first. Empty (default) keeps the old rule:
+the node with the most room. A node not named comes after the named ones,
+the one with the most room first. A node that is offline, not ready
+(`fride_host`), not allowed for the instance or without room for the
+size is skipped, so the list can name a machine that is often off or
+cannot host sandboxes. Nothing running is moved
+([NODES.md](NODES.md#node-priority)).
+
+```json
+"fride": { "node_priority": ["node-a", "node-b", "node-c"] }
+```
+
 ### `fride.instances`
 
 The FrIDE instances the core brain may start on its nodes, by name:

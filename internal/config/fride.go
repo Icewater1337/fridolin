@@ -22,6 +22,26 @@ type FrideConfig struct {
 	// long to another that can take it (docs/NODES.md, "Failover"): 0
 	// takes FrideFailoverDefault, -1 never moves it.
 	FailoverMinutes int `json:"failover_minutes,omitempty"`
+	// NodePriority is the order in which coding work looks for a node, by
+	// id, name or tag (docs/NODES.md, "Node priority"); nodes it does not
+	// name come after, the one with the most room first.
+	NodePriority []string `json:"node_priority,omitempty"`
+}
+
+// maxFrideNodePriority bounds fride.node_priority.
+const maxFrideNodePriority = 64
+
+// validateFrideNodePriority reports what is wrong with fride.node_priority.
+func validateFrideNodePriority(in []string) error {
+	if len(in) > maxFrideNodePriority {
+		return fmt.Errorf("fride.node_priority: at most %d entries", maxFrideNodePriority)
+	}
+	for _, n := range in {
+		if strings.TrimSpace(n) == "" || strings.ContainsAny(n, " \t\r\n") {
+			return fmt.Errorf("fride.node_priority: %q is no node id, name or tag", n)
+		}
+	}
+	return nil
 }
 
 // FrideFailoverDefault is how long a node with FrIDE work is offline
