@@ -2,7 +2,7 @@
 // chat as on WhatsApp. Typed messages and voice messages go in as the
 // owner's; asks pending in the chat show as buttons.
 
-import { post } from '../app/api.js';
+import { blobUrl, download, post, upload } from '../app/api.js';
 import { resource } from '../app/resources.js';
 import { markdownNodes } from '../components/markdown.js';
 import { h, mount, reconcile } from '../lib/dom.js';
@@ -17,12 +17,33 @@ import { askCard } from './questions.js';
 // in the app yet: they stay text.
 const LINKS = { page: () => '#chat', file: () => '#chat', image: () => '' };
 
+const mediaPath = (/** @type {string} */ name) => `/api/app/media/${encodeURIComponent(name)}`;
+
+/** Thumbnails already fetched, by file name: the chat polls, so a bubble is built again and again. @type {Map<string, Promise<string>>} */
+const thumbs = new Map();
+
+/**
+ * A sent picture as a thumbnail (its bytes come signed in, as a blob).
+ * @param {string} name
+ */
+function thumb(name) {
+  const img = h('img.thumb.pending', { alt: name, loading: 'lazy' });
+  let url = thumbs.get(name);
+  if (!url) { url = blobUrl(mediaPath(name)); thumbs.set(name, url); }
+  url.then((u) => { img.src = u; img.classList.remove('pending'); }, () => { thumbs.delete(name); img.replaceWith(h('span.file', `📎 ${name}`)); });
+  return img;
+}
+
 /**
  * A line of the chat.
  * @param {AppChatLine} l
  */
 function bubble(l) {
-  const files = (l.files || []).map((f) => h('span.file', f.voice ? '🎤 Voice message' : `📎 ${f.name}`));
+  const files = (l.files || []).map((f) => {
+    if (f.voice) return h('span.file', '🎤 Voice message');
+    if (f.image) return thumb(f.name);
+    return h('button.file', { type: 'button', title: 'Download', onclick: () => download(mediaPath(f.name), f.name).catch(() => {}) }, `📎 ${f.name}`);
+  });
   const body = l.who === 'brain' && l.doc ? h('div.md', markdownNodes(l.doc, LINKS)) : h('div.plain', l.text);
   return h(`div.msg.from-${l.who}`, h('div.bubble', l.text ? body : null, files), h('time.when', { datetime: l.at, title: l.at }, relTime(l.at)));
 }
@@ -45,7 +66,27 @@ export function chatView(root) {
   const text = h('textarea.field.composer-text', { rows: 1, placeholder: 'Message Fridolin', 'aria-label': 'Message' });
   const send = h('button.icon-btn.send', { type: 'submit', 'aria-label': 'Send' }, '➤');
   const mic = h('button.icon-btn.mic', { type: 'button', 'aria-label': 'Record a voice message' }, '🎤');
-  const form = h('form.composer', { onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); say(); } }, mic, text, send);
+  const clip = h('button.icon-btn.clip', { type: 'button', 'aria-label': 'Attach a picture or file' }, '📎');
+  const picker = h('input', { type: 'file', multiple: true, hidden: true });
+  const strip = h('div.attach-strip');
+  const form = h('form.composer', { onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); say(); } }, clip, picker, mic, text, send);
+
+  /** Files chosen and not sent yet. @type {File[]} */
+  let queued = [];
+  function showQueued() {
+    mount(strip, queued.map((f) => h('div.attach-chip', h('span', f.name),
+      h('button', { type: 'button', 'aria-label': `Remove ${f.name}`, onclick: () => { queued = queued.filter((q) => q !== f); showQueued(); } }, '×'))));
+  }
+  clip.addEventListener('click', () => picker.click());
+  picker.addEventListener('change', () => { queued.push(...Array.from(picker.files || [])); picker.value = ''; showQueued(); });
+  // A picture pasted into the box (a screenshot on a desktop) is attached too.
+  text.addEventListener('paste', (e) => {
+    const pasted = Array.from(e.clipboardData?.files || []);
+    if (!pasted.length) return;
+    e.preventDefault();
+    queued.push(...pasted.map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], `pasted-${Date.now()}-${i}.${f.type.split('/')[1] || 'png'}`, { type: f.type }))));
+    showQueued();
+  });
 
   text.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); say(); }
@@ -56,6 +97,7 @@ export function chatView(root) {
   let sent = [];
   async function say() {
     const t = text.value.trim();
+    if (queued.length) return sayFiles(t);
     if (!t) return;
     text.value = '';
     text.style.height = 'auto';
@@ -70,6 +112,29 @@ export function chatView(root) {
       text.value = t;
       showPending();
       status.textContent = errorMessage(e);
+    }
+  }
+  let uploading = false;
+  /** @param {string} t */
+  async function sayFiles(t) {
+    if (uploading) return;
+    const files = queued;
+    uploading = true;
+    send.disabled = true;
+    status.textContent = `Sending ${files.length === 1 ? files[0].name : `${files.length} files`}…`;
+    try {
+      await upload('/api/app/attach', files, { fields: { text: t } });
+      queued = [];
+      showQueued();
+      text.value = '';
+      text.style.height = 'auto';
+      status.textContent = '';
+      chat.refresh();
+    } catch (e) {
+      status.textContent = errorMessage(e);
+    } finally {
+      uploading = false;
+      send.disabled = false;
     }
   }
   function showPending() {
@@ -96,7 +161,7 @@ export function chatView(root) {
     toBottom(false);
   }, 2500);
 
-  mount(root, h('section.view.chat', h('header.view-head', title, sub), scroller, status, form));
+  mount(root, h('section.view.chat', h('header.view-head', title, sub), scroller, status, strip, form));
   requestAnimationFrame(() => toBottom(true));
   return () => { unfollow(); recorder.stop(); };
 }

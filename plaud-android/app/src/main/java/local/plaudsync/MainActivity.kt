@@ -6,7 +6,14 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
+import android.webkit.ValueCallback
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import java.io.File
 import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
@@ -35,6 +42,9 @@ class MainActivity : Activity() {
     private var origin: String? = null
     private var micRequest: PermissionRequest? = null
     private lateinit var updateBanner: TextView
+    /** The web app's file input, waiting for the person to choose (a picture, a file, the camera). */
+    private var chooser: ValueCallback<Array<Uri>>? = null
+    private var cameraFile: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +73,7 @@ class MainActivity : Activity() {
             offer(link)
             setIntent(Intent(Intent.ACTION_MAIN))
         }
+        if (savedInstanceState == null) shareFiles(intent)
         // Notifications for the NotePin's service and, later, for questions.
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
@@ -73,6 +84,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         val link = linkOf(intent)
         val o = origin
+        if (shareFiles(intent)) return
         when {
             link != null -> offer(link)
             o != null && intent.hasExtra(EXTRA_TAB) -> web?.loadUrl(AppLink(o, null).url(tabOf(intent))) ?: showWeb(AppLink(o, null).url(tabOf(intent)))
@@ -111,6 +123,47 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         val w = web
         if (w != null && w.canGoBack()) w.goBack() else super.onBackPressed()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQ_FILES) return super.onActivityResult(requestCode, resultCode, data)
+        val cb = chooser ?: return
+        chooser = null
+        val photo = cameraFile?.takeIf { it.length() > 0 }
+        val picked: Array<Uri>? = when {
+            resultCode != RESULT_OK -> null
+            // The camera's picture is in the file we named; the gallery and files give their own.
+            data?.data == null && data?.clipData == null -> photo?.let { arrayOf(FileProvider.getUriForFile(this, "$packageName.logs", it)) }
+            else -> WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+        }
+        cameraFile = null
+        cb.onReceiveValue(picked)
+    }
+
+    /**
+     * A picture or file shared to the app (the share sheet) goes to the chat as a message, as the
+     * web app's paperclip sends one. Returns whether [intent] carried files.
+     */
+    private fun shareFiles(intent: Intent?): Boolean {
+        val uris = sharedUris(intent)
+        if (uris.isEmpty()) return false
+        val o = origin
+        if (o == null) {
+            Toast.makeText(this, "Connect to Fridolin first, then share again.", Toast.LENGTH_LONG).show()
+            return true
+        }
+        val caption = intent?.getStringExtra(Intent.EXTRA_TEXT)
+        Toast.makeText(this, "Sending to Fridolin…", Toast.LENGTH_SHORT).show()
+        val app = applicationContext
+        Thread {
+            val problem = Attach.send(app, o, uris, caption)
+            runOnUiThread {
+                Toast.makeText(this, problem ?: "Sent to Fridolin.", Toast.LENGTH_LONG).show()
+                if (problem == null) web?.evaluateJavascript("location.hash='#chat'", null)
+            }
+        }.start()
+        return true
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -208,6 +261,29 @@ class MainActivity : Activity() {
                 }
             }
 
+            // The web app's paperclip: a picture from the gallery, the camera, or any file.
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
+                val o = origin
+                if (o == null || !AppLink.sameOrigin(view.url, o)) { callback.onReceiveValue(null); return true }
+                chooser?.onReceiveValue(null)
+                chooser = callback
+                val pick = params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                val file = File(File(cacheDir, "shared").apply { mkdirs() }, "camera-${System.currentTimeMillis()}.jpg")
+                cameraFile = file
+                val camera = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                    .putExtra(MediaStore.EXTRA_OUTPUT, FileProvider.getUriForFile(this@MainActivity, "$packageName.logs", file))
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val ask = Intent.createChooser(pick, "Attach").putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(camera))
+                return try {
+                    startActivityForResult(ask, REQ_FILES)
+                    true
+                } catch (e: Exception) {
+                    chooser = null
+                    callback.onReceiveValue(null)
+                    true
+                }
+            }
+
             override fun onPermissionRequestCanceled(request: PermissionRequest) {
                 if (micRequest == request) micRequest = null
             }
@@ -281,6 +357,7 @@ class MainActivity : Activity() {
         private const val KEY_ORIGIN = "origin"
         private const val REQ_MIC = 2
         private const val REQ_NOTIFY = 3
+        private const val REQ_FILES = 4
         // The key web/assets/app/api.js keeps the session's binding under.
         private const val BINDING_JS = "(function(){try{return localStorage.getItem('fridolin.session')}catch(e){return null}})()"
         /** The web app's tab to open (chat, runs, questions), for a notification. */
@@ -294,6 +371,13 @@ class MainActivity : Activity() {
             Intent.ACTION_SEND -> AppLink.parse(intent.getStringExtra(Intent.EXTRA_TEXT))
             Intent.ACTION_VIEW -> AppLink.parse(intent.dataString)
             else -> null
+        }
+
+        /** The files a share carries (one, or several), the core refuses more than [Attach.MAX_FILES]. */
+        private fun sharedUris(intent: Intent?): List<Uri> = when (intent?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> emptyList()
         }
 
         private fun tabOf(intent: Intent?) =

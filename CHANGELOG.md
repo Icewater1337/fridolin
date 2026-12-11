@@ -10,6 +10,16 @@ for compatibility.
 
 ### Added
 
+- **App themes and attachments (Android app 0.16).** The Fridolin app has a
+  Settings tab with four themes, kept across restarts: Midnight (as
+  before), Light, Fridolin (the logo's teal and orange) and Fox (light,
+  off-white with black lines, orange and cyan). The chat takes pictures
+  (gallery or camera), screenshots and any file through a 📎 button, shows
+  sent pictures as thumbnails, and the Android share sheet sends to it. The
+  brain receives them as files, like WhatsApp media. New routes
+  `POST /api/app/attach` (at most 10 files, each up to `max_media_mb`) and
+  `GET /api/app/media/{name}` ([docs/APP.md](docs/APP.md)).
+
 - **`fride.node_priority`** sets the order in which coding work looks for a
   node (ids, names or tags); without it the node with the most room still
   takes it. See docs/NODES.md, "Node priority".

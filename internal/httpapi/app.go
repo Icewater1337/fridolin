@@ -2,8 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io"
+	"mime"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/webpush"
@@ -20,6 +25,15 @@ type AppAPI struct {
 	// Voice is POST /api/app/voice: a recording the owner sends in the DM,
 	// as a voice note; contentType is the recording's media type.
 	Voice func(ctx context.Context, contentType string, body io.Reader) error
+	// Attach is one file of POST /api/app/attach: it saves body under the
+	// media folder's incoming folder, as WhatsApp media is, and returns
+	// the path. name is the sender's; the bridge sanitizes it.
+	Attach func(ctx context.Context, name string, body io.Reader) (string, error)
+	// SayFiles hands the saved files, with the caption, to the owner's DM.
+	SayFiles func(ctx context.Context, text string, paths []string) error
+	// Media is GET /api/app/media/{name}: a file the chat received, by its
+	// name in the incoming folder. An apperr.NotFound for none.
+	Media func(ctx context.Context, name string) (*os.File, error)
 	// Questions is GET /api/app/questions.
 	Questions func(ctx context.Context) (AppQuestions, error)
 	// Answer is POST /api/app/questions/{id}: an apperr.NotFound for no
@@ -69,6 +83,9 @@ type AppChatLine struct {
 type AppFile struct {
 	Name  string `json:"name"`
 	Voice bool   `json:"voice,omitempty"`
+	// Image is true for a picture the chat can show as a thumbnail,
+	// from GET /api/app/media/{name}.
+	Image bool `json:"image,omitempty"`
 }
 
 // AppQuestions is GET /api/app/questions: what runs ask the owner,
@@ -107,6 +124,106 @@ const VoicePath = "/api/app/voice"
 // maxVoiceBytes bounds a recording: about half an hour of Opus.
 const maxVoiceBytes = 16 << 20
 
+// AttachPath takes the app's attachments: multipart, a text field and up
+// to maxAttachFiles file parts (CheckWrite). Each file is held to
+// max_media_mb, the whole request to MaxUploadBody.
+const AttachPath = "/api/app/attach"
+
+const (
+	maxAttachFiles = 10
+	maxAttachText  = 64 << 10
+)
+
+// ImageTypes are the pictures the chat shows inline, by extension: never
+// SVG, which can carry script.
+var ImageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+
+// attach answers POST /api/app/attach: nothing is handed to the brain
+// unless every part was saved.
+func (a *AppAPI) attach(w http.ResponseWriter, r *http.Request) {
+	mr, err := r.MultipartReader()
+	if err != nil {
+		WriteErr(w, http.StatusBadRequest, "send multipart/form-data")
+		return
+	}
+	var text string
+	var paths []string
+	for {
+		p, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			attachErr(w, err)
+			return
+		}
+		switch p.FormName() {
+		case "text":
+			b, err := io.ReadAll(io.LimitReader(p, maxAttachText))
+			if err != nil {
+				attachErr(w, err)
+				return
+			}
+			text = strings.TrimSpace(string(b))
+		case "file":
+			if len(paths) >= maxAttachFiles {
+				WriteErr(w, http.StatusUnprocessableEntity, "too many files: at most 10 in one message")
+				return
+			}
+			path, err := a.Attach(r.Context(), p.FileName(), p)
+			if err != nil {
+				attachErr(w, err)
+				return
+			}
+			paths = append(paths, path)
+		}
+	}
+	if text == "" && len(paths) == 0 {
+		WriteErr(w, http.StatusUnprocessableEntity, "nothing to send")
+		return
+	}
+	if err := a.SayFiles(r.Context(), text, paths); err != nil {
+		writeStatusErr(w, err)
+		return
+	}
+	WriteJSON(w, http.StatusAccepted, OperationResponse{Status: "sent"})
+}
+
+func attachErr(w http.ResponseWriter, err error) {
+	var mb *http.MaxBytesError
+	if errors.As(err, &mb) {
+		WriteErr(w, http.StatusRequestEntityTooLarge, "the upload is too large")
+		return
+	}
+	writeStatusErr(w, err)
+}
+
+// media answers GET /api/app/media/{name}: a picture inline, anything
+// else only as a download, and never sniffed into something else.
+func (a *AppAPI) media(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	f, err := a.Media(r.Context(), name)
+	if err != nil {
+		writeStatusErr(w, err)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		writeStatusErr(w, err)
+		return
+	}
+	h := w.Header()
+	if ct, ok := ImageTypes[strings.ToLower(filepath.Ext(name))]; ok {
+		h.Set("Content-Type", ct)
+	} else {
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	}
+	h.Set("Cache-Control", "private, max-age=3600")
+	http.ServeContent(w, r, "", st.ModTime(), f)
+}
+
 // Register adds the routes.
 func (a *AppAPI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/app/chat", func(w http.ResponseWriter, r *http.Request) {
@@ -142,6 +259,8 @@ func (a *AppAPI) Register(mux *http.ServeMux) {
 		}
 		WriteJSON(w, http.StatusAccepted, OperationResponse{Status: "sent"})
 	})
+	mux.HandleFunc("POST /api/app/attach", a.attach)
+	mux.HandleFunc("GET /api/app/media/{name}", a.media)
 	mux.HandleFunc("GET /api/app/questions", func(w http.ResponseWriter, r *http.Request) {
 		out, err := a.Questions(r.Context())
 		if err != nil {

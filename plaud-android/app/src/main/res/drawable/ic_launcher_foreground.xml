@@ -1,17 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The F of web/app/icon.svg, 44dp tall, centred in the 108dp canvas. -->
+<!-- The fox of web/favicon.svg (Fridolin's logo), centred in the adaptive icon's safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="0.15"
-        android:scaleY="0.15"
-        android:translateX="14.1"
-        android:translateY="11">
-        <path
-            android:fillColor="#070814"
-            android:pathData="M186,140h160v52H246v52h84v50h-84v98h-60z" />
+    <group android:translateX="22" android:translateY="22">
+        <path android:fillColor="#e8712a" android:pathData="M13,33 L11,7 L29,20z M51,33 L53,7 L35,20z" />
+        <path android:fillColor="#ffd2ad" android:pathData="M15.5,27 L14.5,13 L24.5,20.5z M48.5,27 L49.5,13 L39.5,20.5z" />
+        <path android:fillColor="#ef7d2d" android:pathData="M32,56C21,56 11.5,48 11,38 10.5,28 19,19 32,19S53.5,28 53,38C52.5,48 43,56 32,56z" />
+        <path android:fillColor="#fff3e6" android:pathData="M13.5,41C19.5,43 26,44.5 32,49.5 38,44.5 44.5,43 50.5,41 47.5,50 40.5,56 32,56S16.5,50 13.5,41z" />
+        <path android:fillColor="#2b1d16" android:pathData="M21.8,36 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0zM36.8,36 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0zM28.8,47 a3.2,2.3 0 1,0 6.4,0 a3.2,2.3 0 1,0 -6.4,0z" />
+        <path android:strokeColor="#2b1d16" android:strokeWidth="2.6" android:pathData="M17.9,36 a6.6,6.6 0 1,0 13.2,0 a6.6,6.6 0 1,0 -13.2,0z" />
+        <path android:strokeColor="#2b1d16" android:strokeWidth="2.6" android:pathData="M32.9,36 a6.6,6.6 0 1,0 13.2,0 a6.6,6.6 0 1,0 -13.2,0z" />
+        <path android:strokeColor="#2b1d16" android:strokeWidth="2.6" android:pathData="M31,35.5Q32,34 33,35.5" />
+        <path android:strokeColor="#3a4048" android:strokeWidth="3.6" android:pathData="M12.5,34C12.5,12 51.5,12 51.5,34" />
+        <path android:fillColor="#3a4048" android:pathData="M10.5,29.5 h1 a4,4 0 0 1 4,4 v5 a4,4 0 0 1 -4,4 h-1 a4,4 0 0 1 -4,-4 v-5 a4,4 0 0 1 4,-4zM52.5,29.5 h1 a4,4 0 0 1 4,4 v5 a4,4 0 0 1 -4,4 h-1 a4,4 0 0 1 -4,-4 v-5 a4,4 0 0 1 4,-4z" />
+        <path android:strokeColor="#3a4048" android:strokeWidth="2.2" android:pathData="M52,41.5C52,48.5 46,51 40.5,51" />
+        <path android:fillColor="#3a4048" android:pathData="M37.2,51 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0z" />
     </group>
 </vector>

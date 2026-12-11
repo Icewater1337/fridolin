@@ -3,11 +3,12 @@
 // pushes into a notification. The API is never cached: what it answers
 // is the bridge's live state.
 
-const CACHE = 'fridolin-app-v2';
+const CACHE = 'fridolin-app-v3';
 const SHELL = [
   '/app/', '/app/manifest.webmanifest', '/app/icon.svg', '/assets/pwa.css', '/assets/pwa-boot.js',
   '/assets/pwa/main.js', '/assets/pwa/model.js', '/assets/pwa/chat.js', '/assets/pwa/runs.js',
   '/assets/pwa/questions.js', '/assets/pwa/push.js',
+  '/assets/pwa/themes.js', '/assets/pwa/settings.js',
   '/assets/app/api.js', '/assets/app/router.js', '/assets/app/poll.js', '/assets/app/resources.js',
   '/assets/components/markdown.js', '/assets/components/toast.js', '/assets/lib/dom.js', '/assets/lib/errors.js',
   '/assets/lib/format.js', '/assets/lib/abort.js', '/assets/lib/schedules.js',
