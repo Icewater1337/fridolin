@@ -10,6 +10,10 @@ for compatibility.
 
 ### Added
 
+- **`fride.node_priority`** sets the order in which coding work looks for a
+  node (ids, names or tags); without it the node with the most room still
+  takes it. See docs/NODES.md, "Node priority".
+
 - **Plaud Sync becomes the Fridolin Android app.** Its next build (0.15)
   updates the Plaud Sync on the phone in place, as every update does (same
   package, signing key, pairing and settings; no reinstall, no re-pair). It

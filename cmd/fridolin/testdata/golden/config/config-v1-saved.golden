@@ -269,7 +269,11 @@
         "core_login": true
       }
     },
-    "failover_minutes": 90
+    "failover_minutes": 90,
+    "node_priority": [
+      "node-a",
+      "node-b"
+    ]
   },
   "connections": {
     "openai": {

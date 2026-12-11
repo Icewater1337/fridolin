@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Icewater1337/fridolin/internal/nodes"
 )
 
 func TestFrideTries(t *testing.T) {
@@ -113,6 +115,41 @@ func TestPlaceFrideInstance(t *testing.T) {
 			name: "the instance itself is never in the way", tries: []int{6144},
 			hosts: []frideHost{{ID: "a", FreeMB: 1000, Running: []frideGuest{{Name: "work", MemoryMB: 6144}}}},
 		},
+		{
+			name: "priority beats room", tries: []int{6144},
+			hosts: []frideHost{{ID: "a", FreeMB: 20000}, {ID: "b", FreeMB: 7000, Rank: 1}},
+			want:  frideSpot{Node: "b", MemoryMB: 6144}, ok: true,
+		},
+		{
+			name: "priority beats the sandbox", tries: []int{6144},
+			hosts: []frideHost{{ID: "a", FreeMB: 7000, Has: true, Rank: 2}, {ID: "b", FreeMB: 7000, Rank: 1}},
+			want:  frideSpot{Node: "b", MemoryMB: 6144}, ok: true,
+		},
+		{
+			name: "the sandbox breaks a tie within a rank", tries: []int{6144},
+			hosts: []frideHost{{ID: "a", FreeMB: 9000}, {ID: "b", FreeMB: 7000, Has: true}},
+			want:  frideSpot{Node: "b", MemoryMB: 6144}, ok: true,
+		},
+		{
+			name: "no room on the first: the next in the list", tries: []int{6144, 3072},
+			hosts: []frideHost{{ID: "a", FreeMB: 4000, Rank: 1}, {ID: "b", FreeMB: 7000, Rank: 2}, {ID: "c", FreeMB: 30000}},
+			want:  frideSpot{Node: "b", MemoryMB: 6144}, ok: true,
+		},
+		{
+			name: "unlisted nodes come last, the most room first", tries: []int{6144},
+			hosts: []frideHost{{ID: "a", FreeMB: 20000}, {ID: "b", FreeMB: 30000}, {ID: "c", FreeMB: 6200, Rank: 3}},
+			want:  frideSpot{Node: "c", MemoryMB: 6144}, ok: true,
+		},
+		{
+			name: "none of the list fits: the unlisted one with the most room", tries: []int{6144},
+			hosts: []frideHost{{ID: "a", FreeMB: 1000, Rank: 1}, {ID: "b", FreeMB: 9000}, {ID: "c", FreeMB: 8000}},
+			want:  frideSpot{Node: "b", MemoryMB: 6144}, ok: true,
+		},
+		{
+			name: "the full size elsewhere comes before a smaller size on the first", tries: []int{6144, 3072},
+			hosts: []frideHost{{ID: "a", FreeMB: 4000, Rank: 1}, {ID: "b", FreeMB: 7000}},
+			want:  frideSpot{Node: "b", MemoryMB: 6144}, ok: true,
+		},
 	} {
 		got, ok := placeFrideInstance("work", c.tries, c.hosts)
 		if ok != c.ok || got.Node != c.want.Node || got.MemoryMB != c.want.MemoryMB || got.Less != c.want.Less || !slices.Equal(got.Stop, c.want.Stop) {
@@ -133,5 +170,43 @@ func TestFrideNoRoom(t *testing.T) {
 	}
 	if got := frideNoRoom("work", []int{8192}, nil); !strings.HasSuffix(got, "(8192 MB): ") {
 		t.Errorf("a fixed memory: %s", got)
+	}
+}
+
+func TestFrideRank(t *testing.T) {
+	t.Parallel()
+	v := nodes.View{Node: &nodes.Node{ID: "id1", Name: "Node-A", Tags: []string{"big"}}}
+	for _, c := range []struct {
+		list []string
+		want int
+	}{
+		{nil, 0},
+		{[]string{"x", "node-a"}, 2},
+		{[]string{"BIG", "node-a"}, 1},
+		{[]string{"x", "id1"}, 2},
+		{[]string{"x", "y"}, 0},
+	} {
+		if got := frideRank(c.list, v); got != c.want {
+			t.Errorf("frideRank(%v) = %d, want %d", c.list, got, c.want)
+		}
+	}
+}
+
+// The reason placement gives says whether priority or room chose.
+func TestPlaceFrideInstanceWhy(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		hosts []frideHost
+		want  string
+	}{
+		{[]frideHost{{ID: "a", FreeMB: 7000, Rank: 2}}, "priority rank 2"},
+		{[]frideHost{{ID: "a", FreeMB: 7000}}, "no priority list"},
+		{[]frideHost{{ID: "a", FreeMB: 7000}, {ID: "b", FreeMB: 100, Rank: 1}}, "not in the priority list"},
+		{[]frideHost{{ID: "a", FreeMB: 100, Running: []frideGuest{{Name: "x", MemoryMB: 6144}}}}, "fallback"},
+	} {
+		got, _ := placeFrideInstance("work", []int{6144}, c.hosts)
+		if !strings.Contains(got.Why, c.want) {
+			t.Errorf("why = %q, want %q", got.Why, c.want)
+		}
 	}
 }

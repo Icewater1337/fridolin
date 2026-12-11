@@ -125,7 +125,11 @@
         ]
       }
     },
-    "news": "all"
+    "news": "all",
+    "node_priority": [
+      "node-a",
+      "node-b"
+    ]
   },
   "group_members": {
     "120363000000000000@g.us": [
