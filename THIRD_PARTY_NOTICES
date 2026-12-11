@@ -86,14 +86,14 @@ go.mau.fi/util v0.11.1 (MPL-2.0)
 go.mau.fi/whatsmeow v0.0.0-20261116172437-19d61352436f (MPL-2.0)
 go4.org/mem v0.0.0-20240501181205-ae6ca9944745 (Apache-2.0)
 go4.org/netipx v0.0.0-20231129151722-fdeea329fbba (BSD-3-Clause)
-golang.org/x/crypto v0.59.0 (BSD-3-Clause)
+golang.org/x/crypto v0.61.0 (BSD-3-Clause)
 golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 (BSD-3-Clause)
-golang.org/x/net v0.63.0 (BSD-3-Clause)
+golang.org/x/net v0.65.0 (BSD-3-Clause)
 golang.org/x/oauth2 v0.36.0 (BSD-3-Clause)
 golang.org/x/sync v0.25.0 (BSD-3-Clause)
 golang.org/x/sys v0.51.0 (BSD-3-Clause)
-golang.org/x/term v0.48.0 (BSD-3-Clause)
-golang.org/x/text v0.44.0 (BSD-3-Clause)
+golang.org/x/term v0.49.0 (BSD-3-Clause)
+golang.org/x/text v0.45.0 (BSD-3-Clause)
 golang.org/x/time v0.15.0 (BSD-3-Clause)
 golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 (MIT)
 golang.zx2c4.com/wireguard/windows v0.5.3 (MIT)
@@ -4741,7 +4741,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ==============================================================================
-golang.org/x/crypto v0.59.0: LICENSE
+golang.org/x/crypto v0.61.0: LICENSE
 ==============================================================================
 
 Copyright 2009 The Go Authors.
@@ -4807,7 +4807,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ==============================================================================
-golang.org/x/net v0.63.0: LICENSE
+golang.org/x/net v0.65.0: LICENSE
 ==============================================================================
 
 Copyright 2009 The Go Authors.
@@ -4939,7 +4939,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ==============================================================================
-golang.org/x/term v0.48.0: LICENSE
+golang.org/x/term v0.49.0: LICENSE
 ==============================================================================
 
 Copyright 2009 The Go Authors.
@@ -4972,7 +4972,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ==============================================================================
-golang.org/x/text v0.44.0: LICENSE
+golang.org/x/text v0.45.0: LICENSE
 ==============================================================================
 
 Copyright 2009 The Go Authors.
