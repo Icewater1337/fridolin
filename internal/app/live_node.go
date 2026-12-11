@@ -223,10 +223,14 @@ func (h *liveHost) launchOnNode(r *commandRunner, spec brain.RunSpec, s *liveSes
 	h.wg.Go(func() { h.watch(s) })
 	if stopped {
 		proc.Kill()
-		return errors.New("stopped while it started")
+		return errLiveStopped
 	}
 	return nil
 }
+
+// errLiveStopped is a session stopped while it started on its node, which
+// does not start here instead.
+var errLiveStopped = errors.New("stopped while it started")
 
 // liveNodeSettings are the --settings of a session on a node: the Stop hook
 // that brings each turn's answer, the PreToolUse hook that asks the owner

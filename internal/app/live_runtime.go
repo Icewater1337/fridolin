@@ -353,9 +353,15 @@ func (h *liveHost) start(r *commandRunner, spec brain.RunSpec, s *liveSession) {
 
 // launch starts the process of s for spec's brain.
 func (h *liveHost) launch(r *commandRunner, spec brain.RunSpec, s *liveSession) error {
-	if v, why := h.b.liveHostNode(spec.ID); v.Node != nil {
-		return h.launchOnNode(r, spec, s, v)
-	} else if why != "" {
+	v, why := h.b.liveHostNode(spec.ID)
+	if v.Node != nil {
+		err := h.launchOnNode(r, spec, s, v)
+		if err == nil || errors.Is(err, errLiveStopped) {
+			return err
+		}
+		why = err.Error()
+	}
+	if why != "" {
 		log.Printf("brain %s: the live session runs here, not on its node: %s", spec.ID, why)
 		h.mu.Lock()
 		s.hostNote = why
