@@ -273,6 +273,22 @@ export async function download(path, filename) {
 }
 
 /**
+ * An object URL for the bytes a GET of path answers with, signed in as the
+ * API's calls are (an <img src> would not be). The caller revokes it.
+ * Rejects with an ApiError.
+ * @param {string} path
+ */
+export async function blobUrl(path) {
+  /** @type {Record<string, string>} */
+  const headers = {};
+  const binding = sessionBinding();
+  if (binding) headers['X-Bridge-Session'] = binding;
+  const res = await fetch(path, { headers, credentials: 'same-origin' });
+  if (!res.ok) throw new ApiError(`Download failed (${res.status} ${res.statusText})`, res.status, null);
+  return URL.createObjectURL(await res.blob());
+}
+
+/**
  * GET path: resolves with what the bridge answers, typed by path where
  * types/api.d.ts knows it (GetResponse).
  * @template {string} P
@@ -324,11 +340,12 @@ export function qs(params) {
  * parsed JSON, rejects with an ApiError.
  * @param {string} path
  * @param {File[]} files
- * @param {{signal?: AbortSignal}} [options]
+ * @param {{signal?: AbortSignal, fields?: Record<string, string>}} [options] fields: text parts sent along
  * @returns {Promise<any>} the answer, which the caller knows the shape of
  */
-export async function upload(path, files, { signal } = {}) {
+export async function upload(path, files, { signal, fields = {} } = {}) {
   const body = new FormData();
+  for (const [k, v] of Object.entries(fields)) body.append(k, v);
   for (const f of files) body.append('file', f, f.name);
   /** @type {Record<string, string>} */
   const headers = { Accept: 'application/json', 'X-Bridge-Dashboard': '1' };

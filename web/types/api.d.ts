@@ -1318,6 +1318,8 @@ export interface ErrandLine {
 export interface AppFile {
   name: string;
   voice?: boolean;
+  /** A picture the chat shows as a thumbnail (GET /api/app/media/{name}). */
+  image?: boolean;
 }
 
 /** A line of the owner's DM (httpapi.AppChatLine). */
