@@ -194,3 +194,19 @@ func (n nativeDriver) output(t *testing.T, script string) ([]byte, error) {
 	}
 	return c.Output()
 }
+
+// A script's arguments arrive as data, whatever they hold.
+func TestNativeArgumentsAreData(t *testing.T) {
+	n, _ := nativeFixture(t)
+	odd := "a b'\"$(touch pwned);`x`"
+	n.sh(t, frideInstanceMkdirs, odd, "plain")
+	_, home, _ := n.home("fride-a")
+	for _, p := range []string{odd, "plain"} {
+		if _, err := os.Stat(filepath.Join(home, p)); err != nil {
+			t.Errorf("%q: %v", p, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "pwned")); err == nil {
+		t.Fatal("an argument ran as a command")
+	}
+}

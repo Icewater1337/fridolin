@@ -12,6 +12,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
@@ -137,34 +138,40 @@ func (n nativeDriver) command(ctx context.Context, sandbox string, argv []string
 	// Only what instanceOps runs: one of its own scripts under sh -c (the
 	// script is the constant that matched, the rest are its positional
 	// arguments, which the shell never runs), or tar of the history.
-	var c *exec.Cmd
+	// What runs is always one of the node's own scripts (a constant); the
+	// caller's arguments reach it as environment variables, which the
+	// prefix turns into positional parameters: they are data, never part
+	// of the command line.
+	var script string
+	var args []string
 	switch {
 	case len(argv) >= 4 && argv[0] == "sh" && argv[1] == "-c":
-		script, ok := knownNativeScript(argv[2])
+		k, ok := knownNativeScript(argv[2])
 		if !ok {
 			return nil, errors.New("native: not one of the node's own scripts")
 		}
-		args := append([]string{"-c", script}, argv[3:]...)
-		if ctx != nil {
-			c = exec.CommandContext(ctx, "sh", args...)
-		} else {
-			c = exec.Command("sh", args...)
-		}
+		script, args = k, argv[4:] // argv[3] is the script's $0
 	case argv[0] == "tar":
-		if ctx != nil {
-			c = exec.CommandContext(ctx, "tar", argv[1:]...)
-		} else {
-			c = exec.Command("tar", argv[1:]...)
-		}
+		script, args = nativeTarScript, argv[1:]
 	default:
 		return nil, fmt.Errorf("native: %q is not something a native instance runs", argv[0])
+	}
+	var c *exec.Cmd
+	if ctx != nil {
+		c = exec.CommandContext(ctx, "sh", "-c", nativeArgsPrefix+script, "fride-instance")
+	} else {
+		c = exec.Command("sh", "-c", nativeArgsPrefix+script, "fride-instance")
+	}
+	c.Env = append(c.Env, "FRIDE_ARGC="+strconv.Itoa(len(args)))
+	for i, a := range args {
+		c.Env = append(c.Env, "FRIDE_ARG"+strconv.Itoa(i+1)+"="+a)
 	}
 	return n.asUser(c, name, home)
 }
 
 // asUser has c run in the instance's home, with its environment, as its user.
 func (n nativeDriver) asUser(c *exec.Cmd, name, home string) (*exec.Cmd, error) {
-	c.Dir, c.Env = home, n.env(name, home)
+	c.Dir, c.Env = home, append(n.env(name, home), c.Env...)
 	if acct := nativeAccount(name); acct != "" {
 		u, err := user.Lookup(acct)
 		if err != nil {
@@ -486,3 +493,13 @@ func knownNativeScript(s string) (string, bool) {
 // frideInstancePrepareNative is prepare without the template's config,
 // which a native node has none of: it always sends its own.
 var frideInstancePrepareNative = strings.Replace(frideInstancePrepare, "t=/opt/fride/companion.json", "t=/nonexistent", 1)
+
+// nativeArgsPrefix turns FRIDE_ARGC and FRIDE_ARG1… into the positional
+// parameters a script reads.
+const nativeArgsPrefix = `set --; i=1; while [ "$i" -le "${FRIDE_ARGC:-0}" ]; do eval "set -- \"\$@\" \"\${FRIDE_ARG$i}\""; i=$((i + 1)); done
+`
+
+// nativeTarScript is tar with the arguments the history gives it.
+const nativeTarScript = `# fride-instance: tar
+exec tar "$@"
+`
