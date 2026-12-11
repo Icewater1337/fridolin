@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ import (
 // from WhatsApp, and the questions runs ask.
 
 func (b *App) newAppAPI() *httpapi.AppAPI {
-	return &httpapi.AppAPI{Chat: b.appChat, Say: b.appSay, Voice: b.appVoice, Questions: b.appQuestions, Answer: b.appAnswer, PushKey: b.appPushKey, Subscribe: b.appSubscribe}
+	return &httpapi.AppAPI{Chat: b.appChat, Say: b.appSay, Voice: b.appVoice, Attach: b.appAttach, SayFiles: b.appSayFiles, Media: b.appMedia, Questions: b.appQuestions, Answer: b.appAnswer, PushKey: b.appPushKey, Subscribe: b.appSubscribe}
 }
 
 // frideAskPrefix starts the id of a FrIDE thread's question in the app.
@@ -107,7 +108,8 @@ func appText(text string) (string, []httpapi.AppFile) {
 			continue
 		}
 		p = strings.TrimSuffix(p, "]")
-		files = append(files, httpapi.AppFile{Name: filepath.Base(p), Voice: isAudio(p)})
+		_, image := httpapi.ImageTypes[strings.ToLower(filepath.Ext(p))]
+		files = append(files, httpapi.AppFile{Name: filepath.Base(p), Voice: isAudio(p), Image: image})
 	}
 	return strings.Join(keep, "\n"), files
 }
@@ -176,6 +178,51 @@ func (b *App) appVoice(ctx context.Context, contentType string, body io.Reader) 
 		return err
 	}
 	return b.appInbound("", []string{path})
+}
+
+// appAttach answers one file of POST /api/app/attach: it is saved as a
+// WhatsApp attachment is, into the incoming folder under a sanitized name
+// and held to max_media_mb. The file's bytes are never logged.
+func (b *App) appAttach(ctx context.Context, name string, body io.Reader) (string, error) {
+	cfg := b.cfgs.Get()
+	if _, _, err := b.appOwner(); err != nil {
+		return "", err
+	}
+	in := mediaInboxAt(filepath.Join(cfg.MediaDir, mediafiles.IncomingDir))
+	path, err := in.Save(ctx, "attachment", name, 0, int64(cfg.MaxMediaMB)<<20, func(_ context.Context, f mediafiles.File) error {
+		_, err := io.Copy(f, body)
+		return err
+	})
+	if errors.Is(err, mediafiles.ErrTooLarge) {
+		return "", apperr.New(apperr.TooLarge, fmt.Sprintf("the file is over the limit of %d MB", cfg.MaxMediaMB))
+	}
+	return path, err
+}
+
+// appSayFiles hands the saved attachments, with the caption, to the DM
+// as one message, like WhatsApp media with a caption.
+func (b *App) appSayFiles(_ context.Context, text string, paths []string) error {
+	return b.appInbound(strings.TrimSpace(text), paths)
+}
+
+// appMedia answers GET /api/app/media/{name}: a regular file by its bare
+// name in the DM brain's inbox (where a message's files move once the
+// brain takes it) or still in the incoming folder; nothing else, so no
+// separators, no links, no other brain's files.
+func (b *App) appMedia(_ context.Context, name string) (*os.File, error) {
+	notFound := apperr.New(apperr.NotFound, "no such file")
+	br := b.brainMgr.DMBrain()
+	if br == nil || name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") {
+		return nil, notFound
+	}
+	media := b.cfgs.Get().MediaDir
+	for _, dir := range []string{filepath.Join(media, br.ID()), filepath.Join(media, mediafiles.IncomingDir)} {
+		p := filepath.Join(dir, name)
+		if st, err := os.Lstat(p); err == nil && st.Mode().IsRegular() {
+			return os.Open(p)
+		}
+	}
+	return nil, notFound
 }
 
 // inOwnerChat reports whether a was asked in the owner's DM, by a run

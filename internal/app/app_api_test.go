@@ -1,9 +1,16 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/textproto"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -92,6 +99,132 @@ func TestAppVoiceIsAVoiceNote(t *testing.T) {
 	}
 	if w := h.DoRaw("POST", "/api/app/voice", "audio/webm", make([]byte, 16<<20+1)); w.Code != 413 {
 		t.Errorf("a recording over 16 MiB: %d %s, want 413", w.Code, w.Body.String())
+	}
+}
+
+// attachForm is a POST /api/app/attach body: a caption and files, by the
+// name the sender gives them (raw, to try names a browser would not send).
+func attachForm(t *testing.T, text string, files map[string]string) (string, []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if text != "" {
+		_ = mw.WriteField("text", text)
+	}
+	for name, data := range files {
+		hdr := textproto.MIMEHeader{}
+		hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, name))
+		w, err := mw.CreatePart(hdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte(data))
+	}
+	_ = mw.Close()
+	return mw.FormDataContentType(), buf.Bytes()
+}
+
+// A picture sent from the app lands in the incoming folder like WhatsApp
+// media, reaches the DM as a message with files, shows as an image, and
+// the chat can fetch it back; a name that tries to leave the folder is
+// cut to its base.
+func TestAppAttachIsWhatsAppMedia(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, `{"max_media_mb": 1}`)
+	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
+	ct, body := attachForm(t, "my screenshot", map[string]string{"../../etc/shot.png": "png bytes"})
+	if w := h.DoRaw("POST", "/api/app/attach", ct, body); w.Code != 202 {
+		t.Fatalf("POST /api/app/attach: %d %s", w.Code, w.Body.String())
+	}
+	var c httpapi.AppChat
+	h.WaitFor("the picture in the app's chat", func() bool {
+		c = appChatOf(t, h)
+		for _, l := range c.Lines {
+			if l.Who == "owner" && len(l.Files) == 1 && l.Files[0].Image {
+				return true
+			}
+		}
+		return false
+	})
+	// Under the brain's inbox once it took the message, never above the media folder.
+	if got, err := os.ReadFile(filepath.Join(h.b.cfgs.Get().MediaDir, "main", "shot.png")); err != nil || string(got) != "png bytes" {
+		t.Fatalf("the saved file: %q, %v", got, err)
+	}
+	w := h.Do("GET", "/api/app/media/shot.png", nil)
+	if w.Code != 200 || w.Body.String() != "png bytes" || w.Header().Get("Content-Type") != "image/png" {
+		t.Errorf("GET media: %d %q %s", w.Code, w.Body.String(), w.Header().Get("Content-Type"))
+	}
+	// Another file is a download, never shown inline.
+	ct, body = attachForm(t, "", map[string]string{"page.html": "<script>1</script>"})
+	if w := h.DoRaw("POST", "/api/app/attach", ct, body); w.Code != 202 {
+		t.Fatalf("a file without caption: %d %s", w.Code, w.Body.String())
+	}
+	w = h.Do("GET", "/api/app/media/page.html", nil)
+	if w.Header().Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment") {
+		t.Errorf("an HTML file is served as %q, %q", w.Header().Get("Content-Type"), w.Header().Get("Content-Disposition"))
+	}
+	for _, name := range []string{"..%2Fconfig.json", "%2e%2e%2f%2e%2e%2fconfig.json", ".download-x", "missing.png"} {
+		if w := h.Do("GET", "/api/app/media/"+name, nil); w.Code != 404 && w.Code != 400 {
+			t.Errorf("GET media %q: %d, want 404", name, w.Code)
+		}
+	}
+}
+
+// The limits are the server's: a file over max_media_mb, too many files,
+// and nothing at all are refused, and the endpoint wants the same sign-in
+// and header as the chat.
+func TestAppAttachRefusals(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, `{"max_media_mb": 1}`)
+	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
+	ct, body := attachForm(t, "big", map[string]string{"big.bin": strings.Repeat("x", 1<<20+1)})
+	if w := h.DoRaw("POST", "/api/app/attach", ct, body); w.Code != 413 {
+		t.Errorf("a file over max_media_mb: %d %s, want 413", w.Code, w.Body.String())
+	}
+	if entries, _ := os.ReadDir(filepath.Join(h.b.cfgs.Get().MediaDir, ".incoming")); len(entries) != 0 {
+		t.Errorf("a refused file left %d files behind", len(entries))
+	}
+	many := map[string]string{}
+	for i := range 11 {
+		many[fmt.Sprintf("f%d.txt", i)] = "x"
+	}
+	ct, body = attachForm(t, "", many)
+	if w := h.DoRaw("POST", "/api/app/attach", ct, body); w.Code != 422 {
+		t.Errorf("11 files: %d, want 422", w.Code)
+	}
+	ct, body = attachForm(t, "", nil)
+	if w := h.DoRaw("POST", "/api/app/attach", ct, body); w.Code != 422 {
+		t.Errorf("an empty message: %d, want 422", w.Code)
+	}
+	if w := h.DoRaw("POST", "/api/app/attach", "application/json", []byte("{}")); w.Code != 400 && w.Code != 415 {
+		t.Errorf("JSON to attach: %d, want 400 or 415", w.Code)
+	}
+	ct, body = attachForm(t, "hi", map[string]string{"a.txt": "x"})
+	for name, mutate := range map[string]func(*http.Request){
+		"no token":  func(r *http.Request) { r.Header.Del("X-Bridge-Token") },
+		"bad token": func(r *http.Request) { r.Header.Set("X-Bridge-Token", "wrong") },
+	} {
+		r := httptest.NewRequest("POST", "http://"+h.listen+"/api/app/attach", bytes.NewReader(body))
+		r.Header.Set("Content-Type", ct)
+		r.Header.Set("X-Bridge-Dashboard", "1")
+		r.Header.Set("X-Bridge-Token", h.token())
+		mutate(r)
+		w := httptest.NewRecorder()
+		h.h.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Errorf("%s: %d, want 401", name, w.Code)
+		}
+	}
+	r := httptest.NewRequest("POST", "http://"+h.listen+"/api/app/attach", bytes.NewReader(body))
+	r.Header.Set("Content-Type", ct)
+	r.Header.Set("X-Bridge-Token", h.token())
+	w := httptest.NewRecorder()
+	h.h.ServeHTTP(w, r)
+	if w.Code != 403 {
+		t.Errorf("without the dashboard header: %d, want 403", w.Code)
+	}
+	if w := h.Do("GET", "/api/app/media/a.txt", nil, func(r *http.Request) { r.Header.Del("X-Bridge-Token") }); w.Code != 401 {
+		t.Errorf("media without a token: %d, want 401", w.Code)
 	}
 }
 
