@@ -134,25 +134,36 @@ func (n nativeDriver) command(ctx context.Context, sandbox string, argv []string
 	if _, err := os.Stat(home); err != nil {
 		return nil, fmt.Errorf("the instance %s has no home: %w", name, err)
 	}
-	// Only the programs instanceOps runs, each a literal: no caller names
-	// another.
-	var prog string
-	switch argv[0] {
-	case "sh":
-		prog = "sh"
-	case "tar":
-		prog = "tar"
-	case "git":
-		prog = "git"
-	default:
-		return nil, fmt.Errorf("native: %q is not a program a native instance runs", argv[0])
-	}
+	// Only what instanceOps runs: one of its own scripts under sh -c (the
+	// script is the constant that matched, the rest are its positional
+	// arguments, which the shell never runs), or tar of the history.
 	var c *exec.Cmd
-	if ctx != nil {
-		c = exec.CommandContext(ctx, prog, argv[1:]...)
-	} else {
-		c = exec.Command(prog, argv[1:]...)
+	switch {
+	case len(argv) >= 4 && argv[0] == "sh" && argv[1] == "-c":
+		script, ok := knownNativeScript(argv[2])
+		if !ok {
+			return nil, errors.New("native: not one of the node's own scripts")
+		}
+		args := append([]string{"-c", script}, argv[3:]...)
+		if ctx != nil {
+			c = exec.CommandContext(ctx, "sh", args...)
+		} else {
+			c = exec.Command("sh", args...)
+		}
+	case argv[0] == "tar":
+		if ctx != nil {
+			c = exec.CommandContext(ctx, "tar", argv[1:]...)
+		} else {
+			c = exec.Command("tar", argv[1:]...)
+		}
+	default:
+		return nil, fmt.Errorf("native: %q is not something a native instance runs", argv[0])
 	}
+	return n.asUser(c, name, home)
+}
+
+// asUser has c run in the instance's home, with its environment, as its user.
+func (n nativeDriver) asUser(c *exec.Cmd, name, home string) (*exec.Cmd, error) {
 	c.Dir, c.Env = home, n.env(name, home)
 	if acct := nativeAccount(name); acct != "" {
 		u, err := user.Lookup(acct)
@@ -388,7 +399,7 @@ func nativeArgv(argv []string) []string {
 		out[2] = frideInstancePairCodeNative
 	case strings.HasPrefix(argv[2], frideInstanceScriptPrefix+"prepare\n"):
 		// The node always sends the config; there is no template's.
-		out[2] = strings.Replace(argv[2], "t=/opt/fride/companion.json", "t=/nonexistent", 1)
+		out[2] = frideInstancePrepareNative
 	}
 	return out
 }
@@ -453,3 +464,25 @@ func (o instanceOps) nativeTokens(ctx context.Context, st *FrideInstanceState, i
 	}
 	return phs, nil
 }
+
+// knownNativeScript is the node's own script equal to s.
+func knownNativeScript(s string) (string, bool) {
+	for _, k := range frideInstanceScripts {
+		if s == k {
+			return k, true
+		}
+	}
+	for _, k := range []string{frideInstanceServeNative, frideInstancePairCodeNative, frideInstanceCredentialNative} {
+		if s == k {
+			return k, true
+		}
+	}
+	if s == frideInstancePrepareNative {
+		return frideInstancePrepareNative, true
+	}
+	return "", false
+}
+
+// frideInstancePrepareNative is prepare without the template's config,
+// which a native node has none of: it always sends its own.
+var frideInstancePrepareNative = strings.Replace(frideInstancePrepare, "t=/opt/fride/companion.json", "t=/nonexistent", 1)

@@ -65,7 +65,7 @@ func TestNativeInstanceLifecycle(t *testing.T) {
 	if !strings.Contains(out, "home="+home) {
 		t.Fatalf("the instance's home is not its own: %q (want %s)", out, home)
 	}
-	if env, _, _ := n.run(context.Background(), nil, nil, "exec", "fride-a", "sh", "-c", "env"); strings.Contains(string(env), "hunter2") || !strings.Contains(string(env), "FRIDE_BIN="+n.fride) {
+	if env, _ := n.output(t, "env"); strings.Contains(string(env), "hunter2") || !strings.Contains(string(env), "FRIDE_BIN="+n.fride) {
 		t.Fatalf("the node's environment reaches the instance, or FRIDE_BIN is missing:\n%s", env)
 	}
 	if list, _ := parseSbxList(n.list()); len(list) != 1 || list[0].Name != "fride-a" || list[0].Status != "stopped" {
@@ -137,8 +137,7 @@ func TestNativeTokensStayWhereFrideKeepsThem(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "github.token"), []byte(tok), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c, _ := n.command(context.Background(), "fride-a", []string{"sh", "-c", "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill"})
-	got, err := c.Output()
+	got, err := n.output(t, "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill")
 	if err != nil || !strings.Contains(string(got), "password="+tok) || !strings.Contains(string(got), "username=x-access-token") {
 		t.Fatalf("git credential fill: %v\n%s", err, got)
 	}
@@ -182,4 +181,16 @@ func TestNativeScriptsAreSwapped(t *testing.T) {
 	if got := nativeArgv(frideInstanceScript(frideInstancePrepare)); strings.Contains(got[2], "t=/opt/fride") {
 		t.Error("prepare still reads the template's config")
 	}
+}
+
+// output runs script as the instance's user, which command allows only
+// for the node's own scripts.
+func (n nativeDriver) output(t *testing.T, script string) ([]byte, error) {
+	t.Helper()
+	_, home, _ := n.home("fride-a")
+	c, err := n.asUser(exec.Command("sh", "-c", script), "a", home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.Output()
 }
