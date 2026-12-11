@@ -41,6 +41,6 @@ func (b *App) httpDeps(listen string, tailnetHosts map[string]bool) httpapi.Deps
 		GitHub:         b.newGitHubAPI,
 		Login:          b.newDashboardAuth().Login, Token: b.token, RequiresToken: b.requiresToken,
 		SignedIn: b.newDashboardAuth().SignedIn, API: b.apiMux, FilesRaw: b.newFilesAPI().TicketRaw,
-		Remote: tailnetHosts != nil, Hosts: tailnetHosts,
+		Remote: tailnetHosts != nil, Hosts: tailnetHosts, RemoteBrain: b.remoteBrainAPIHandler,
 	}
 }

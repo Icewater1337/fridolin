@@ -38,7 +38,7 @@ var imports = map[string][]string{
 	"internal/nodeproto":    nil,
 	"internal/provenance":   nil,
 	"internal/nodes":        {"internal/fsx", "internal/nodeproto"},
-	"internal/nodeagent":    {"internal/fsx", "internal/nodeproto", "internal/nodes", "internal/platform", "internal/testutil", "internal/hostsecrets", "internal/secretxfer"},
+	"internal/nodeagent":    {"internal/claudecli", "internal/fsx", "internal/nodeproto", "internal/nodes", "internal/platform", "internal/testutil", "internal/hostsecrets", "internal/secretxfer"},
 	"internal/tailnet":      nil,
 	"internal/access":       {"internal/chat", "internal/trigger"},
 	"internal/activity":     {"internal/history", "internal/textx"},

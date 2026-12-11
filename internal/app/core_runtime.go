@@ -639,7 +639,10 @@ func (b *App) tailnetIdentity(node tailnet.Node, next http.Handler) http.Handler
 		if first {
 			log.Printf("tailnet: %s reached the dashboard", id)
 		}
-		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		// The brain API of a session on a node (live_node.go) answers to the
+		// session's token alone, and what the session does is audited as it
+		// does it: a line for each of its calls would only bury the rest.
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || strings.HasPrefix(r.URL.Path, "/brain/") {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -134,7 +134,10 @@ func TestTailnetServesTheDashboardWithTheToken(t *testing.T) {
 		{"GET", host, "/api/status", "", nil, http.StatusUnauthorized},
 		{"GET", host, "/api/status", "", map[string]string{"X-Bridge-Token": tok}, 200},
 		{"POST", host, "/send", `{"jid":"15551234567@s.whatsapp.net","text":"hi"}`, map[string]string{"Content-Type": "application/json"}, http.StatusUnauthorized},
-		{"GET", host, "/brain/polls", "", nil, http.StatusNotFound},
+		// The brain API answers on the tailnet only to the token of a live
+		// session on a node: not to none, nor to the dashboard's.
+		{"GET", host, "/brain/polls", "", nil, http.StatusUnauthorized},
+		{"GET", host, "/brain/polls", "", map[string]string{"Authorization": "Bearer " + tok}, http.StatusUnauthorized},
 		{"POST", host, "/api/logout", "{}", map[string]string{"X-Bridge-Token": tok, "X-Bridge-Dashboard": "1", "Content-Type": "application/json"}, 200},
 	} {
 		if got := do(tc.method, tc.host, tc.path, tc.body, tc.hdr); got.StatusCode != tc.want {

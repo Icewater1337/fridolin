@@ -10,6 +10,18 @@ for compatibility.
 
 ### Added
 
+- **The brain on its node (`nodes.brain_hosts`).** A brain trusted with
+  full access can have its live session run on a node instead of the core's
+  container: natively, as the node's user, with the whole home folder and
+  that user's own Claude Code setup and tools. Fridolin's tools reach the
+  core over the tailnet, where the brain API now answers to such a session's
+  token (and no other). A `PreToolUse` hook (`fridolin live-guard`) asks the
+  owner before a risky step, as full access does for `node_exec`. While the
+  node cannot take the session, it runs in the container as before. New
+  node methods `brain.start`, `brain.status`, `brain.stop` and `brain.file`,
+  and the route `POST /brain/live/guard`. Update the node too. See
+  docs/NODES.md, "The brain on its node".
+
 - **App themes and attachments (Android app 0.16).** The Fridolin app has a
   Settings tab with four themes, kept across restarts: Midnight (as
   before), Light, Fridolin (the logo's teal and orange) and Fox (light,

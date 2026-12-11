@@ -194,7 +194,8 @@
       "mini": ["github"]
     },
     "full_access_brains": ["personal"],
-    "full_access_skip_approval": true
+    "full_access_skip_approval": true,
+    "brain_hosts": {"personal": "mini"}
   },
   "policy": {
     "max_runs_per_hour": 30,

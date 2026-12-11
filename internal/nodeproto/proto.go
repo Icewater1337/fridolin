@@ -399,7 +399,7 @@ const (
 )
 
 // Methods lists every method.
-var Methods = slices.Concat([]string{MethodExec, MethodExecPrograms, MethodFSList, MethodFSRead, MethodFSWrite, MethodHostInfo, MethodNotify}, FrideMethods, FrideHostMethods, AndroidMethods, BackupMethods, UpdateMethods, AgentMethods, TerminalMethods, CoreHostMethods)
+var Methods = slices.Concat([]string{MethodExec, MethodExecPrograms, MethodFSList, MethodFSRead, MethodFSWrite, MethodHostInfo, MethodNotify}, FrideMethods, FrideHostMethods, AndroidMethods, BackupMethods, UpdateMethods, AgentMethods, TerminalMethods, CoreHostMethods, BrainMethods)
 
 // ExecParams runs argv on the node.
 type ExecParams struct {

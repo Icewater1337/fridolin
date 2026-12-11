@@ -42,6 +42,9 @@ type runInfo struct {
 	// each (runTokens.replace), and the session's MCP server, started
 	// once, is not held to the run id it was started with.
 	Live bool
+	// Node is the node a live session runs on (live_node.go), whose token
+	// alone the tailnet listener serves the brain API to; "" here.
+	Node string
 	// OwnerGitHub is the brain's own GitHub grant (brain.json's github),
 	// which the run gets only when it answers the owner (githubGrantOf).
 	OwnerGitHub *chat.GitHubGrant
@@ -106,7 +109,7 @@ func (rt *runTokens) replace(tok string, run runInfo) bool {
 	if !ok || !old.Live {
 		return false
 	}
-	run.Live, run.Brain = true, old.Brain
+	run.Live, run.Brain, run.Node = true, old.Brain, old.Node
 	run.Message.Done = nil
 	rt.brains[sum] = run
 	return true

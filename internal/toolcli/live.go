@@ -111,6 +111,56 @@ func LiveTurnEnd(ctx context.Context, stdin io.Reader, t IO) int {
 	return 0
 }
 
+// LiveGuard is `fridolin live-guard`, the PreToolUse hook of a live session
+// that runs on a node (docs/NODES.md, "The brain on its node"): Claude Code
+// runs it before each call of a tool its matcher names, with the hook's
+// JSON on stdin, and it asks the bridge whether the call may go ahead,
+// which may wait for the owner's yes. It answers with the hook's JSON on
+// stdout. With no sandbox around the session, a guard that cannot ask the
+// bridge refuses: the call does not go ahead unchecked.
+func LiveGuard(ctx context.Context, stdin io.Reader, t IO) int {
+	deny := func(reason string) int {
+		writeGuardDecision(t.Stdout, "deny", reason)
+		return 0
+	}
+	var hook struct {
+		Tool  string          `json:"tool_name"`
+		Input json.RawMessage `json:"tool_input"`
+	}
+	if err := json.NewDecoder(io.LimitReader(stdin, 16<<20)).Decode(&hook); err != nil {
+		return deny("Fridolin's guard could not read this call (" + err.Error() + "), so it does not go ahead.")
+	}
+	c, err := BrainClientFor(t)
+	if err != nil {
+		return deny("Fridolin's guard cannot reach the bridge (" + err.Error() + "), so this call does not go ahead. Say so in your reply.")
+	}
+	// The owner may take a while to answer a poll: the bridge waits for
+	// them up to a little less than the hook's own time.
+	c.http.Timeout = 190 * time.Second
+	var out struct {
+		Decision string `json:"decision"`
+		Reason   string `json:"reason"`
+	}
+	if err := c.call(ctx, http.MethodPost, "/brain/live/guard", map[string]any{"tool_name": hook.Tool, "tool_input": hook.Input}, &out); err != nil {
+		return deny("Fridolin's guard could not check this call (" + err.Error() + "), so it does not go ahead. Say so in your reply.")
+	}
+	if out.Decision != "allow" {
+		return deny(out.Reason)
+	}
+	// Nothing to say: the call goes on as it would without the hook, held
+	// to the user's own permission rules. An "allow" would skip those.
+	return 0
+}
+
+// writeGuardDecision writes a PreToolUse hook's answer.
+func writeGuardDecision(w io.Writer, decision, reason string) {
+	out := map[string]any{"hookEventName": "PreToolUse", "permissionDecision": decision}
+	if reason != "" {
+		out["permissionDecisionReason"] = reason
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"hookSpecificOutput": out})
+}
+
 // liveTag is the opening of the <channel> block Claude Code wraps a message
 // of the bridge's in, as the start of what the model is given. A message's
 // own text cannot pass for it, nor can a tool's result, which is no text.

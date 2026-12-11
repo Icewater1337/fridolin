@@ -283,7 +283,8 @@
           }
         },
         "full_access_brains": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"}, "description": "The brains, by id, trusted with full access on the nodes that offer it (fridolin node full-access on, approved by the owner): any command through node_exec and terminals without the sandbox. Empty (default) trusts none."},
-        "full_access_skip_approval": {"type": "boolean", "description": "Turn off the approval poll before a trusted brain's full-access command that looks destructive or touches secrets (sudo, rm -r, protected paths such as ~/.ssh). Default false: it asks."}
+        "full_access_skip_approval": {"type": "boolean", "description": "Turn off the approval poll before a trusted brain's full-access command that looks destructive or touches secrets (sudo, rm -r, protected paths such as ~/.ssh). Default false: it asks."},
+        "brain_hosts": {"type": "object", "propertyNames": {"pattern": "^[a-z0-9][a-z0-9_-]{0,39}$"}, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 64}, "description": "The node, by name or id, each brain's live session runs on, natively and as that node's user, instead of in the core's container: {\"personal\": \"mini\"}. Only for a brain in full_access_brains, on a node that grants full access; while the node cannot take it, the session runs in the container. Empty (default): every session runs in the container."}
       }
     },
     "policy": {

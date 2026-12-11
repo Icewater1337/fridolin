@@ -2977,6 +2977,66 @@ passes it.
 line typed into a full-access terminal a `node_command` line, both marked
 `[full access]`; a full-access terminal's `node_session` line says so too.
 
+### The brain on its node
+
+Full access through `node_exec` and terminals still leaves the brain
+itself in the core's container, sandboxed: its own shell sees only its
+folder, and it reaches the rest of the machine one command at a time. A
+brain trusted with full access may instead run on the node: its live
+session (`live_session: owner_dm` in its `brain.json`) runs there,
+natively, as the node's user. It sees the whole home folder and runs with
+that user's own Claude Code setup (`~/.claude`, skills, plugins, MCP
+servers, settings and memory), with every tool the CLI has.
+
+```json
+"nodes": {
+  "full_access_brains": ["personal"],
+  "brain_hosts": {"personal": "mini"}
+}
+```
+
+`nodes.brain_hosts` names the node, by name or id, for each brain. It
+takes the two keys of full access: the brain is in
+`nodes.full_access_brains`, and the node grants full access (with `exec`
+or `terminal` approved). The core reaches no further than its brain does:
+the node runs `claude` as its owner, and the core only tells it what to
+start.
+
+- **How it runs.** The core asks the node (`brain.start`) to start the
+  same interactive session it runs in the container: `claude` in the
+  brain's folder, with Fridolin's MCP server (the node's own `fridolin
+  mcp --live`) and the Stop hook. The session's token reaches the core's
+  brain API over the tailnet (`https://<core>.<tailnet>.ts.net/brain/…`),
+  which serves it to the token of a session on a node alone; every other
+  token works on the core's loopback only, as before. The brain's folder
+  must exist on the node at the same path.
+- **What it is told.** Its first turn says where it runs. Files that
+  come with a message are copied into the session's inbox on the node
+  (`brain.file`), and the prompt names them there.
+- **The safeguard.** There is no sandbox around it, so a `PreToolUse` hook
+  (`fridolin live-guard`) stands in for one. Before each `Bash`, `Read`,
+  `Edit`, `MultiEdit`, `Write`, `NotebookEdit`, `Grep` and `Glob` call it
+  asks the core, which applies full access's rules: a command that looks
+  destructive, and a file under a protected path (`~/.ssh`, `~/.fridolin`,
+  the secret folders above), wait for the owner's yes in an approval poll.
+  The brain waits with `check_approval` and makes the same call again. A
+  lockdown lets reading through and refuses the rest. A hook that cannot
+  reach the core refuses the call. Unless
+  `nodes.full_access_skip_approval` is true, as for `node_exec`. A step
+  the hook allows still meets the user's own permission rules.
+- **Audit.** Every command the session runs, and every risky step, is a
+  `node_exec` line marked `[brain session, <tool>]`.
+- **Fallback.** While the node cannot take the session (offline, full
+  access not approved, a node too old for `brain.*`, the core not on the
+  tailnet), it runs in the container as before, and its first turn says
+  why. Once the node can take it, the next message starts it there. A
+  session on a node ends with the node's connection, with full access
+  taken back, and with a lockdown.
+
+Only the owner's own direct messages reach the live session; every other
+message (groups, delegated tasks, scheduled runs) runs one-off in the
+container, sandboxed, as before.
+
 ## core-host
 
 A *core host* is a machine the core may move to one day (#187). This
