@@ -127,6 +127,7 @@ type Agent struct {
 	gitIDs      gitIdentities
 	android     android
 	work        workstation
+	brains      brainHost
 	sbxSettings sbxSettingsState
 	inst        frideInstances
 	ts          tailscaleHeal
@@ -356,6 +357,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	for {
 		start := time.Now()
 		err := a.session(ctx)
+		// Brain sessions end with the connection: the core counts them
+		// gone once it cannot reach them, and starts another.
+		a.brainEndAll(func(*brainSession) bool { return true })
 		if ctx.Err() != nil {
 			return nil
 		}

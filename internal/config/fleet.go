@@ -317,6 +317,32 @@ type NodesConfig struct {
 	// asks before a command that looks destructive or touches secrets
 	// (sudo, rm -r, a protected path). Off, the default: it asks.
 	FullAccessSkipApproval bool `json:"full_access_skip_approval,omitempty"`
+	// BrainHosts runs a brain's live session on a node, by brain id the
+	// node's name or id (docs/NODES.md, "The brain on its node"): natively,
+	// as the node's user, with the whole home folder and that user's Claude
+	// Code setup, instead of in the core's container. Only for a brain in
+	// FullAccessBrains, on a node that grants full access; while the node
+	// cannot take it, the session runs here as before.
+	BrainHosts map[string]string `json:"brain_hosts,omitempty"`
+}
+
+// BrainHost is the node, by name or id, that brain's live session runs
+// on, "" for none: only for a brain trusted with full access.
+func (c NodesConfig) BrainHost(brain string) string {
+	if !c.FullAccess(brain) {
+		return ""
+	}
+	return c.BrainHosts[brain]
+}
+
+// BrainHostPairs are hosts as brain=node, sorted, for the log.
+func BrainHostPairs(hosts map[string]string) []string {
+	out := make([]string, 0, len(hosts))
+	for brain, node := range hosts {
+		out = append(out, brain+"="+node)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // FullAccess reports whether brain is trusted with full access.
@@ -546,6 +572,16 @@ func (c *File) validateFleet() error {
 	for _, id := range c.Nodes.FullAccessBrains {
 		if !manifest.ValidID(id) {
 			return fmt.Errorf("nodes.full_access_brains: %q is not a brain id", id)
+		}
+	}
+	for id, node := range c.Nodes.BrainHosts {
+		switch {
+		case !manifest.ValidID(id):
+			return fmt.Errorf("nodes.brain_hosts: %q is not a brain id", id)
+		case !c.Nodes.FullAccess(id):
+			return fmt.Errorf("nodes.brain_hosts: brain %q is not in nodes.full_access_brains: a brain runs on a node only with full access", id)
+		case strings.TrimSpace(node) == "" || len(node) > 64:
+			return fmt.Errorf("nodes.brain_hosts: brain %q names no node", id)
 		}
 	}
 	if err := c.Housekeeping.validate(); err != nil {

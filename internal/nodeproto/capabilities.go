@@ -406,6 +406,11 @@ func (c Capabilities) Allows(method string) bool {
 	if slices.Contains(CoreHostMethods, method) {
 		return c.CoreHost != nil
 	}
+	if slices.Contains(BrainMethods, method) {
+		// Full access is the owner's trust in the brain here; it serves
+		// only with exec or terminal approved too, as it widens them.
+		return c.FullAccess && (c.Allows(MethodExec) || c.Allows(MethodTerminalOpen))
+	}
 	return false
 }
 

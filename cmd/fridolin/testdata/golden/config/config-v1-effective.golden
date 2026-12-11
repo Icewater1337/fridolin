@@ -158,6 +158,9 @@
   "max_media_mb": 50,
   "media_dir": "<HOME>/.fridolin/media",
   "nodes": {
+    "brain_hosts": {
+      "personal": "mini"
+    },
     "enabled": true,
     "full_access_brains": [
       "personal"

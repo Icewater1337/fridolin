@@ -101,6 +101,9 @@ func TestFleetSectionsRefuse(t *testing.T) {
 		{`{"nodes": {"git_identities": {"mini": ["svn"]}}}`, "nodes.git_identities.mini"},
 		{`{"nodes": {"git_identities": {"mini": ["github", "github"]}}}`, "names github twice"},
 		{`{"nodes": {"git_identities": {" ": ["github"]}}}`, "not a node's id or name"},
+		{`{"nodes": {"brain_hosts": {"personal": "mini"}}}`, "not in nodes.full_access_brains"},
+		{`{"nodes": {"full_access_brains": ["personal"], "brain_hosts": {"personal": " "}}}`, "names no node"},
+		{`{"nodes": {"full_access_brains": ["personal"], "brain_hosts": {"Bad": "mini"}}}`, "not a brain id"},
 		{`{"policy": {"max_runs_per_hour": -1}}`, "policy.max_runs_per_hour"},
 		{`{"policy": {"max_pending_irreversible": 1001}}`, "policy.max_pending_irreversible"},
 		{`{"policy": {"approval_timeout_hours": 721}}`, "policy.approval_timeout_hours"},
@@ -210,5 +213,21 @@ func TestStartupMakesNoFleetFolders(t *testing.T) {
 		if _, err := os.Stat(d); !os.IsNotExist(err) {
 			t.Errorf("%s exists after start: %v", d, err)
 		}
+	}
+}
+
+// A brain runs on a node only with full access: BrainHost names none
+// otherwise, whatever brain_hosts says.
+func TestBrainHostTakesFullAccess(t *testing.T) {
+	t.Parallel()
+	c := NodesConfig{FullAccessBrains: []string{"personal"}, BrainHosts: map[string]string{"personal": "mini", "family": "mini"}}
+	if got := c.BrainHost("personal"); got != "mini" {
+		t.Errorf("personal: %q", got)
+	}
+	if got := c.BrainHost("family"); got != "" {
+		t.Errorf("an untrusted brain gets a host: %q", got)
+	}
+	if got := c.BrainHost("other"); got != "" {
+		t.Errorf("a brain without one: %q", got)
 	}
 }

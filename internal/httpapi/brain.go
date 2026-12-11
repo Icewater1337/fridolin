@@ -59,6 +59,43 @@ type BrainAPI struct {
 	// turn with its last text and the last turn its model read.
 	LiveNext func(ctx context.Context, token string, wait time.Duration) (claudecli.LiveEvent, bool, error)
 	LiveEnd  func(ctx context.Context, token, text, turn string) error
+	// LiveGuard serves the PreToolUse hook of a live session on a node
+	// (fridolin live-guard): whether it may make a call, which may wait
+	// for the owner's answer.
+	LiveGuard func(ctx context.Context, token string, req LiveGuardRequest) (LiveGuardAnswer, error)
+}
+
+// LiveGuardRequest is the body of POST /brain/live/guard: the tool call as
+// Claude Code's PreToolUse hook has it.
+type LiveGuardRequest struct {
+	Tool  string          `json:"tool_name"`
+	Input json.RawMessage `json:"tool_input"`
+}
+
+// LiveGuardAnswer is the guard's answer: "allow" or "deny", and why.
+type LiveGuardAnswer struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// brainLiveGuard answers POST /brain/live/guard.
+func (a *BrainAPI) brainLiveGuard(w http.ResponseWriter, r *http.Request, _ *brainruntime.Brain) {
+	var req LiveGuardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Tool == "" {
+		WriteErr(w, http.StatusBadRequest, `the body is {"tool_name": "<tool>", "tool_input": {…}}`)
+		return
+	}
+	if a.LiveGuard == nil {
+		WriteErr(w, http.StatusNotFound, "no guard")
+		return
+	}
+	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	out, err := a.LiveGuard(r.Context(), tok, req)
+	if err != nil {
+		WriteErr(w, statusFor(apperr.KindOf(err)), err.Error())
+		return
+	}
+	WriteJSON(w, http.StatusOK, out)
 }
 
 // maxLiveWait is the longest GET /brain/live/next waits for an event.

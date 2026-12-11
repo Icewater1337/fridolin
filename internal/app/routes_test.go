@@ -112,6 +112,7 @@ var routeInventory = []httpRoute{
 	{"POST", "/brain/mcp/call", classBrainRun, ""},
 	{"GET", "/brain/live/next", classBrainRun, ""},
 	{"POST", "/brain/live/turn-end", classBrainRun, ""},
+	{"POST", "/brain/live/guard", classBrainRun, ""},
 	{"GET", "/brain/memory/search", classBrainRun, ""},
 	{"GET", "/brain/intents", classBrainRun, ""},
 	{"POST", "/brain/intents", classBrainRun, ""},
@@ -364,8 +365,9 @@ var routeInventory = []httpRoute{
 // hands the prefix to a mux of its own, which has a catch-all at the same
 // pattern. routeInventory lists the catch-all, and this the mount. Any
 // other pattern registered twice is a route on a second mux, outside the
-// guards of the first.
-var mountsWithCatchAll = []string{"/brain/"}
+// guards of the first. /brain/ has two mounts: on loopback, and on the
+// tailnet for a live session on a node alone (remoteBrainAPIHandler).
+var mountsWithCatchAll = []string{"/brain/", "/brain/"}
 
 // path is the request path to probe r with.
 func (r httpRoute) path() string {

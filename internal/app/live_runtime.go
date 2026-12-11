@@ -82,8 +82,17 @@ type liveSession struct {
 	// without a GitHub grant.
 	gh string
 
+	// node is the node the session runs on and nodeSession its id there
+	// (live_node.go), zero for one here; hostNote why one that was to run on
+	// a node runs here.
+	nodeID      string
+	nodeName    string
+	nodeSession string
+	hostNote    string
+	folder      string // the brain's folder, the guard's root
+
 	// Under liveHost.mu.
-	proc      *claudecli.LiveProc
+	proc      liveProcess
 	ready     bool
 	stopped   bool
 	busy      bool // a turn is under way
@@ -111,11 +120,18 @@ type liveHost struct {
 	sess  map[string]*liveSession // by brain
 	token map[string]*liveSession // by brain API token
 	fails map[string]liveFailure
+	// guarded are the approvals the guard asked for and still waits on,
+	// by brain and what was asked (liveHost.guard), so that the same call
+	// made again takes the answer instead of asking anew.
+	guarded map[string]string
+	// guardWait is how long the guard waits for the owner's answer before
+	// it says to wait (liveGuardWait).
+	guardWait time.Duration
 }
 
 func newLiveHost(b *App) *liveHost {
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &liveHost{b: b, ctx: ctx, cancel: cancel, sess: map[string]*liveSession{}, token: map[string]*liveSession{}, fails: map[string]liveFailure{}}
+	h := &liveHost{b: b, ctx: ctx, cancel: cancel, sess: map[string]*liveSession{}, token: map[string]*liveSession{}, fails: map[string]liveFailure{}, guarded: map[string]string{}, guardWait: liveGuardWait}
 	h.wg.Go(h.reap)
 	return h
 }
@@ -257,7 +273,7 @@ func (h *liveHost) endIfAnswersInChat(brainID, jid string) {
 // turns or its time, idled too long or was started with other settings,
 // it starts one in the background, unless the last failed lately.
 func (h *liveHost) ready(r *commandRunner, spec brain.RunSpec) *liveSession {
-	fingerprint := liveFingerprint(r, spec)
+	fingerprint := liveFingerprint(r, spec) + h.b.liveHostKey(spec.ID)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	id, chat := spec.ID, spec.Message.JID
@@ -337,6 +353,20 @@ func (h *liveHost) start(r *commandRunner, spec brain.RunSpec, s *liveSession) {
 
 // launch starts the process of s for spec's brain.
 func (h *liveHost) launch(r *commandRunner, spec brain.RunSpec, s *liveSession) error {
+	v, why := h.b.liveHostNode(spec.ID)
+	if v.Node != nil {
+		err := h.launchOnNode(r, spec, s, v)
+		if err == nil || errors.Is(err, errLiveStopped) {
+			return err
+		}
+		why = err.Error()
+	}
+	if why != "" {
+		log.Printf("brain %s: the live session runs here, not on its node: %s", spec.ID, why)
+		h.mu.Lock()
+		s.hostNote = why
+		h.mu.Unlock()
+	}
 	st := spec.Settings
 	if r.hooks == nil || r.hooks.RunEnv == nil {
 		return errors.New("the brain API is off")
@@ -534,7 +564,14 @@ func (h *liveHost) turn(ctx context.Context, r *commandRunner, s *liveSession, s
 	notice := time.AfterFunc(r.waits.workingNotice, cb.Notice)
 	defer notice.Stop()
 
-	if err := s.hub.Deliver(claudecli.LiveEvent{Content: spec.LivePrompt(kind), Meta: map[string]string{"kind": "message", "turn": strconv.Itoa(n)}}); err != nil {
+	prompt := spec.LivePrompt(kind)
+	if s.nodeID != "" {
+		prompt = h.nodeTurnPrompt(ctx, s, spec, prompt)
+	}
+	if kind == prompttext.LiveStart {
+		prompt = liveNodeNote(s) + prompt
+	}
+	if err := s.hub.Deliver(claudecli.LiveEvent{Content: prompt, Meta: map[string]string{"kind": "message", "turn": strconv.Itoa(n)}}); err != nil {
 		return claudecli.Result{Err: err}
 	}
 	var res claudecli.Result

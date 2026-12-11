@@ -250,6 +250,9 @@ func (a *Agent) stopUnapproved(eff nodeproto.Capabilities, all bool) {
 	for _, t := range terms {
 		t.end()
 	}
+	if all || !eff.FullAccess {
+		a.brainEndAll(func(*brainSession) bool { return true })
+	}
 }
 
 // pushNews hands the core a session's news, dropping it when the queue

@@ -32,10 +32,14 @@ type Deps struct {
 	// loopback: Hosts are the Host values it answers to (the node's
 	// MagicDNS names), the dashboard API always wants the token or a
 	// session whatever dashboard.require_token says, /send and /ingest
-	// want a token, and the brain and builder APIs, which only local runs
-	// call, are not served.
+	// want a token, and the builder API, which only local runs call, is
+	// not served. Nor is the brain API, but for RemoteBrain.
 	Remote bool
 	Hosts  map[string]bool
+	// RemoteBrain is the brain API on the tailnet: for the token of a live
+	// session that runs on a node (docs/NODES.md, "The brain on its node")
+	// and no other; nil serves none there.
+	RemoteBrain func() http.Handler
 }
 
 // newHTTPHandler builds the whole HTTP surface.
@@ -61,6 +65,8 @@ func New(d Deps) http.Handler {
 		mux.Handle("/builder/", d.Builder())
 		// The tools brains run; each run's own token (brainapi.go).
 		mux.Handle("/brain/", d.Brain())
+	} else if d.RemoteBrain != nil {
+		mux.Handle("/brain/", d.RemoteBrain())
 	}
 
 	if !d.DashboardDisabled() {
@@ -366,6 +372,7 @@ func (a *BrainAPI) Handler() http.Handler {
 	mux.HandleFunc("POST /brain/mcp/call", a.brainCall(a.brainMCPCall))
 	mux.HandleFunc("GET /brain/live/next", a.brainCall(a.brainLiveNext))
 	mux.HandleFunc("POST /brain/live/turn-end", a.brainCallLimit(maxTurnEndBody, a.brainLiveTurnEnd))
+	mux.HandleFunc("POST /brain/live/guard", a.brainCallLimit(maxTurnEndBody, a.brainLiveGuard))
 	mux.HandleFunc("GET /brain/memory/search", a.brainCall(a.brainMemorySearch))
 	mux.HandleFunc("GET /brain/intents", a.brainCall(a.brainIntents))
 	mux.HandleFunc("POST /brain/intents", a.brainCall(a.brainAddIntent))

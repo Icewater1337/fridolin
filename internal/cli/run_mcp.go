@@ -22,3 +22,11 @@ func liveTurnEndCmd() int {
 	defer stop()
 	return toolcli.LiveTurnEnd(ctx, os.Stdin, processToolIO())
 }
+
+// liveGuardCmd is `fridolin live-guard`, the PreToolUse hook of a brain's
+// live session on a node.
+func liveGuardCmd() int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return toolcli.LiveGuard(ctx, os.Stdin, processToolIO())
+}
