@@ -2,11 +2,13 @@ package nodeagent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -38,6 +40,13 @@ type FrideHostSetupOptions struct {
 	// NoBuild builds no template: each start names the core's published
 	// one, which sbx pulls (Docker, Git, Repo and FrideRepo are unused).
 	NoBuild bool
+	// Native sets the node up to run instances as native FrIDEs with no
+	// VM (fride_native.go): FrideBin is the FrIDE they run and Companion
+	// the FrIDE config file a new instance starts from
+	// (container/fride/companion.json in a fridolin checkout). Sbx,
+	// Docker, Git, Repo, Caches and DockerDisk are unused.
+	Native              bool
+	FrideBin, Companion string
 	// Out gets what is done, for the person who runs it.
 	Out io.Writer
 	// env is added to each program's environment (tests: the fakes').
@@ -58,6 +67,12 @@ func FrideHostSetup(ctx context.Context, o FrideHostSetupOptions) error {
 	}
 	if cfg.Box != nil {
 		return errors.New("a node in a box runs no FrIDE instances: set them up on a native node")
+	}
+	if o.Native {
+		return o.setupNative(cfg)
+	}
+	if old, _ := LoadFrideHost(o.Dir); old != nil && old.Native && len(listFrideInstances(o.Dir)) > 0 {
+		return errors.New("this node runs native instances: remove them (fridolin node fride instance rm) before setting it up for sandboxes")
 	}
 	d := sbxCLI{path: o.Sbx, env: o.env}
 	if out, stderr, err := d.run(ctx, nil, nil, "version"); err != nil {
@@ -206,4 +221,48 @@ func FrideHostStatus(ctx context.Context, dir, sbx string, secrets hostsecrets.S
 	a := &Agent{Dir: dir, Config: cfg, SandboxSbx: sbx, FrideSecrets: secrets, Logf: func(string, ...any) {}}
 	r.Declared = a.frideHostRead(ctx)
 	return r, nil
+}
+
+// setupNative records that this node runs instances natively. It is the
+// owner's explicit choice for a machine that cannot run microVMs: the
+// core still places an instance here only when its config lists the node
+// in native_nodes, and only once the owner approves fride_host with
+// native on the core.
+func (o FrideHostSetupOptions) setupNative(cfg Config) error {
+	if why := (nativeDriver{}).unavailable(); why != "" {
+		return errors.New(why)
+	}
+	if !filepath.IsAbs(o.FrideBin) {
+		return errors.New("--fride-bin takes the absolute path of the FrIDE binary every instance runs")
+	}
+	companion, err := os.ReadFile(o.Companion)
+	if err != nil || !json.Valid(companion) {
+		return fmt.Errorf("--companion takes the FrIDE config a new instance starts from (container/fride/companion.json in a fridolin checkout): %v", orUnknownErr("", err))
+	}
+	if old, _ := LoadFrideHost(o.Dir); old != nil && !old.Native && len(listFrideInstances(o.Dir)) > 0 {
+		return errors.New("this node has sandbox instances: remove them (fridolin node fride instance rm) before setting it up for native ones")
+	}
+	n := nativeDriver{dir: o.Dir, fride: o.FrideBin}
+	if problem := nativeProblem(n); problem != "" {
+		return errors.New(problem)
+	}
+	state := FrideHostState{Native: true, FrideBin: o.FrideBin, Companion: companion, SetUp: time.Now().UTC().Truncate(time.Second)}
+	if err := saveFrideHost(o.Dir, state); err != nil {
+		return err
+	}
+	if o.ReserveMB > 0 {
+		cfg.FrideHost = &FrideHostConfig{ReserveMB: o.ReserveMB}
+		if err := SaveConfig(o.Dir, cfg); err != nil {
+			return err
+		}
+	}
+	who := "as the user this node runs as"
+	if os.Geteuid() == 0 {
+		who = "each as a user of its own (fride-NAME, home fride-NAME under /home), never as root"
+	}
+	fmt.Fprintf(o.Out, "Set up native FrIDE instances on this machine: %s, %s.\n", o.FrideBin, who)
+	fmt.Fprintln(o.Out, "This is weaker isolation than a sandbox: no VM, so no network allowlist and no memory limit (the size only counts room); an instance runs any command as its user.")
+	fmt.Fprintln(o.Out, "The node's agent offers fride_host with native to the core within a minute. On the core, approve it (!approve, the Nodes page, or fridolin nodes approve ID --commands),")
+	fmt.Fprintln(o.Out, "and list this node in fride.instances.<name>.native_nodes for each instance that may run here: without that, none does.")
+	return nil
 }

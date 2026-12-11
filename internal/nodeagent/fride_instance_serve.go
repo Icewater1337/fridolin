@@ -163,6 +163,12 @@ func (f *frideInstances) syncServe(ctx context.Context) {
 	}
 }
 
+// nativeHost reports whether this node runs its instances with no VM.
+func (a *Agent) nativeHost() bool {
+	_, ok := a.sbx().(nativeDriver)
+	return ok
+}
+
 // instanceOps are the agent's instanceOps.
 func (a *Agent) instanceOps() instanceOps {
 	a.inst.init()
@@ -208,7 +214,7 @@ type served struct {
 // frideInstancesSupervise starts the loop that keeps the instances'
 // FrIDEs running, on a native node with sbx and a state dir.
 func (a *Agent) frideInstancesSupervise(ctx context.Context, wg *sync.WaitGroup) {
-	if a.Dir == "" || a.sbx() == nil || !sbxOS() || a.Config.Box != nil {
+	if a.Dir == "" || a.sbx() == nil || !sbxOS() && !a.nativeHost() || a.Config.Box != nil {
 		return
 	}
 	a.inst.init()
