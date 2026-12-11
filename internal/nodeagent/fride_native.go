@@ -46,6 +46,9 @@ type nativeDriver struct {
 
 var _ sbxDriver = nativeDriver{}
 
+// noContext marks a command that outlives the call that starts it.
+var noContext context.Context
+
 // nativeHome is the home of the instance behind sandbox.
 func (n nativeDriver) home(sandbox string) (name, home string, err error) {
 	if !frideInstanceSandboxRe.MatchString(sandbox) {
@@ -119,6 +122,7 @@ func (n nativeDriver) env(name, home string) []string {
 }
 
 // command is argv in the instance's home, as its user.
+// A nil ctx is for a process that outlives the call (start).
 func (n nativeDriver) command(ctx context.Context, sandbox string, argv []string) (*exec.Cmd, error) {
 	name, home, err := n.home(sandbox)
 	if err != nil {
@@ -207,7 +211,7 @@ func (n nativeDriver) start(stdin io.Reader, stdout, stderr io.Writer, _ []strin
 		return nil, errors.New("native: only exec is held open")
 	}
 	sandbox, argv := nativeExecArgs(args[1:])
-	c, err := n.command(nil, sandbox, nativeArgv(argv))
+	c, err := n.command(noContext, sandbox, nativeArgv(argv))
 	if err != nil {
 		return nil, err
 	}
