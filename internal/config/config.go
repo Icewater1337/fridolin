@@ -739,6 +739,9 @@ func (c *File) Validate(goos string) error {
 	if c.Fride.FailoverMinutes < -1 || c.Fride.FailoverMinutes > 10080 {
 		return fmt.Errorf("fride.failover_minutes: -1 (never), 0 (%d) or up to 10080", FrideFailoverDefault)
 	}
+	if err := validateFrideNodePriority(c.Fride.NodePriority); err != nil {
+		return err
+	}
 	if err := validateFrideInstances(c.Fride.Instances); err != nil {
 		return err
 	}

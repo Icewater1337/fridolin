@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Icewater1337/fridolin/internal/nodes"
 )
 
 // Where a FrIDE instance starts, and with how much memory (docs/NODES.md,
@@ -52,6 +54,29 @@ func frideTries(fixedMB int, size string) []int {
 	return out
 }
 
+// frideRank is where node v stands in fride.node_priority (by id, name
+// or tag), counted from 1; 0 when the list does not name it.
+func frideRank(priority []string, v nodes.View) int {
+	for i, p := range priority {
+		if p == v.ID || strings.EqualFold(p, v.Name) || slices.Contains(v.Tags, strings.ToLower(p)) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// rankOrder compares two ranks: listed ones in list order, then
+// unlisted (0).
+func rankOrder(a, b int) int {
+	if a == 0 {
+		a = int(^uint(0) >> 1)
+	}
+	if b == 0 {
+		b = int(^uint(0) >> 1)
+	}
+	return cmp.Compare(a, b)
+}
+
 // frideHost is a node that may run the instance being placed: approved,
 // online, offering fride_host ready, and one the instance's config allows.
 type frideHost struct {
@@ -63,6 +88,8 @@ type frideHost struct {
 	// Has says the node has a sandbox of the instance being placed: its
 	// disk, with its repositories and history, is there.
 	Has bool
+	// Rank is its place in fride.node_priority from 1; 0 when unlisted.
+	Rank int
 	// Running are the other instances that run (or start) there.
 	Running []frideGuest
 }
@@ -88,12 +115,15 @@ type frideSpot struct {
 	Stop []string
 	// Less says the instance gets less memory than the first try.
 	Less bool
+	// Why says what chose the node, for the log and the audit.
+	Why string
 }
 
 // placeFrideInstance decides where instance starts, given the memories
 // to try (frideTries) and the hosts it may run on. For each memory in
-// turn: a host where it fits, the one that has its sandbox first, then
-// the one with the most room; else a host where stopping idle instances
+// turn: a host where it fits, the first in
+// fride.node_priority (unlisted ones last), then the one that has its
+// sandbox, then the one with the most room; else a host where stopping idle instances
 // of other trust domains (no open thread; the longest idle first) makes
 // room, the one with the most room first. An instance with an open
 // thread is never stopped. ok is false when nothing fits at any memory.
@@ -102,19 +132,27 @@ func placeFrideInstance(instance string, tries []int, hosts []frideHost) (spot f
 	slices.SortStableFunc(byRoom, func(a, b frideHost) int {
 		return cmp.Or(cmp.Compare(b.FreeMB, a.FreeMB), cmp.Compare(a.ID, b.ID))
 	})
+	byRank := slices.Clone(byRoom)
+	slices.SortStableFunc(byRank, func(a, b frideHost) int {
+		return cmp.Or(rankOrder(a.Rank, b.Rank), -cmp.Compare(btoi(a.Has), btoi(b.Has)))
+	})
 	for i, mb := range tries {
 		var fits []frideHost
-		for _, h := range byRoom {
+		for _, h := range byRank {
 			if h.FreeMB >= mb {
 				fits = append(fits, h)
 			}
 		}
 		if len(fits) > 0 {
 			best := fits[0]
-			if j := slices.IndexFunc(fits, func(h frideHost) bool { return h.Has }); j >= 0 {
-				best = fits[j]
+			why := "no priority list: most room"
+			switch {
+			case best.Rank > 0:
+				why = fmt.Sprintf("priority rank %d", best.Rank)
+			case slices.ContainsFunc(hosts, func(h frideHost) bool { return h.Rank > 0 }):
+				why = "not in the priority list, or none of it fits: most room"
 			}
-			return frideSpot{Node: best.ID, MemoryMB: mb, Less: i > 0}, true
+			return frideSpot{Node: best.ID, MemoryMB: mb, Less: i > 0, Why: why}, true
 		}
 		for _, h := range byRoom {
 			idle := slices.DeleteFunc(slices.Clone(h.Running), func(g frideGuest) bool { return g.Open > 0 || g.Name == instance })
@@ -130,7 +168,7 @@ func placeFrideInstance(instance string, tries []int, hosts []frideHost) (spot f
 				stop = append(stop, g.Name)
 			}
 			if free >= mb {
-				return frideSpot{Node: h.ID, MemoryMB: mb, Stop: stop, Less: i > 0}, true
+				return frideSpot{Node: h.ID, MemoryMB: mb, Stop: stop, Less: i > 0, Why: "fallback: no node has room, idle instances stop"}, true
 			}
 		}
 	}
@@ -166,4 +204,11 @@ func frideNoRoom(instance string, tries []int, hosts []frideHost) string {
 		parts = append(parts, p)
 	}
 	return fmt.Sprintf("no node has room for the FrIDE instance %s (%s): %s", instance, want, strings.Join(parts, "; "))
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

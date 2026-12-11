@@ -19,6 +19,11 @@ for compatibility.
   brain receives them as files, like WhatsApp media. New routes
   `POST /api/app/attach` (at most 10 files, each up to `max_media_mb`) and
   `GET /api/app/media/{name}` ([docs/APP.md](docs/APP.md)).
+
+- **`fride.node_priority`** sets the order in which coding work looks for a
+  node (ids, names or tags); without it the node with the most room still
+  takes it. See docs/NODES.md, "Node priority".
+
 - **Plaud Sync becomes the Fridolin Android app.** Its next build (0.15)
   updates the Plaud Sync on the phone in place, as every update does (same
   package, signing key, pairing and settings; no reinstall, no re-pair). It

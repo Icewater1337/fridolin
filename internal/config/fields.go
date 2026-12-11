@@ -158,6 +158,8 @@ var fields = []fieldSpec{
 	{Field: Field{Name: "fride.news"}},
 	// Read at each failover check.
 	{Field: Field{Name: "fride.failover_minutes"}},
+	// Read at each placement.
+	{Field: Field{Name: "fride.node_priority"}},
 	// Read at each start of an instance and by the idle stop.
 	{Field: Field{Name: "fride.instances"}},
 	{Field: Field{Name: "connections.openai.brains"}},

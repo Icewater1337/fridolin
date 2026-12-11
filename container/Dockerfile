@@ -61,9 +61,9 @@ ARG LITESTREAM_VERSION=0.5.19
 # What brains' skills run besides: GitHub's CLI and Cloudflare's tunnel
 # (quick tunnels to a dev server).
 # renovate: datasource=github-releases depName=cli/cli
-ARG GH_VERSION=2.106.0
+ARG GH_VERSION=2.106.1
 # renovate: datasource=github-releases depName=cloudflare/cloudflared
-ARG CLOUDFLARED_VERSION=2026.11.2
+ARG CLOUDFLARED_VERSION=2026.12.0
 # Google's Antigravity CLI (agy), for brains on agent_provider or provider
 # "antigravity". Its installer (antigravity.google/cli/install.sh) reads
 # https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_<amd64|arm64>.json,
@@ -85,15 +85,15 @@ RUN set -eu; \
       amd64) restic_sha=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7; \
              rclone_sha=b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7; \
              ls_arch=x86_64; ls_sha=35d6df14ea5462e442a56f819318a6fd305ae7d9f8a5d9b71b27662124c2ec87; \
-             gh_sha=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033; \
-             cf_sha=56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf; \
+             gh_sha=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d; \
+             cf_sha=55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef; \
              agy_path=linux-x64/cli_linux_x64; \
              agy_sha=83311d3f354567612dc16c1ae2ea9b503d6f6833aa4e138d39aa229da3f3bb99b0e4d7cca0bce4796b0060d6a51d8113eb7449ed5dc0e7900bf217107ea5bff9 ;; \
       arm64) restic_sha=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef; \
              rclone_sha=ee169016675e23a69d77240565133ff7dbc9b33d16fa8f7053d4af39f1eaeb78; \
              ls_arch=arm64; ls_sha=031b0929c903a52b3a90177f16c168b837bd01978027237806fdca88bbd970f9; \
-             gh_sha=5e8a0c51e1a8345f36bd0b8bb88604b6a5388df16f3ab3e3b9b6d794fa223a67; \
-             cf_sha=04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281; \
+             gh_sha=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024; \
+             cf_sha=113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373; \
              agy_path=linux-arm/cli_linux_arm64; \
              agy_sha=c9b29bba475f63a1a80161ae93ba72b221c7a586d9851e4d0061546704bab66d6b2760b25d716d191724fc7564f3246456ee151e28aa37af48dbcd72bdc6c463 ;; \
       *) echo "unsupported architecture ${TARGETARCH}" >&2; exit 1 ;; \

@@ -1387,6 +1387,43 @@ stays in the repositories. A thread whose node is offline is closed on
 the core at once; what it left there is closed, archived and removed
 once the node is back, as after a failover.
 
+### Node priority
+
+`fride.node_priority` ([CONFIGURATION.md](CONFIGURATION.md#fridenode_priority))
+is a list of node ids, names or tags, for example
+`["node-a", "node-b", "node-c"]`. Where coding work runs:
+
+- **An instance start** goes through the list in order and takes the
+  first node that its config allows, that is online with `fride_host`
+  ready, and has room for the size. Only when none fits does the old
+  logic run: stop idle instances of other trust domains, then a smaller
+  size. In that fallback the node with the most room goes first.
+- **A `fride_task` without an instance** (and without a `node`) takes,
+  among the nodes that offer and have approved `fride`, the first in the
+  list that may start a stack; a node whose Claude is not logged in still
+  comes last.
+- **Nodes the list does not name** come after the named ones, the one
+  with the most room first.
+- The node that already has the instance's sandbox wins only a tie
+  between nodes of the same place in the list (the unlisted ones are one
+  place).
+- **Nothing running moves.** An instance with open threads stays on its
+  node. Queued work starts on the highest-priority node that can take it
+  when it is tried, so a node that comes online takes the new starts; an
+  instance that is running stays where it is until it stops.
+- An instance that stopped when idle starts on the highest-priority node
+  that fits, even when its old sandbox is on a lower one. The new
+  sandbox starts from the template, and the node pulls it when it lacks
+  it, which takes a while and bandwidth the first time on that node.
+- A node that cannot host sandboxes (no virtualization) is skipped by
+  instance starts, since `fride_host` is not ready there; it still takes
+  `fride_task` work without an instance when it offers `fride`.
+
+The log and the audit line of a start say why the node was chosen
+("priority rank 1", "not in the priority list ... most room", or
+"fallback"), and `fride_instances` shows `node_priority` and each host's
+`priority` (0: not listed).
+
 ### Failover
 
 Work on a node that has been offline longer than
@@ -1487,7 +1524,10 @@ thread, the longest idle first) on the node with the most room where
 that is enough; else it tries the next smaller size, down to `small`,
 and tells the chat the instance got less; else it refuses, naming what
 runs where. An instance with an open thread is never stopped to make
-room. One start or stop goes at a time.
+room. One start or stop goes at a time. With `fride.node_priority` the
+order of the nodes that fit is the list's, not the room's, and the
+instance's sandbox only breaks a tie within one place in it ([Node
+priority](#node-priority)).
 
 **Identities.** A start (`fride.instance.start`) carries the instance's
 repositories, egress, and the identities its `identities` names, with
