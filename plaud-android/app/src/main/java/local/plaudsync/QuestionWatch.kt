@@ -60,6 +60,9 @@ class QuestionWatch : BroadcastReceiver() {
             if (binding != null) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_BINDING, binding).apply()
         }
 
+        /** The kept binding, for [Attach] and the like that call as the web app. */
+        fun binding(ctx: Context): String? = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_BINDING, null)
+
         private fun poll(ctx: Context) {
             val origin = MainActivity.savedOrigin(ctx) ?: return
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
