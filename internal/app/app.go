@@ -181,6 +181,8 @@ type App struct {
 	// approvals is what the owner was told waits for them, and the !approve
 	// that waits to be confirmed (owner_approvals.go).
 	approvals ownerApprovals
+	// repoNodes are the (repository, node) pairs the owner approved.
+	repoNodes repoNodeApprovals
 	// lids is whatsmeow's map between LIDs and phone numbers, nil in dev
 	// mode, for what knows a person by LID outside an event: a /send to
 	// one.

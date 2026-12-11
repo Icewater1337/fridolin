@@ -241,6 +241,8 @@ func NewAPIMux(d APIDeps) http.Handler {
 
 	mux.HandleFunc("GET /api/nodes", d.Nodes().List)
 	mux.HandleFunc("POST /api/nodes/join-code", d.Nodes().JoinCode)
+	mux.HandleFunc("GET /api/nodes/repo-approvals", d.Nodes().RepoApprovals)
+	mux.HandleFunc("POST /api/nodes/repo-approvals/revoke", d.Nodes().RevokeRepoApproval)
 	mux.HandleFunc("POST /api/nodes/core-secrets-transfer", d.Nodes().CoreSecretsTransfer)
 	mux.HandleFunc("POST /api/nodes/move-check", d.Nodes().MoveCheck)
 	mux.HandleFunc("POST /api/nodes/move", d.Nodes().StartMove)

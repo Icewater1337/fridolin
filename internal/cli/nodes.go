@@ -29,6 +29,9 @@ Usage:
   fridolin nodes approve NODE --commands   approve what it offers (second stage; again
                                            whenever it offers more)
   fridolin nodes revoke NODE               disconnect it and refuse it from now on
+  fridolin nodes repos [--json]            which repositories the core may hand to which node
+                                           (asked once in WhatsApp; docs/NODES.md)
+  fridolin nodes repos-revoke REPO NODE    forget one: the next hand-over asks again
   fridolin nodes tags NODE [TAG,...]       replace its tags ("" clears them)
   fridolin nodes call NODE METHOD [JSON]   call a capability: exec, fs.list, fs.read,
                                            fs.write, host.info, notify
@@ -88,7 +91,7 @@ func nodesCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 2
 	}
-	want := map[string][2]int{"list": {0, 0}, "join-code": {0, 0}, "approve": {1, 1}, "revoke": {1, 1}, "tags": {1, 2}, "call": {2, 3}, "update": {0, 1}, "auto-update": {2, 2}, "core-secrets-transfer": {2, 2}, "move-check": {2, 2}, "move": {2, 2}, "move-status": {1, 1}}
+	want := map[string][2]int{"list": {0, 0}, "join-code": {0, 0}, "approve": {1, 1}, "revoke": {1, 1}, "repos": {0, 0}, "repos-revoke": {2, 2}, "tags": {1, 2}, "call": {2, 3}, "update": {0, 1}, "auto-update": {2, 2}, "core-secrets-transfer": {2, 2}, "move-check": {2, 2}, "move": {2, 2}, "move-status": {1, 1}}
 	n, ok := want[sub]
 	if !ok {
 		fmt.Fprintf(stderr, "unknown nodes command %q\n\n%s", sub, nodesUsage)
@@ -147,6 +150,26 @@ func nodesCmd(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 		writeNodesTable(stdout, resp, time.Now())
+	case "repos":
+		var resp httpapi.RepoApprovalsResponse
+		if !call(http.MethodGet, "/api/nodes/repo-approvals", nil, &resp) {
+			return 1
+		}
+		if *asJSON {
+			printJSON(resp)
+			return 0
+		}
+		if len(resp.Pairs) == 0 {
+			fmt.Fprintln(stdout, "No repository has been handed to a node yet.")
+		}
+		for _, p := range resp.Pairs {
+			fmt.Fprintf(stdout, "%-9s %s -> %s (%s)\n", p.State, p.Repo, p.NodeName, p.Node)
+		}
+	case "repos-revoke":
+		if !call(http.MethodPost, "/api/nodes/repo-approvals/revoke", map[string]string{"repo": pos[0], "node": pos[1]}, &struct{}{}) {
+			return 1
+		}
+		fmt.Fprintf(stdout, "Forgot %s on %s: the next hand-over asks again. Nothing was removed from the node.\n", pos[0], pos[1])
 	case "join-code":
 		var resp httpapi.JoinCodeResponse
 		if !call(http.MethodPost, "/api/nodes/join-code", struct{}{}, &resp) {

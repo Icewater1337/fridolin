@@ -147,6 +147,14 @@ func (b *App) newNodesAPI() *httpapi.NodesAPI {
 		Listen:      b.nodes.Addr,
 		CoreAddress: b.joinCore,
 		Box:         b.boxSource(),
+		ListRepoApprovals: func() []httpapi.RepoApproval {
+			var out []httpapi.RepoApproval
+			for _, p := range b.RepoNodePairs() {
+				out = append(out, httpapi.RepoApproval{Repo: p.Repo, Node: p.Node, NodeName: p.NodeName, State: p.State, By: p.By, At: p.At})
+			}
+			return out
+		},
+		RevokeRepoPair: func(repo, node string) error { return b.RevokeRepoNode(repo, node, "dashboard") },
 	}
 }
 

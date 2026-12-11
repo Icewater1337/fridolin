@@ -308,6 +308,15 @@ func (i *frideInstances) allowedOn(ic config.FrideInstanceConfig, v nodes.View) 
 	return !deny
 }
 
+// instanceRepoNames are the folder names of an instance's repositories.
+func instanceRepoNames(ic config.FrideInstanceConfig) []string {
+	out := make([]string, 0, len(ic.Repos))
+	for _, u := range ic.Repos {
+		out = append(out, repoName(u))
+	}
+	return out
+}
+
 // repoName is the folder name a clone of the git URL u gets.
 func repoName(u string) string {
 	u = strings.TrimSuffix(strings.TrimRight(u, "/"), ".git")
@@ -437,10 +446,14 @@ func (i *frideInstances) template() string {
 func (i *frideInstances) hosts(name string, ic config.FrideInstanceConfig, views []nodes.View, pin string, open map[string][]store.FrideThread) []frideHost {
 	var out []frideHost
 	tpl, lent := i.template(), i.lends(ic)
+	var ready []nodes.View
 	for _, v := range views {
-		if !hostReady(v, tpl, lent) || !i.allowedOn(ic, v) || pin != "" && v.ID != pin {
-			continue
+		if hostReady(v, tpl, lent) && i.allowedOn(ic, v) && (pin == "" || v.ID == pin) {
+			ready = append(ready, v)
 		}
+	}
+	// Only nodes the owner let the core hand the instance's repositories to.
+	for _, v := range i.f.b.repoApproved(instanceRepoNames(ic), ready) {
 		fh := v.Effective.FrideHost
 		h := frideHost{ID: v.ID, Name: v.Name, FreeMB: fh.AvailableMemoryMB - fh.ReserveMB}
 		for _, in := range fh.Instances {
@@ -503,6 +516,9 @@ func (i *frideInstances) noHost(name string, ic config.FrideInstanceConfig, view
 	}
 	for _, l := range i.f.b.repoLimits(repos) {
 		why += " that the node policy allows for coding: " + l.Text()
+	}
+	if note := i.f.b.repoApprovalNote(repos); note != "" {
+		problems = append(problems, note)
 	}
 	if len(problems) > 0 {
 		why = "no node can start FrIDE instances now (" + strings.Join(problems, "; ") + ")"
@@ -865,6 +881,7 @@ func (i *frideInstances) refreshAll(ctx context.Context, again bool) {
 			continue
 		}
 		p, _ := i.params(ctx, name, i.configured()[name], w.in.MemoryMB)
+		p.Repos = i.f.b.approvedRepoURLs(p.Repos, w.v)
 		fp := startFingerprint(p)
 		i.st.Lock()
 		same := i.sent[name] == fp

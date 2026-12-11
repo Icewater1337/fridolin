@@ -37,6 +37,10 @@ func (l Layout) DashboardToken() string { return l.join("dashboard.token") }
 // their approval, and what they turned down (owner_approvals.go).
 func (l Layout) OwnerApprovals() string { return l.join("owner-approvals.json") }
 
+// RepoNodeApprovals is which repositories the owner let the core hand to
+// which nodes (repo_node_approvals.go).
+func (l Layout) RepoNodeApprovals() string { return l.join("repo-node-approvals.json") }
+
 // DashboardSessions holds the dashboard's signed-in browsers.
 func (l Layout) DashboardSessions() string { return l.join("dashboard-sessions.json") }
 
