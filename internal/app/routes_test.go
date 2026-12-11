@@ -269,6 +269,8 @@ var routeInventory = []httpRoute{
 	{"POST", "/api/github/disconnect", classAPI, ""},
 	{"GET", "/api/nodes", classAPI, ""},
 	{"POST", "/api/nodes/join-code", classAPI, ""},
+	{"GET", "/api/nodes/repo-approvals", classAPI, ""},
+	{"POST", "/api/nodes/repo-approvals/revoke", classAPI, ""},
 	{"POST", "/api/nodes/core-secrets-transfer", classAPI, ""},
 	{"POST", "/api/nodes/move-check", classAPI, ""},
 	{"POST", "/api/nodes/move", classAPI, ""},

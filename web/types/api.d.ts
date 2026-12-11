@@ -784,6 +784,8 @@ export interface FrideHostCap {
   reserve_mb: number;
   /** It built no template of its own: each start names the core's published one. */
   needs_template?: boolean;
+  /** Instances run as native FrIDEs with no VM and no network allowlist (the owner's explicit choice; docs/NODES.md). */
+  native?: boolean;
   /** Why its instances' agents cannot log in to Claude, with the fix; absent when they can. */
   no_login?: string;
   instances?: FrideInstance[];

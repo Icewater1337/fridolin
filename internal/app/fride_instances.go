@@ -308,6 +308,23 @@ func (i *frideInstances) allowedOn(ic config.FrideInstanceConfig, v nodes.View) 
 	return !deny
 }
 
+// hostViewOf is the view of node id, zero when there is none.
+func hostViewOf(views []nodes.View, id string) nodes.View {
+	if k := slices.IndexFunc(views, func(v nodes.View) bool { return v.ID == id }); k >= 0 {
+		return views[k]
+	}
+	return nodes.View{}
+}
+
+// instanceRepoNames are the folder names of an instance's repositories.
+func instanceRepoNames(ic config.FrideInstanceConfig) []string {
+	out := make([]string, 0, len(ic.Repos))
+	for _, u := range ic.Repos {
+		out = append(out, repoName(u))
+	}
+	return out
+}
+
 // repoName is the folder name a clone of the git URL u gets.
 func repoName(u string) string {
 	u = strings.TrimSuffix(strings.TrimRight(u, "/"), ".git")
@@ -319,13 +336,32 @@ func repoName(u string) string {
 
 // allowedOn reports whether the instance's config lets it run on v.
 func allowedOn(ic config.FrideInstanceConfig, v nodes.View) bool {
-	if len(ic.Nodes) == 0 {
-		return true
+	if nativeHost(v) && !nodeListed(ic.NativeNodes, v) {
+		return false
 	}
-	return slices.ContainsFunc(ic.Nodes, func(ref string) bool {
+	return len(ic.Nodes) == 0 || nodeListed(ic.Nodes, v)
+}
+
+// nativeHost reports whether v runs instances with no VM.
+func nativeHost(v nodes.View) bool {
+	h := v.Effective.FrideHost
+	return h != nil && h.Native
+}
+
+// nodeListed reports whether refs (ids or names) name v.
+func nodeListed(refs []string, v nodes.View) bool {
+	return slices.ContainsFunc(refs, func(ref string) bool {
 		ref = strings.TrimSpace(ref)
 		return ref == v.ID || strings.EqualFold(ref, v.Name)
 	})
+}
+
+// runMode is how an instance runs on v, for the audit and the owner.
+func runMode(v nodes.View) string {
+	if nativeHost(v) {
+		return "native"
+	}
+	return "sandbox"
 }
 
 // hostProblem says why v, online, cannot start instances now (hostReady
@@ -437,10 +473,14 @@ func (i *frideInstances) template() string {
 func (i *frideInstances) hosts(name string, ic config.FrideInstanceConfig, views []nodes.View, pin string, open map[string][]store.FrideThread) []frideHost {
 	var out []frideHost
 	tpl, lent := i.template(), i.lends(ic)
+	var ready []nodes.View
 	for _, v := range views {
-		if !hostReady(v, tpl, lent) || !i.allowedOn(ic, v) || pin != "" && v.ID != pin {
-			continue
+		if hostReady(v, tpl, lent) && i.allowedOn(ic, v) && (pin == "" || v.ID == pin) {
+			ready = append(ready, v)
 		}
+	}
+	// Only nodes the owner let the core hand the instance's repositories to.
+	for _, v := range i.f.b.repoApproved(instanceRepoNames(ic), ready) {
 		fh := v.Effective.FrideHost
 		h := frideHost{ID: v.ID, Name: v.Name, FreeMB: fh.AvailableMemoryMB - fh.ReserveMB, Rank: frideRank(i.f.b.cfgs.Get().Fride.NodePriority, v)}
 		for _, in := range fh.Instances {
@@ -479,7 +519,14 @@ func (i *frideInstances) noHost(name string, ic config.FrideInstanceConfig, view
 	}
 	var problems []string
 	for _, v := range views {
-		if v.Device != nodeproto.DeviceApproved || v.Effective.FrideHost == nil || !i.allowedOn(ic, v) {
+		if v.Device != nodeproto.DeviceApproved || v.Effective.FrideHost == nil {
+			continue
+		}
+		if nativeHost(v) && !nodeListed(ic.NativeNodes, v) {
+			problems = append(problems, v.Name+" runs instances natively (no VM) and this instance's native_nodes does not list it")
+			continue
+		}
+		if !i.allowedOn(ic, v) {
 			continue
 		}
 		switch {
@@ -503,6 +550,9 @@ func (i *frideInstances) noHost(name string, ic config.FrideInstanceConfig, view
 	}
 	for _, l := range i.f.b.repoLimits(repos) {
 		why += " that the node policy allows for coding: " + l.Text()
+	}
+	if note := i.f.b.repoApprovalNote(repos); note != "" {
+		problems = append(problems, note)
 	}
 	if len(problems) > 0 {
 		why = "no node can start FrIDE instances now (" + strings.Join(problems, "; ") + ")"
@@ -683,7 +733,7 @@ func (i *frideInstances) start(ctx context.Context, name, size, by, why string) 
 	i.placed[name] = frideStartedAt{node.ID, time.Now()}
 	delete(i.failed, name)
 	i.st.Unlock()
-	detail := fmt.Sprintf("started on %s (%s) with %d MB", node.Name, node.ID, out.MemoryMB)
+	detail := fmt.Sprintf("started on %s (%s) [%s] with %d MB", node.Name, node.ID, runMode(hostViewOf(i.views(), node.ID)), out.MemoryMB)
 	if out.less() {
 		detail += fmt.Sprintf(", less than the %d MB asked", out.Wanted)
 	}
@@ -722,7 +772,7 @@ func (i *frideInstances) stopOn(ctx context.Context, id, nodeName, name, by, why
 	if err != nil {
 		outcome = "failed: " + err.Error()
 	}
-	detail := fmt.Sprintf("stopped on %s (%s)", nodeName, id)
+	detail := fmt.Sprintf("stopped on %s (%s) [%s]", nodeName, id, runMode(hostViewOf(i.views(), id)))
 	if why != "" {
 		detail += ": " + why
 	}
@@ -866,6 +916,7 @@ func (i *frideInstances) refreshAll(ctx context.Context, again bool) {
 			continue
 		}
 		p, _ := i.params(ctx, name, i.configured()[name], w.in.MemoryMB)
+		p.Repos = i.f.b.approvedRepoURLs(p.Repos, w.v)
 		fp := startFingerprint(p)
 		i.st.Lock()
 		same := i.sent[name] == fp

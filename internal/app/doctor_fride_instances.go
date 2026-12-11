@@ -79,6 +79,10 @@ func frideInstanceProblems(env *doctor.Env, name string, ic config.FrideInstance
 			continue
 		}
 		fh := n.Declared.FrideHost
+		if fh.Native && !slices.ContainsFunc(ic.NativeNodes, func(ref string) bool { return ref == n.ID || strings.EqualFold(ref, n.Name) }) {
+			notReady = append(notReady, n.Name+" runs instances natively (no VM): fride.instances."+name+".native_nodes does not list it")
+			continue
+		}
 		switch {
 		case n.stale(now):
 			notReady = append(notReady, n.Name+" not heard from")
@@ -90,6 +94,8 @@ func frideInstanceProblems(env *doctor.Env, name string, ic config.FrideInstance
 			notReady = append(notReady, n.Name+": its instances' agents cannot log in to Claude")
 		case fh.TotalMemoryMB > 0 && fh.TotalMemoryMB-fh.ReserveMB < least:
 			small = append(small, fmt.Sprintf("%s (%d MB beyond its reserve)", n.Name, fh.TotalMemoryMB-fh.ReserveMB))
+		case fh.Native:
+			hosts = append(hosts, n.Name+" (native, no VM: no network allowlist)")
 		default:
 			hosts = append(hosts, n.Name)
 		}
@@ -164,6 +170,13 @@ func checkFrideInstances(ctx context.Context, env *doctor.Env) doctor.Result {
 			loginFix = append(loginFix, n.Name+": "+fh.NoLogin)
 		}
 	}
+	// Native nodes run with no VM and no network allowlist: say so.
+	var native string
+	for _, n := range list {
+		if n.Device == nodeproto.DeviceApproved && n.Approved.FrideHost != nil && n.Declared.FrideHost != nil && n.Declared.FrideHost.Native {
+			native += "; " + n.Name + " runs instances natively (no VM, no network allowlist: weaker isolation, the owner's choice)"
+		}
+	}
 	if len(bad) > 0 || len(noLogin) > 0 {
 		var detail, fix []string
 		if len(bad) > 0 {
@@ -174,7 +187,7 @@ func checkFrideInstances(ctx context.Context, env *doctor.Env) doctor.Result {
 			detail = append(detail, "FrIDE instances on "+strings.Join(noLogin, ", ")+" cannot log in to Claude, so the core gives them no work")
 			fix = append(fix, strings.Join(loginFix, "; "))
 		}
-		return doctor.Result{Status: doctor.Warn, Detail: strings.Join(detail, "; "), Fix: strings.Join(fix, "; ")}
+		return doctor.Result{Status: doctor.Warn, Detail: strings.Join(detail, "; ") + native, Fix: strings.Join(fix, "; ")}
 	}
-	return doctor.Result{Status: doctor.OK, Detail: "each can start on an approved node, with its identities: " + strings.Join(ok, ", ")}
+	return doctor.Result{Status: doctor.OK, Detail: "each can start on an approved node, with its identities: " + strings.Join(ok, ", ") + native}
 }

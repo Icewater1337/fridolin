@@ -117,6 +117,9 @@
         ],
         "idle_stop_minutes": 45,
         "memory_mb": 8192,
+        "native_nodes": [
+          "mini"
+        ],
         "nodes": [
           "mini"
         ],

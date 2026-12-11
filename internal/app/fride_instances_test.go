@@ -219,12 +219,12 @@ func TestFrideInstances(t *testing.T) {
 		}
 	}
 	want := []string{
-		"work core brain ok: started on mini (" + mini.ID + ") with 6144 MB (no priority list: most room): FrIDE #1",
-		"fridolin core brain ok: started on mini (" + mini.ID + ") with 3072 MB, less than the 12288 MB asked (no priority list: most room): a heavy build",
-		"work dashboard ok: stopped on mini (" + mini.ID + "): stopped on the dashboard, with its open threads",
-		"work core brain ok: started on mini (" + mini.ID + ") with 6144 MB (no priority list: most room): FrIDE #1",
-		"work core brain ok: stopped on mini (" + mini.ID + "): the core brain asked",
-		"work dashboard ok: started on mini (" + mini.ID + ") with 3072 MB (no priority list: most room): started on the dashboard",
+		"work core brain ok: started on mini (" + mini.ID + ") [sandbox] with 6144 MB (no priority list: most room): FrIDE #1",
+		"fridolin core brain ok: started on mini (" + mini.ID + ") [sandbox] with 3072 MB, less than the 12288 MB asked (no priority list: most room): a heavy build",
+		"work dashboard ok: stopped on mini (" + mini.ID + ") [sandbox]: stopped on the dashboard, with its open threads",
+		"work core brain ok: started on mini (" + mini.ID + ") [sandbox] with 6144 MB (no priority list: most room): FrIDE #1",
+		"work core brain ok: stopped on mini (" + mini.ID + ") [sandbox]: the core brain asked",
+		"work dashboard ok: started on mini (" + mini.ID + ") [sandbox] with 3072 MB (no priority list: most room): started on the dashboard",
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("the audit:\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
@@ -362,7 +362,7 @@ func TestFrideInstanceIdleStop(t *testing.T) {
 		}
 	}
 	idle := h.auditOf("fride_instance")
-	if i := slices.IndexFunc(idle, func(l map[string]any) bool { return l["by"] == "idle" }); i < 0 || idle[i]["id"] != "site" || idle[i]["detail"] != "stopped on mini ("+mini.ID+"): idle for 3 minutes" {
+	if i := slices.IndexFunc(idle, func(l map[string]any) bool { return l["by"] == "idle" }); i < 0 || idle[i]["id"] != "site" || idle[i]["detail"] != "stopped on mini ("+mini.ID+") [sandbox]: idle for 3 minutes" {
 		t.Errorf("the audit has no idle stop of site: %v", idle)
 	}
 }
@@ -438,7 +438,7 @@ func TestFrideInstanceMakesRoom(t *testing.T) {
 		t.Errorf("site is %s", in.State)
 	}
 	if !slices.ContainsFunc(h.auditOf("fride_instance"), func(l map[string]any) bool {
-		return l["id"] == "site" && l["by"] == "core" && l["detail"] == "stopped on mini ("+mini.ID+"): to make room for work"
+		return l["id"] == "site" && l["by"] == "core" && l["detail"] == "stopped on mini ("+mini.ID+") [sandbox]: to make room for work"
 	}) {
 		t.Errorf("the audit: %v", h.auditOf("fride_instance"))
 	}

@@ -95,6 +95,10 @@ type NodesAPI struct {
 	Version string
 	// Box is where a node in a box comes from.
 	Box BoxSource
+	// ListRepoApprovals and RevokeRepoPair are the core's repository and
+	// node approvals (nodes_repos.go).
+	ListRepoApprovals func() []RepoApproval
+	RevokeRepoPair    func(repo, node string) error
 }
 
 // NodesResponse is GET /api/nodes.

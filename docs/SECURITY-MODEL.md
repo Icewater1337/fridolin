@@ -25,6 +25,21 @@ data. A dedicated OS user limits exposure to the rest of the system; it does not
 isolate brains from the bridge. Disabling the macOS or container sandbox has the
 same broad consequence.
 
+**Repositories go to a node only after you say so.** Before the core hands a
+repository to a node it never handed it to (a clone, an instance start, a move,
+a failover), the owner is asked once in WhatsApp; a no keeps it off that node,
+a lockdown approves nothing new, and the pairs can be listed and revoked
+([NODES.md](NODES.md#repositories-and-nodes)).
+
+**FrIDE instances without a VM are weaker isolation.** A node the owner marks
+for it (`fridolin node fride host setup --native` on the node, the owner's
+approval of `fride_host` with `native` on the core, and the node listed in an
+instance's `native_nodes`) runs an instance as a native FrIDE with no VM: the
+network allowlist is not enforced, there is no memory limit, and the instance's
+agents run any command as a dedicated non-root user of the machine. It is never
+on by default and cannot be switched on by the node alone
+([NODES.md](NODES.md#fride-instances-without-a-vm)).
+
 The OpenAI and ElevenLabs keys of Fridolin's connections never leave the
 bridge ([CONNECTIONS.md](CONNECTIONS.md)). Site modules and brains ask the
 bridge, which checks what each declared or was granted and its monthly budget,

@@ -87,7 +87,8 @@ func (h *harness) fakeHostNode(name, addr string, totalMB, availableMB, reserveM
 		t.Fatal(err)
 	}
 	f := &fakeHost{t: t, ID: nodeproto.DeviceIDFor(pub), name: name,
-		cap: nodeproto.FrideHostCap{Version: "sbx 0.0.0-test", Ready: true, TotalMemoryMB: totalMB, AvailableMemoryMB: availableMB, ReserveMB: reserveMB}}
+		cap: nodeproto.FrideHostCap{Version: "sbx 0.0.0-test", Ready: true, TotalMemoryMB: totalMB, AvailableMemoryMB: availableMB, ReserveMB: reserveMB, Native: h.hostNative}}
+	h.openRepos(f.ID, name)
 	ctx, cancel := context.WithCancel(context.Background())
 	conn, _, err := websocket.Dial(ctx, "ws://"+addr+nodeproto.Path, &websocket.DialOptions{Subprotocols: []string{nodeproto.Subprotocol}})
 	if err != nil {

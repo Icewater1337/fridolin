@@ -56,11 +56,16 @@ import (
 type harness struct {
 	t *testing.T
 	// b is the bridge, for the harness's own setup and shutdown only.
-	b    *App
-	h    http.Handler
-	root string
-	home string
-	cfg  string
+	b *App
+	// gateRepos keeps the fake nodes from being pre-approved for
+	// repositories (repo_node_approvals_test.go).
+	gateRepos bool
+	// hostNative has fakeHostNode declare fride_host with native.
+	hostNative bool
+	h          http.Handler
+	root       string
+	home       string
+	cfg        string
 	// stop stops the bridge once, whether a test or the cleanup asks.
 	stop func()
 	// stopAgent stops a core host's agent (coreHostNodeWith), by node id.

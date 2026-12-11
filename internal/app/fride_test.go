@@ -49,6 +49,7 @@ func (h *harness) stoppableFrideNode(name, addr string, ff *testutil.FakeFride) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.openRepos(j.ID, name)
 	if _, err := nodeagent.PairFride(context.Background(), nodeagent.FridePairOptions{Dir: dir, URL: ff.URL, Code: ff.NewCode()}); err != nil {
 		t.Fatal(err)
 	}

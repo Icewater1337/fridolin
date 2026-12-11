@@ -37,6 +37,12 @@ Usage:
                   With --no-build (the default where no Docker is found), it builds
                   nothing: each instance's sandbox is made from the template the
                   core publishes (fridolin-fride-sandbox), which sbx pulls
+  fridolin node fride host setup --native --fride-bin PATH --companion FILE [--reserve-mb N]
+                  for a machine without virtualization: instances run as native
+                  FrIDEs with NO VM and NO network allowlist, each as a user of its own
+                  (fride-NAME when the node runs as root). Weaker isolation: your
+                  explicit choice; the core places an instance here only when its
+                  config lists this node in native_nodes (docs/NODES.md)
   fridolin node fride host status
                   sbx, the template, the memory and what the node offers
 
@@ -83,7 +89,9 @@ Flags:
 // frideHostFlags are the flags of fridolin node fride host and instance.
 type frideHostFlags struct {
 	stateDir, repo, frideRepo, dockerDisk string
+	frideBin, companion                   string
 	noCaches, noBuild, yes, noHistory     bool
+	native                                bool
 	reserveMB, lines                      int
 	// set are the flags given.
 	set map[string]bool
@@ -130,6 +138,9 @@ func nodeFrideHostCmd(instance bool, args []string, stdout, stderr io.Writer) in
 		fs.BoolVar(&f.noCaches, "no-caches", false, "no Go and npm caches kept between an instance's sandboxes")
 		fs.BoolVar(&f.noBuild, "no-build", false, "take the core's published template instead of building one")
 		fs.IntVar(&f.reserveMB, "reserve-mb", 0, "the memory the machine keeps for itself")
+		fs.BoolVar(&f.native, "native", false, "run instances as native FrIDEs with no VM (weaker isolation)")
+		fs.StringVar(&f.frideBin, "fride-bin", "", "with --native: the FrIDE binary (absolute path)")
+		fs.StringVar(&f.companion, "companion", "", "with --native: the FrIDE config a new instance starts from")
 	case !instance && sub == "status", instance && sub == "ls":
 	case instance && sub == "stop":
 		names = 1
@@ -175,10 +186,6 @@ func nodeFrideHostCmd(instance bool, args []string, stdout, stderr io.Writer) in
 		fmt.Fprintf(stderr, "fridolin node fride %s %s: a negative number\n", what, sub)
 		return 2
 	}
-	if why := nodeagent.SbxUnsupported(); why != "" {
-		fmt.Fprintf(stderr, "fridolin node fride %s: %s\n", what, why)
-		return 1
-	}
 	dir := f.stateDir
 	if dir == "" {
 		if dir, err = platform.NodeStateDir(); err != nil {
@@ -189,6 +196,14 @@ func nodeFrideHostCmd(instance bool, args []string, stdout, stderr io.Writer) in
 	if dir, err = filepath.Abs(dir); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	if why := nodeagent.SbxUnsupported(); why != "" && !f.native && !nodeagent.NativeNode(dir) {
+		fmt.Fprintf(stderr, "fridolin node fride %s: %s\n", what, why)
+		return 1
+	}
+	if f.native && (f.frideBin == "" || f.companion == "") {
+		fmt.Fprintf(stderr, "fridolin node fride %s %s: --native takes --fride-bin and --companion\n", what, sub)
+		return 2
 	}
 	return runFrideHost(what+" "+sub, pos, f, dir, findSbx(), stdout, stderr)
 }
@@ -212,7 +227,7 @@ func runFrideHost(cmd string, pos []string, f frideHostFlags, dir, sbx string, s
 		fmt.Fprintf(stderr, "fridolin node fride "+cmd+": "+format+"\n", args...)
 		return 1
 	}
-	if sbx == "" && cmd != "host status" {
+	if sbx == "" && cmd != "host status" && !f.native && !nodeagent.NativeNode(dir) {
 		return fail("sbx is not installed: %s; then this again", nodeagent.SbxInstallHint())
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -289,6 +304,12 @@ func instanceError(err error) error {
 // none): with the default caches folder, and without a build where no
 // Docker is.
 func frideHostSetup(ctx context.Context, f frideHostFlags, dir, sbx, docker, goos string, stdout io.Writer, fail func(string, ...any) int) int {
+	if f.native {
+		if err := nodeagent.FrideHostSetup(ctx, nodeagent.FrideHostSetupOptions{Dir: dir, Native: true, FrideBin: f.frideBin, Companion: f.companion, ReserveMB: f.reserveMB, Out: stdout}); err != nil {
+			return fail("%v", err)
+		}
+		return 0
+	}
 	repo := f.repo
 	if repo == "" {
 		repo = "."
@@ -351,18 +372,24 @@ func frideHostStatus(ctx context.Context, dir, sbx string, secrets nodeSecretsOp
 		return 1
 	}
 	h := r.Host
-	if h.FromCore {
+	if h.Native {
+		fmt.Fprintf(stdout, "Mode: native, no VM and no network allowlist (weaker isolation, your explicit choice); FrIDE %s, set up %s\n", h.FrideBin, h.SetUp.Local().Format("2006-01-02 15:04"))
+	} else if h.FromCore {
 		fmt.Fprintf(stdout, "Template: the core's (%s, which sbx pulls when an instance's sandbox is made), set up %s\n", nodeproto.FrideSandboxImage, h.SetUp.Local().Format("2006-01-02 15:04"))
 	} else {
 		fmt.Fprintf(stdout, "Template: %s (FrIDE %s from %s), set up %s\n", h.Template, h.FrideCommit, h.FrideRepo, h.SetUp.Local().Format("2006-01-02 15:04"))
 	}
-	fmt.Fprintf(stdout, "Docker disk: %s per instance; caches: %s\n", h.DockerDisk, yesNo(h.Caches != "", h.Caches+" (a folder per instance)", "none"))
+	if !h.Native {
+		fmt.Fprintf(stdout, "Docker disk: %s per instance; caches: %s\n", h.DockerDisk, yesNo(h.Caches != "", h.Caches+" (a folder per instance)", "none"))
+	}
 	c := r.Declared
 	if c == nil {
 		fmt.Fprintln(stdout, "Offers fride_host: no (a box, or no Docker Sandboxes on this system)")
 		return 1
 	}
-	fmt.Fprintf(stdout, "sbx: %s\n", orDash(c.Version))
+	if !c.Native {
+		fmt.Fprintf(stdout, "sbx: %s\n", orDash(c.Version))
+	}
 	fmt.Fprintf(stdout, "Ready: %s\n", yesNo(c.Ready, "yes", "no: "+c.Problem))
 	switch {
 	case secretsErr != "":

@@ -93,6 +93,12 @@ func (a *Agent) frideHostReady(ctx context.Context) (instanceOps, *FrideHostStat
 	if o.d == nil {
 		return o, nil, nodeproto.Errorf(nodeproto.CodeUnavailable, "sbx is not installed on this node")
 	}
+	if nd, ok := o.d.(nativeDriver); ok {
+		if problem := nativeProblem(nd); problem != "" {
+			return o, nil, nodeproto.Errorf(nodeproto.CodeUnavailable, "%s", problem)
+		}
+		return o, host, nil
+	}
 	if why := o.d.unavailable(); why != "" {
 		return o, nil, nodeproto.Errorf(nodeproto.CodeUnavailable, "%s", why)
 	}
@@ -327,6 +333,9 @@ func problemSuffix(p string) string {
 // returns each identity's placeholder by id. The tokens stay in the
 // instance's folder on the host; the VM never sees one.
 func (o instanceOps) instanceTokens(ctx context.Context, st *FrideInstanceState, ids []nodeproto.FrideIdentity) (map[string]string, error) {
+	if _, native := o.d.(nativeDriver); native {
+		return o.nativeTokens(ctx, st, ids)
+	}
 	dir := o.tokensDir(st.Name)
 	// sbx reads the token files on the host; the VM must not reach them.
 	if _, in := within(st.Caches, dir); st.Caches != "" && in {

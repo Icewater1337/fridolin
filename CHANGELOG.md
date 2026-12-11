@@ -13,7 +13,20 @@ for compatibility.
 - **`fride.node_priority`** sets the order in which coding work looks for a
   node (ids, names or tags); without it the node with the most room still
   takes it. See docs/NODES.md, "Node priority".
-
+- **FrIDE instances without a VM, on a node you trust for it.** A node
+  without virtualization can run an instance as a native FrIDE
+  (`fridolin node fride host setup --native`), when you approve
+  `fride_host` with `native` on the core and list the node in the
+  instance's `fride.instances.<name>.native_nodes`. Never on by default;
+  no network allowlist and no memory limit (weaker isolation); audit lines
+  say `[native]` or `[sandbox]`. The audit lines of sandbox starts and stops
+  gain `[sandbox]` too ([docs/NODES.md](docs/NODES.md#fride-instances-without-a-vm)).
+- **The owner approves a repository before it first goes to a node.**
+  Once per (repository, node), in WhatsApp; a no keeps it off that node;
+  what nodes already hold is approved at upgrade; a lockdown approves
+  nothing new. `fridolin nodes repos` and `repos-revoke` list and revoke
+  the pairs; new file `<data_dir>/repo-node-approvals.json`
+  ([docs/NODES.md](docs/NODES.md#repositories-and-nodes)).
 - **Plaud Sync becomes the Fridolin Android app.** Its next build (0.15)
   updates the Plaud Sync on the phone in place, as every update does (same
   package, signing key, pairing and settings; no reinstall, no re-pair). It

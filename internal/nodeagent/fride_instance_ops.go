@@ -237,7 +237,16 @@ type FrideInstanceOptions struct {
 	env []string
 }
 
+// NativeNode reports whether the node in dir runs its instances natively.
+func NativeNode(dir string) bool {
+	h, _ := LoadFrideHost(dir)
+	return h != nil && h.Native
+}
+
 func (o FrideInstanceOptions) ops() instanceOps {
+	if h, _ := LoadFrideHost(o.Dir); h != nil && h.Native {
+		return instanceOps{dir: o.Dir, d: nativeDriver{dir: o.Dir, fride: h.FrideBin}, out: o.Out}
+	}
 	return instanceOps{dir: o.Dir, d: sbxCLI{path: o.Sbx, env: o.env}, out: o.Out}
 }
 

@@ -105,7 +105,7 @@ func frideHostSummary(c *nodeproto.FrideHostCap) string {
 // frideHostRead is the declaration now: nil without setup, in a box or
 // on a system without Docker Sandboxes.
 func (a *Agent) frideHostRead(ctx context.Context) *nodeproto.FrideHostCap {
-	if a.Dir == "" || a.Config.Box != nil || !sbxOS() {
+	if a.Dir == "" || a.Config.Box != nil || !sbxOS() && !a.nativeHost() {
 		return nil
 	}
 	host, err := LoadFrideHost(a.Dir)
@@ -119,7 +119,7 @@ func (a *Agent) frideHostRead(ctx context.Context) *nodeproto.FrideHostCap {
 	if cfg, err := LoadConfig(a.Dir); err == nil {
 		reserve = cfg.reserveMB()
 	}
-	c := &nodeproto.FrideHostCap{ReserveMB: reserve, NeedsTemplate: host != nil && host.Template == ""}
+	c := &nodeproto.FrideHostCap{ReserveMB: reserve, NeedsTemplate: host != nil && host.Template == "" && !host.Native}
 	memory := a.inst.memory
 	if memory == nil {
 		memory = hostMemory
@@ -137,7 +137,17 @@ func (a *Agent) frideHostRead(ctx context.Context) *nodeproto.FrideHostCap {
 		problems = append(problems, "the machine's memory: "+merr.Error())
 	}
 	var statuses map[string]string
-	if d == nil {
+	if nd, ok := d.(nativeDriver); ok {
+		c.Native = true
+		if problem := nativeProblem(nd); problem != "" {
+			problems = append(problems, problem)
+		}
+		list, _ := parseSbxList(nd.list())
+		statuses = map[string]string{}
+		for _, sb := range list {
+			statuses[sb.Name] = sb.Status
+		}
+	} else if d == nil {
 		problems = append(problems, sbxNotInstalled())
 	} else if why := d.unavailable(); why != "" {
 		problems = append(problems, why)

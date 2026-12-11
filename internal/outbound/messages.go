@@ -1529,3 +1529,12 @@ const (
 	ErrandSlotsQuestion = "📅 Which time suits you?"
 	ErrandSlotsNone     = "🤷 None of these work"
 )
+
+// RepoNodeAnswered confirms the owner's answer to "send repo to node for
+// the first time?".
+func RepoNodeAnswered(repo, node string, yes bool) string {
+	if yes {
+		return "✅ Approved: *" + repo + "* may go to *" + node + "*. You are not asked about this pair again; the dashboard lists and revokes it."
+	}
+	return DeniedReply("*"+repo+"* on *"+node+"*", "It stays off that node; work picks another node, or waits.")
+}

@@ -38,7 +38,7 @@ Usage:
                                            run the core in a container, move it and
                                            its host secrets between machines, show
                                            the core lease; fridolin core --help for more
-  fridolin nodes [list|join-code|approve ID [--commands]|revoke ID|tags ID TAGS|call ID METHOD JSON]
+  fridolin nodes [list|join-code|approve ID [--commands]|revoke ID|repos|repos-revoke REPO ID|tags ID TAGS|call ID METHOD JSON]
                                            the core's fleet of nodes, through the running
                                            bridge; fridolin nodes help for more
   fridolin node join CODE --core HOST:PORT | run | install|start|stop|status|uninstall

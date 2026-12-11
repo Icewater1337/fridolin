@@ -524,6 +524,13 @@ func (f *frideRuntime) post(posts []fridePost) {
 // matches want (a node's id, name or one of its tags; "" for any) and has
 // repos, in the registry's order.
 func (f *frideRuntime) frideNodes(want string, repos []string) []nodes.View {
+	return f.frideNodesSkipping(want, repos, "")
+}
+
+// frideNodesSkipping is frideNodes for work that leaves node skip: that
+// node does not count as a place the work could go when the owner is
+// asked about repos.
+func (f *frideRuntime) frideNodesSkipping(want string, repos []string, skip string) []nodes.View {
 	views, err := f.b.nodes.Views()
 	if err != nil {
 		log.Printf("fride: reading the node registry: %v", err)
@@ -544,7 +551,8 @@ func (f *frideRuntime) frideNodes(want string, repos []string) []nodes.View {
 	}
 	// Never a node the node policy keeps coding in these repos off.
 	out, _ = allowedForRepos(out, f.b.repoLimits(repos), repos)
-	return out
+	// Nor one the owner has not let the core hand these repos to.
+	return f.b.repoApproved(repos, out, skip)
 }
 
 // noFrideNode says why no node can take work for want and repos.
@@ -559,6 +567,9 @@ func (f *frideRuntime) noFrideNode(want string, repos []string) string {
 	for _, l := range f.b.repoLimits(repos) {
 		why += " that the node policy allows for coding: " + l.Text()
 	}
+	if note := f.b.repoApprovalNote(repos); note != "" {
+		why += " (" + note + ")"
+	}
 	return why
 }
 
@@ -568,7 +579,7 @@ func (f *frideRuntime) noFrideNode(want string, repos []string) string {
 // free, and one whose Claude is not
 // logged in only when no other takes it. It reports why none took it.
 func (f *frideRuntime) place(ctx context.Context, t *store.FrideThread, skip string) (placed bool, why string) {
-	cands := slices.DeleteFunc(f.frideNodes(t.WantNode, t.Repos), func(v nodes.View) bool { return v.ID == skip })
+	cands := slices.DeleteFunc(f.frideNodesSkipping(t.WantNode, t.Repos, skip), func(v nodes.View) bool { return v.ID == skip })
 	if len(cands) == 0 {
 		return false, f.noFrideNode(t.WantNode, t.Repos)
 	}
@@ -677,6 +688,13 @@ func (f *frideRuntime) addRepo(ctx context.Context, a repoAddArgs) (string, erro
 			return fmt.Sprintf("FrIDE on %s has %s already: fride_task can work in it.", v.Name, a.Name), nil
 		}
 	}
+	// Only a clone hands a repository over; a new one is made on the node.
+	if a.URL != "" {
+		cands = f.b.repoApproved([]string{a.Name}, cands)
+	}
+	if len(cands) == 0 {
+		return "", errors.New(f.noFrideNode(a.Node, []string{a.Name}))
+	}
 	v := cands[0]
 	p := nodeproto.FrideRepoParams{Name: a.Name, URL: a.URL}
 	var repo nodeproto.FrideRepo
@@ -702,6 +720,9 @@ func (f *frideRuntime) addRepoOn(ctx context.Context, a repoAddArgs) (string, er
 		return "", err
 	}
 	where := f.where(s.NodeID, a.Instance)
+	if v, ok := f.b.nodeView(s.NodeID); ok && a.URL != "" && len(f.b.repoApproved([]string{a.Name}, []nodes.View{v})) == 0 {
+		return "", fmt.Errorf("%s is not sent to %s: %s", a.Name, where, f.b.repoApprovalNote([]string{a.Name}))
+	}
 	p := nodeproto.FrideRepoParams{FrideOn: nodeproto.FrideOn{Instance: a.Instance}, Name: a.Name, URL: a.URL}
 	var repo nodeproto.FrideRepo
 	if a.URL != "" {
@@ -1156,6 +1177,10 @@ func (f *frideRuntime) move(ctx context.Context, id int64, want string) (string,
 	others := slices.DeleteFunc(slices.Clone(targets), func(v nodes.View) bool { return v.ID == t.Node })
 	if len(others) == 0 {
 		return "", fmt.Errorf("FrIDE #%d is on %s already", id, targets[0].Name)
+	}
+	// A node the owner has not let the core hand these repos to is none.
+	if others = f.b.repoApproved(t.Repos, others); len(others) == 0 {
+		return "", errors.New(f.noFrideNode(want, t.Repos))
 	}
 	target := others[0]
 	if why := f.unreachable(t.Node); why != "" {

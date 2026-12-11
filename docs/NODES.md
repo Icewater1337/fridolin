@@ -2275,6 +2275,104 @@ checkout. An instance gets the new template when the node makes its
 sandbox anew, at its next start while it is stopped. The old template
 stays in sbx (`sbx template rm` frees its few GB).
 
+### FrIDE instances without a VM
+
+A node without virtualization (a Linux VPS with no `/dev/kvm`, no nested
+virtualization) can never run a Docker Sandboxes microVM. On a node **you
+mark as trusted for it**, an instance may instead run as a **native
+FrIDE** of its own: no VM, its own home, repositories, workspaces and
+ports, as in [macOS and Linux: FrIDE natively](#macos-and-linux-fride-natively).
+It is meant for the `fridolin` instance (the fridolin and fride
+repositories), on a machine you trust with that code.
+
+**This is weaker isolation, and your explicit choice.** The VM is what
+keeps an instance's agents inside it and what enforces its network
+allowlist. Natively there is neither: `egress` is **not enforced** (the
+instance reaches whatever the machine reaches), the memory size is only
+used to count room (no limit), and an agent runs any command as the
+instance's user, which can read what that user's permissions allow on the
+machine. Use a machine with nothing else on it that matters.
+
+**Never on by default; three keys, all yours.**
+
+1. On the node, once: `fridolin node fride host setup --native --fride-bin
+   /usr/local/bin/fride --companion container/fride/companion.json` (the
+   FrIDE binary every instance runs, and the config a new instance starts
+   from; Linux only). It needs `sh`, `git`, `jq`, `tar`, `setsid` and
+   `claude` on the node's PATH, and, when the node runs as root,
+   `useradd`. The node then declares `fride_host` with `native`.
+2. On the core, you approve it (`!approve`, the Nodes page, or `fridolin
+   nodes approve ID --commands`). A node already approved for `fride_host`
+   that starts declaring `native` asks again: the approval of a sandbox
+   host does not cover it. The request says "NO VM and NO network
+   allowlist".
+3. In the core's config, each instance that may run there lists the node:
+   `fride.instances.fridolin.native_nodes: ["node-a"]` (by id or name).
+   An instance without it is never placed on a native node, and a native
+   node is never used by an instance that lists none. A native node is
+   either native or a sandbox host, not both.
+
+**How it runs.** Placement treats the node as able to run the instance:
+the size (small, medium, large) counts against the machine's free memory
+beyond its reserve as before, and start, stop, the idle stop, a move and
+close work the same. The node runs the instance's FrIDE as a user of its
+own, never as root: when the node runs as root, `fride-NAME` (its home
+folder under the system's home folders, made with `useradd`); else the user the node runs as,
+with the home under `fride-instances/NAME/native-home` in the state dir.
+The instance's processes get a minimal environment, none of the node's.
+Its repositories are cloned and its git identities handed as for a
+sandbox. The agent's Claude login is as in [The Claude login](#the-claude-login).
+
+**Tokens.** There is no proxy to swap placeholders, so the real token
+goes to the instance's FrIDE over the loopback and is kept only where a
+native FrIDE keeps its identities: `secrets/git/<id>.token` (0600) in its
+FRIDE_HOME, which git's credential helper reads. It is in no argument, log,
+the audit or `bridge.db`, and the node keeps no copy. `gh repo create`
+inside a native instance has no GitHub login (sbx's github service is
+not there); git push works.
+
+**Where it shows.** The audit lines of a start and a stop end in
+`[native]` or `[sandbox]`; `fride_instances` says each host's `mode`; the
+Nodes page says "native, no VM (no network allowlist)"; `fridolin doctor`
+names each native node and its weaker isolation, and warns when an
+instance's `native_nodes` lacks a native node it would use.
+`fridolin node fride host status` says `Mode: native`. To go back,
+remove the instances (`fridolin node fride instance rm NAME`), then set the
+node up again without `--native`.
+
+### Repositories and nodes
+
+The core hands a node a repository when it clones one there
+(`fride_repo_add` with a URL), starts an instance whose `repos` name it,
+moves or fails work over to another node, or the fixer's work lands on a
+node that lacks it. Before it does so **for the first time** for a
+(repository, node) pair, it asks you in WhatsApp, like the other approvals
+(a poll, or `!approve` / `!deny`): "Send *api* to node *node-a* for the
+first time?". The work waits, and the chat is told why; a yes is
+remembered for the pair, so you are asked once.
+
+- **No** keeps that repository off that node for good: placement picks
+  another node (and asks about that one), or the work waits with the chat
+  told.
+- **Asked about one node at a time**, and only when no approved node can
+  take the work.
+- **Upgrade.** Repositories a node already has, and those its instances
+  declare, when this version first runs count as approved (`by: upgrade`),
+  so nothing running breaks; a node that has a repository is never asked
+  about it.
+- **Lockdown.** Nothing new is asked and nothing new approved; a no still
+  works.
+- **List and revoke.** `fridolin nodes repos` (or `GET
+  /api/nodes/repo-approvals`) lists the pairs and their state (approved,
+  denied, pending); `fridolin nodes repos-revoke REPO NODE` (or `POST
+  /api/nodes/repo-approvals/revoke`) forgets one, so that the next
+  hand-over asks again. It takes nothing off the node.
+- The pairs are in `<data_dir>/repo-node-approvals.json`: repository
+  names and node ids, no URL credentials, no token. Every answer is in the
+  audit (`repo_node_approval`). The name is the key (the folder a clone
+  gets), as that is what a node reports; two repositories of one name share
+  an answer.
+
 ### FrIDE instances on Windows
 
 Windows 11 on x64 runs Docker Sandboxes with the Windows Hypervisor

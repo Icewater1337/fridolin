@@ -58,7 +58,9 @@ func (c Capabilities) Plain() []string {
 	if c.Fride != nil {
 		out = append(out, "run FrIDE coding tasks on this machine — that means it can run any command there")
 	}
-	if c.FrideHost != nil {
+	if c.FrideHost != nil && c.FrideHost.Native {
+		out = append(out, "run FrIDE instances directly on this machine with NO VM and NO network allowlist, each as a user of its own — each runs any command there, and only the isolation of that user stands between it and the machine")
+	} else if c.FrideHost != nil {
 		out = append(out, "run FrIDE instances in Docker Sandboxes on this machine — each runs any command inside its own sandbox")
 	}
 	if c.AndroidBuild != nil {

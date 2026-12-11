@@ -44,6 +44,7 @@ GET /api/google/client
 GET /api/logs
 GET /api/nodes
 GET /api/nodes/moves/{id}
+GET /api/nodes/repo-approvals
 GET /api/plaud/app.apk
 GET /api/plaud/status
 GET /api/policy
@@ -111,6 +112,7 @@ POST /api/nodes/core-secrets-transfer
 POST /api/nodes/join-code
 POST /api/nodes/move
 POST /api/nodes/move-check
+POST /api/nodes/repo-approvals/revoke
 POST /api/nodes/{id}/approve
 POST /api/nodes/{id}/approve-commands
 POST /api/nodes/{id}/call

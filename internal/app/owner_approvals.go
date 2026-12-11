@@ -69,6 +69,7 @@ const (
 	pendingSchedule = "schedule"
 	pendingBrain    = "brain"
 	pendingSkill    = "skill"
+	pendingRepoNode = "reponode"
 	// pendingCoreMove is !movecore's poll, Move now / Cancel, and
 	// pendingCoreSecrets the poll after a move, whether the machine the
 	// core left keeps the host secrets (coremove_runtime.go).
@@ -178,6 +179,7 @@ func (b *App) pendingApprovals(ctx context.Context) []pendingItem {
 	out = append(out, b.pendingRuns(ctx)...)
 	out = append(out, b.pendingCoreQuestions(ctx)...)
 	out = append(out, b.pendingBrainFiles(ctx)...)
+	out = append(out, b.pendingRepoNodes()...)
 	slices.SortStableFunc(out, func(x, y pendingItem) int {
 		return cmp.Or(x.since.Compare(y.since), cmp.Compare(x.key, y.key))
 	})

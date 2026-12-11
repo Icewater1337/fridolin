@@ -134,6 +134,11 @@ const (
 	// "dashboard" or "idle", ID the instance, Detail the node, the memory
 	// and why, Outcome ok or why it failed. Never a token.
 	FrideInstance = "fride_instance"
+	// RepoNodeApproval is the owner's answer to "send this repository to
+	// this node for the first time?", or its revoking (docs/NODES.md,
+	// "Repositories and nodes"): By is who answered, ID the repository,
+	// Detail the node and the answer, Outcome ok or why it was refused.
+	RepoNodeApproval = "repo_node_approval"
 	// RunFiles is what a brain run created, changed and deleted in its
 	// folder (internal/runsnap): Brain, Run, Chat and Thread the run's,
 	// Detail the counts and the first paths, Outcome ok, or why its files

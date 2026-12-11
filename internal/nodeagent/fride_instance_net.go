@@ -92,6 +92,11 @@ func frideInstanceRules(webhookPort int, ids []nodeproto.FrideIdentity, egress [
 // applyRules brings the sandbox's network rules from st.Rules to want:
 // it allows what is new in one call and removes what went.
 func (o instanceOps) applyRules(ctx context.Context, st *FrideInstanceState, want []string) error {
+	if _, native := o.d.(nativeDriver); native {
+		// Nothing can enforce a list without the VM: say so, once per start.
+		o.say("Note: %s runs natively with no network allowlist: it reaches whatever this machine does.", st.Name)
+		return nil
+	}
 	var add, gone []string
 	for _, r := range want {
 		if !slices.Contains(st.Rules, r) {

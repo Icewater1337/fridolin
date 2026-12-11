@@ -41,6 +41,13 @@ type FrideHostCap struct {
 	// they can. The core starts no instance there and hands no work to
 	// one whose agents cannot think, unless it lends its own token.
 	NoLogin string `json:"no_login,omitempty"`
+	// Native says the node runs instances as native FrIDEs of their own,
+	// with no VM (and so no network allowlist, no sbx), as a user of its
+	// own: the owner's explicit choice for a machine that cannot run
+	// microVMs (docs/NODES.md, "FrIDE instances without a VM"). It needs
+	// the owner's approval like fride_host itself, and the core places
+	// only instances whose config lists the node in native_nodes there.
+	Native bool `json:"native,omitempty"`
 	// Instances are the instances the node has, running or not.
 	Instances []FrideInstance `json:"instances,omitempty"`
 }

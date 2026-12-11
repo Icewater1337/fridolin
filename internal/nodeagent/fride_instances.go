@@ -252,6 +252,13 @@ type FrideHostState struct {
 	// (container/fride/companion.json); nil for the template's own
 	// (/opt/fride/companion.json), which a template from the core has.
 	Companion json.RawMessage `json:"companion,omitempty"`
+	// Native says instances run as native FrIDEs with no VM, no sbx and
+	// no network allowlist (fride_native.go); FrideBin is the FrIDE they
+	// run. Both are the owner's explicit choice, made with host setup
+	// --native, and the core places an instance there only when its config
+	// lists the node in native_nodes.
+	Native   bool   `json:"native,omitempty"`
+	FrideBin string `json:"fride_bin,omitempty"`
 	// DockerDisk is the size of a new sandbox's Docker disk, Caches the
 	// host folder of the shared Go and npm caches ("" for none).
 	DockerDisk string    `json:"docker_disk"`
@@ -271,6 +278,12 @@ func LoadFrideHost(dir string) (*FrideHostState, error) {
 	var h FrideHostState
 	if err := json.Unmarshal(b, &h); err != nil {
 		return nil, fmt.Errorf("%s: %w", frideHostFile, err)
+	}
+	if h.Native {
+		if h.FrideBin == "" || !filepath.IsAbs(h.FrideBin) || !json.Valid(h.Companion) {
+			return nil, fmt.Errorf("%s: native without an absolute FrIDE binary or a FrIDE config: run fridolin node fride host setup --native again", frideHostFile)
+		}
+		return &h, nil
 	}
 	if h.Template == "" && !h.FromCore || h.Template != "" && !json.Valid(h.Companion) {
 		return nil, fmt.Errorf("%s: no template or FrIDE config: run fridolin node fride host setup again", frideHostFile)
@@ -304,6 +317,8 @@ var errNoTemplate = errors.New("this node built no FrIDE template (fridolin node
 // one the start names.
 func (h *FrideHostState) templateFor(core string) (tpl, pull string, err error) {
 	switch {
+	case h.Native:
+		return "native", sbxPullNever, nil
 	case h.Template != "":
 		return h.Template, sbxPullNever, nil
 	case core != "":
