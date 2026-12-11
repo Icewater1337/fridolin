@@ -3,8 +3,9 @@ package app
 import "sync"
 
 // decisions are the goroutines that act on an owner's vote (an errand's
-// first message). Stop waits for them before the store closes; a vote that
-// comes in once the stop began starts none, since a WaitGroup must not grow
+// first message) or tell the owner what waits for one (a repository's
+// question to a node). Stop waits for them before the store closes; one
+// asked for once the stop began starts none, since a WaitGroup must not grow
 // from zero while Stop waits on it.
 type decisions struct {
 	mu      sync.Mutex
