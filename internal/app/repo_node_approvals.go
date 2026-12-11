@@ -211,7 +211,8 @@ func (b *App) askRepoNode(repos []string, v nodes.View) {
 	}
 	b.repoNodes.mu.Unlock()
 	if added {
-		go b.alertPendingApprovals(context.Background())
+		// On a goroutine Stop waits for: it writes the data dir (#1024).
+		b.decisions.Go(func() { b.alertPendingApprovals(context.Background()) })
 	}
 }
 
