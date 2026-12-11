@@ -105,7 +105,8 @@ function connect(reason) {
   if (signedOut) return;
   signedOut = true;
   const input = h('input.field', { type: 'password', autocomplete: 'current-password', placeholder: 'Dashboard token', 'aria-label': 'Dashboard token' });
-  const msg = h('p.muted', reason);
+  const msg = h('p.muted', loginError || reason);
+  loginError = '';
   const form = h('form.connect', {
     onsubmit: async (/** @type {Event} */ e) => {
       e.preventDefault();
@@ -127,6 +128,19 @@ function connect(reason) {
 
 // Signed out: the sign-in form is up and every poll waits behind it.
 let signedOut = false;
+// Why a sign-in link's code failed; the form shows it if the session is gone too.
+let loginError = '';
+
+/**
+ * Trades a link's credential for a session, the one place that does. A code that
+ * fails (it is used already) leaves the session the app may still hold to the
+ * caller's start(), which shows the form only if that answers 401.
+ * @param {Parameters<typeof signIn>[0]} cred
+ */
+async function redeem(cred) {
+  window.history.replaceState(null, '', location.pathname + '#chat');
+  try { await signIn(cred); } catch (e) { loginError = errorMessage(e); }
+}
 
 async function start() {
   signedOut = false;
@@ -135,6 +149,7 @@ async function start() {
   } catch (e) {
     if (errorStatus(e) === 401) return connect('Sign in to talk to Fridolin.');
   }
+  loginError = '';
   if (signedOut) return; // a 401 on the way brought the form back
   if (!shellNodes) return shell();
   // Signed in again: the same shell and views come back, and their polls go on.
@@ -147,11 +162,13 @@ async function boot() {
   pausePollsWhen(() => document.hidden || signedOut);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resumePolls(); });
   onApi('unauthorized', () => connect('Your sign-in ended. Sign in again.'));
+  // A link shared to the app after it started changes only the fragment (#1011).
+  window.addEventListener('hashchange', async () => {
+    const c = credentialFromHash(location.hash);
+    if (c) { await redeem(c); start(); }
+  });
   const cred = credentialFromHash(location.hash);
-  if (cred) {
-    window.history.replaceState(null, '', location.pathname + '#chat');
-    try { await signIn(cred); } catch (e) { return connect(errorMessage(e)); }
-  }
+  if (cred) await redeem(cred);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => {});
   await start();
 }

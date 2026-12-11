@@ -61,13 +61,18 @@ class MainActivity : Activity() {
             setOnClickListener { openPlaud() }
         }
         origin = savedOrigin(this)
-        val link = linkOf(intent)
+        // Only a fresh start handles the intent's link: a recreated activity (rotation, theme) gets
+        // the same intent again, and its code is used already.
+        val link = if (savedInstanceState == null) linkOf(intent) else null
         val o = origin
         when {
             o != null -> showWeb(AppLink(o, null).url(tabOf(intent)))
             else -> showConnect(null)
         }
-        if (link != null) offer(link)
+        if (link != null) {
+            offer(link)
+            setIntent(Intent(Intent.ACTION_MAIN))
+        }
         if (savedInstanceState == null) shareFiles(intent)
         // Notifications for the NotePin's service and, later, for questions.
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -83,7 +88,11 @@ class MainActivity : Activity() {
         when {
             link != null -> offer(link)
             o != null && intent.hasExtra(EXTRA_TAB) -> web?.loadUrl(AppLink(o, null).url(tabOf(intent))) ?: showWeb(AppLink(o, null).url(tabOf(intent)))
+            // The offline page is up: opening the app again tries the saved address again.
+            o != null && web == null && intent.action == Intent.ACTION_MAIN -> showWeb(AppLink(o, null).url(tabOf(intent)))
         }
+        // A link is offered once: the activity's intent must not hand its code out again.
+        if (link != null) setIntent(Intent(Intent.ACTION_MAIN))
     }
 
     override fun onResume() {
@@ -287,7 +296,7 @@ class MainActivity : Activity() {
 
     /** Fridolin cannot be reached (Tailscale off, the core moving): say so in Midnight, not Android's error page. */
     private fun showOffline(url: String, why: String?) {
-        val retry = Midnight.primary(this, "Try again") { web?.loadUrl(url) }
+        val retry = Midnight.primary(this, "Try again") { showWeb(url) }
         page(
             Midnight.title(this, "Fridolin cannot be reached", 20f),
             Midnight.body(this, "Is Tailscale on? The app reaches Fridolin over your tailnet." + (why?.let { "\n\n$it" } ?: ""), muted = true),
