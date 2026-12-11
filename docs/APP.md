@@ -59,6 +59,8 @@ polling survives the phone sleeping and Tailscale reconnecting. All under
 | `GET /api/app/chat?limit=` | yes | The owner's DM with the DM brain: the history lines of that chat (`Brain.Backlog`), each brain reply also as the Markdown tree `internal/wiki` renders (tables, code, lists; never HTML), whether a run is going, and the approvals and questions pending in that chat. |
 | `POST /api/app/chat` | yes | `{text}`: the owner writes in the DM. It goes through `handleInbound` like a WhatsApp DM (commands, routing, OTP guard, debouncer), as the owner's first allowed number, `Source: app`. |
 | `POST /api/app/voice` | yes | The recording's bytes (`audio/webm`, `audio/mp4`, `audio/ogg`): saved into the media inbox like a WhatsApp voice note and handed in as its `Media`, so the brain transcribes it with its transcription skill, the same path a voice note takes. |
+| `POST /api/app/attach` | yes | `multipart/form-data`: an optional `text` caption and up to 10 `file` parts (pictures from the gallery or camera, screenshots, any file). Each is saved into the media folder's incoming folder as a WhatsApp attachment is (name sanitized, no path survives; held to `max_media_mb`, 413 over it; the whole request to 1 GiB), then the message goes through `handleInbound` like a DM with `Media` set, so the brain gets the files as `files` paths. Nothing is handed over unless every file was saved; file contents are never logged. Same sign-in, header and Host/Origin checks as the chat. |
+| `GET /api/app/media/{name}` | yes | A file of the chat by its bare name in the DM brain's inbox (or still in the incoming folder); nothing else is reachable. Pictures (png, jpg, gif, webp, never SVG) are served inline for the chat's thumbnails, anything else only as a download, never sniffed. |
 | `GET /api/app/questions` | yes | The questions inbox (below). |
 | `POST /api/app/questions/{id}` | yes | `{answer}`: answers a question or decides an approval; the answer goes back to the run that asked. |
 | `GET /api/schedules`, `…/{brain}/{name}/runs`, `…/runs/{run}/log` | existing | The Runs tab. |
@@ -139,6 +141,24 @@ rounded cards, one type scale. Its tokens are its own (`web/assets/pwa.css`)
 so the dashboard's theme is untouched. Bottom tabs on a phone; on a wide
 screen three panes: conversations (just the DM in v1) on the left, the chat
 in the middle, live context (runs going now, open questions) on the right.
+
+## Themes
+
+The **Settings** tab picks one of four themes; the choice is kept in the
+browser's (or the Android WebView's) `localStorage` (`fridolin.theme`) and
+applied before the first paint (`assets/pwa-boot.js`, `pwa/themes.js`).
+Each theme only sets tokens in `pwa.css`.
+
+- **Midnight**: the dark theme above, unchanged (default).
+- **Light**: the same layout, white and soft lavender.
+- **Fridolin**: dark, from the logo's fox (`web/favicon.svg` draws `docs/logo.webp`): deep teal, orange `#ef7d2d`, cream `#fff3e6`.
+- **Fox**: light and techy: off-white `#eeece8`, black text and 2 px borders, orange `#f57c1f` as accent, cyan `#2ec4e6` for what is live (online dot, send button, focus). Cyan is not used for text, which it would not contrast with on off-white; links use a darker cyan.
+
+The Android app's own native screens (connect, offline, NotePin) stay Midnight.
+
+## Attachments
+
+The chat's 📎 button sends pictures and files (a screenshot pasted into the box too); chosen files show as chips until sent, and sent pictures appear as thumbnails (fetched signed in, as blobs). In the Android app the button opens Android's chooser with gallery, files and **camera** (`onShowFileChooser`, a picture taken lands in the app's cache and is uploaded from there). The Android share sheet lists **Fridolin** for pictures and files (one or many): `MainActivity` posts them to `/api/app/attach` with the web app's session (`Attach.kt`), caption from the shared text, and reports the result in a toast.
 
 ## The Android app
 

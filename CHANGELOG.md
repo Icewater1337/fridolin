@@ -10,6 +10,15 @@ for compatibility.
 
 ### Added
 
+- **App themes and attachments (Android app 0.16).** The Fridolin app has a
+  Settings tab with four themes, kept across restarts: Midnight (as
+  before), Light, Fridolin (the logo's teal and orange) and Fox (light,
+  off-white with black lines, orange and cyan). The chat takes pictures
+  (gallery or camera), screenshots and any file through a 📎 button, shows
+  sent pictures as thumbnails, and the Android share sheet sends to it. The
+  brain receives them as files, like WhatsApp media. New routes
+  `POST /api/app/attach` (at most 10 files, each up to `max_media_mb`) and
+  `GET /api/app/media/{name}` ([docs/APP.md](docs/APP.md)).
 - **Plaud Sync becomes the Fridolin Android app.** Its next build (0.15)
   updates the Plaud Sync on the phone in place, as every update does (same
   package, signing key, pairing and settings; no reinstall, no re-pair). It
