@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	"github.com/Icewater1337/fridolin/internal/nodeagent"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
@@ -364,13 +365,14 @@ func TestNodeListText(t *testing.T) {
 	host := &nodeproto.FrideHostCap{Ready: true, NoLogin: "no Claude token", Instances: []nodeproto.FrideInstance{{Name: "fridolin", State: nodeproto.FrideInstanceRunning}}}
 	views := []nodes.View{
 		{Node: &nodes.Node{ID: "a1", Name: "ice", OS: "windows", Device: nodeproto.DeviceApproved}, Online: true, Effective: nodeproto.Capabilities{Host: true, FrideHost: host}},
-		{Node: &nodes.Node{ID: "b2", Name: "laptop", OS: "darwin", Device: nodeproto.DeviceApproved, LastSeen: &seen}, Effective: nodeproto.Capabilities{Notify: true}},
+		{Node: &nodes.Node{ID: "b2", Name: "laptop", OS: "darwin", Device: nodeproto.DeviceApproved, LastSeen: &seen}, Effective: nodeproto.Capabilities{Notify: true, Fride: &nodeproto.FrideCap{URL: "http://127.0.0.1:17840"}}},
 		{Node: &nodes.Node{ID: "c3", Name: "new", OS: "linux", Device: nodeproto.DevicePending}},
 		{Node: &nodes.Node{ID: "d4", Name: "old", OS: "linux", Device: nodeproto.DeviceRevoked}},
 	}
-	got := nodeListText(views, now)
+	got := nodeListText(views, map[string]config.FrideInstanceConfig{"fridolin": {CompanionNodes: []string{"laptop"}}, "work": {}}, now)
 	for _, want := range []string{"3 nodes, 1 online now:", "- ice (windows, id a1): online\n  may: report its system details (OS, disk, memory); run FrIDE instances",
-		"FrIDE instances: fridolin running (no Claude token of its own)", "- laptop (darwin, id b2): offline, last seen 3h20m0s ago", "- new (linux, id c3): offline, never seen; waits for the owner to approve it"} {
+		"FrIDE instances: fridolin running (no Claude token of its own)", "- laptop (darwin, id b2): offline, last seen 3h20m0s ago",
+		"its own FrIDE takes the work of the FrIDE instances fridolin when no instance host can", "- new (linux, id c3): offline, never seen; waits for the owner to approve it"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lacks %q:\n%s", want, got)
 		}
@@ -378,7 +380,7 @@ func TestNodeListText(t *testing.T) {
 	if strings.Contains(got, "old") {
 		t.Errorf("a node shut out is listed:\n%s", got)
 	}
-	if got := nodeListText(nil, now); got != "The core has no nodes." {
+	if got := nodeListText(nil, nil, now); got != "The core has no nodes." {
 		t.Errorf("no nodes: %q", got)
 	}
 }

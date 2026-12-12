@@ -67,7 +67,7 @@ func (b *App) registerFrideInstanceTools(r *tools.Set[mcpCaller]) {
 		Available: b.frideInstanceTools,
 		Describe: func(mcpCaller) mcp.Tool {
 			return mcp.Tool{
-				Description: "List the FrIDE instances: each a FrIDE of its own for one trust domain, in a sandbox on one of the owner's machines, with what it is for, its repositories and git identities, where it runs (or that it does not), its memory and its open threads; and the machines that run instances, with the memory each has free. The instances now: " + b.frideInstanceList() + ".",
+				Description: "List the FrIDE instances: each a FrIDE of its own for one trust domain, in a sandbox on one of the owner's machines, with what it is for, its repositories and git identities, where it runs (or that it does not), its memory and its open threads; and the machines that run instances, with the memory each has free; and companion_hosts, the machines whose own FrIDE (no sandbox) takes an instance's work when no instance host can, for the instances whose companion_nodes list them. The instances now: " + b.frideInstanceList() + ".",
 				InputSchema: tools.Schema(map[string]any{}),
 			}
 		},
@@ -205,9 +205,61 @@ func (b *App) callFrideInstances(ctx context.Context, _ mcpCaller, _ json.RawMes
 		}
 		hosts = append(hosts, h)
 	}
-	out := map[string]any{"instances": list, "hosts": hosts, "sizes_mb": frideSizeMB, "node_priority": append([]string{}, b.cfgs.Get().Fride.NodePriority...)}
+	out := map[string]any{"instances": list, "hosts": hosts, "companion_hosts": b.companionHosts(ctx, views), "sizes_mb": frideSizeMB, "node_priority": append([]string{}, b.cfgs.Get().Fride.NodePriority...)}
 	data, _ := json.MarshalIndent(out, "", "  ")
 	return mcp.TextResult(string(data)), nil
+}
+
+// frideCompanionToolView is a node whose own FrIDE may take the work of
+// instances that list it in companion_nodes when no instance host can.
+type frideCompanionToolView struct {
+	Node string `json:"node"`
+	// Instances are those that list it.
+	Instances []string `json:"instances"`
+	Online    bool     `json:"online"`
+	// HasRepos says its FrIDE has every repository of each instance that
+	// lists it, and the node policy and the repository approvals let them go there.
+	HasRepos bool `json:"has_repos"`
+	// CanStart is FrIDE's memory check: a stack may start now.
+	CanStart bool   `json:"can_start"`
+	FreeMB   int    `json:"free_mb"`
+	Problem  string `json:"problem,omitempty"`
+}
+
+// companionHosts are the approved nodes with FrIDE that some instance's
+// companion_nodes lists, with their free memory.
+func (b *App) companionHosts(ctx context.Context, views []nodes.View) []frideCompanionToolView {
+	cfg := b.cfgs.Get().Fride.Instances
+	out := []frideCompanionToolView{}
+	for _, v := range views {
+		if v.Device != nodeproto.DeviceApproved || v.Effective.Fride == nil {
+			continue
+		}
+		c := frideCompanionToolView{Node: v.Name, Instances: []string{}, Online: v.Online, HasRepos: true}
+		for _, name := range slices.Sorted(maps.Keys(cfg)) {
+			ic := cfg[name]
+			if !nodeListed(ic.CompanionNodes, v) {
+				continue
+			}
+			c.Instances = append(c.Instances, name)
+			if !slices.ContainsFunc(b.fride.frideNodes(v.ID, instanceRepoNames(ic)), func(w nodes.View) bool { return w.ID == v.ID }) {
+				c.HasRepos = false
+			}
+		}
+		if len(c.Instances) == 0 {
+			continue
+		}
+		switch mem, err := b.nodes.FrideMem(ctx, v.ID); {
+		case !v.Online:
+			c.Problem = "offline"
+		case err != nil:
+			c.Problem = err.Error()
+		default:
+			c.CanStart, c.FreeMB, c.Problem = mem.CanStart, int(mem.HostFree>>20), mem.Reason
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 func (b *App) callFrideSpawn(ctx context.Context, _ mcpCaller, raw json.RawMessage) (*mcp.CallResult, error) {
@@ -248,6 +300,9 @@ type frideInstanceView struct {
 	Identities  []string `json:"identities"`
 	Egress      []string `json:"egress"`
 	Nodes       []string `json:"nodes"`
+	// CompanionNodes are the nodes whose own FrIDE may take its work when
+	// no instance host can.
+	CompanionNodes []string `json:"companion_nodes"`
 	// MemoryMB is the config's fixed memory, 0 when the core decides.
 	MemoryMB int `json:"memory_mb"`
 	// IdleStopMinutes is the effective idle stop; 0 is never.
@@ -277,7 +332,7 @@ func (i *frideInstances) instanceViews(views []nodes.View, open map[string][]sto
 func (i *frideInstances) instanceView(name string, views []nodes.View, open map[string][]store.FrideThread) frideInstanceView {
 	ic := i.configured()[name]
 	v := frideInstanceView{Name: name, Description: ic.Description, Repos: orEmpty(ic.Repos), Identities: orEmpty(ic.Identities),
-		Egress: orEmpty(ic.Egress), Nodes: orEmpty(ic.Nodes), MemoryMB: ic.MemoryMB, IdleStopMinutes: ic.IdleStop(), OpenThreads: len(open[name])}
+		Egress: orEmpty(ic.Egress), Nodes: orEmpty(ic.Nodes), CompanionNodes: orEmpty(ic.CompanionNodes), MemoryMB: ic.MemoryMB, IdleStopMinutes: ic.IdleStop(), OpenThreads: len(open[name])}
 	if w, ok := locate(name, views); ok {
 		v.State, v.Node, v.NodeID, v.Problem = w.in.State, w.v.Name, w.v.ID, w.in.Problem
 		if w.in.Up() {

@@ -973,7 +973,20 @@ func TestFrideInstanceCompanionFallback(t *testing.T) {
 	netcupFride := testutil.StartFakeFride(t, "fridolin")
 	netcup, _ := h.fakeFrideNode("netcup", addr, netcupFride)
 
-	reply := h.coreSays("fix it", step("fride_task", `{"message":"Fix it","instance":"fridolin"}`))
+	reply := h.coreSays("what runs", step("fride_instances", `{}`))
+	for _, want := range []string{`"companion_hosts": [`, `"node": "netcup"`, `"instances": [
+        "fridolin",
+        "small"
+      ]`, `"has_repos": true`, `"can_start": true`, `"companion_nodes": [`} {
+		if !strings.Contains(reply, want) {
+			t.Fatalf("fride_instances lacks %s:\n%s", want, reply)
+		}
+	}
+	if w := h.Do("GET", "/api/fride", nil); !strings.Contains(w.Body.String(), `"companion_nodes":["netcup"]`) {
+		t.Errorf("GET /api/fride lacks companion_nodes:\n%s", w.Body.String())
+	}
+
+	reply = h.coreSays("fix it", step("fride_task", `{"message":"Fix it","instance":"fridolin"}`))
 	if !strings.Contains(reply, "Handed to FrIDE on netcup as FrIDE #1") || !strings.Contains(reply, "runs in that node's own FrIDE, without a sandbox") {
 		t.Fatalf("fride_task:\n%s", reply)
 	}
