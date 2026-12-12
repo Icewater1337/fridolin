@@ -107,6 +107,9 @@
     "failover_minutes": 90,
     "instances": {
       "work": {
+        "companion_nodes": [
+          "netcup"
+        ],
         "core_login": true,
         "description": "work repositories",
         "egress": [
