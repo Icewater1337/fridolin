@@ -717,10 +717,17 @@ func (f *frideRuntime) placeOnCompanion(ctx context.Context, t *store.FrideThrea
 		return false, ""
 	}
 	instance, repos0 := t.Instance, t.Repos
+	// Recorded before FrIDE gets it, so that its first news finds the thread.
+	if err := f.b.store.SetFrideThreadInstance(ctx, t.ID, "", repos); err != nil {
+		return false, "recording the move to a node's own FrIDE: " + err.Error()
+	}
 	t.Instance, t.Repos = "", repos
 	placed, why = f.placeAmong(ctx, t, cands)
 	if !placed {
 		t.Instance, t.Repos = instance, repos0
+		if err := f.b.store.SetFrideThreadInstance(context.WithoutCancel(ctx), t.ID, instance, repos0); err != nil {
+			log.Printf("fride: FrIDE #%d is recorded off its instance %s, which no node's own FrIDE took: %v", t.ID, instance, err)
+		}
 		return false, "nor can the own FrIDE of its companion_nodes: " + why
 	}
 	log.Printf("fride: FrIDE #%d, work for the FrIDE instance %s, which no instance host can take, runs in the own FrIDE of %s (companion_nodes; no sandbox)", t.ID, instance, f.nodeName(t.Node))

@@ -128,6 +128,24 @@ func (s *Store) SaveFrideThread(ctx context.Context, t FrideThread) error {
 	return nil
 }
 
+// SetFrideThreadInstance makes thread id work for instance ("" for a
+// node's own FrIDE) in repos: instance work that a node's own FrIDE takes
+// instead.
+func (s *Store) SetFrideThreadInstance(ctx context.Context, id int64, instance string, repos []string) error {
+	data, err := json.Marshal(nonNil(repos))
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE fride_threads SET instance = ?, repos = ?, updated_at = ? WHERE id = ?`, instance, string(data), time.Now().UTC(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNoFrideThread
+	}
+	return nil
+}
+
 // SetFrideThreadChat makes chat where thread id's news goes.
 func (s *Store) SetFrideThreadChat(ctx context.Context, id int64, chat string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE fride_threads SET chat_jid = ?, updated_at = ? WHERE id = ?`, chat, time.Now().UTC(), id)
