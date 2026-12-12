@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import { installDom } from './fake-dom.js';
 import { serve, settle, noConsoleErrors } from './serve.js';
 import { h } from '../assets/lib/dom.js';
-import { runTone, runLinks, tabOf, recordingType, inAndroidApp, PLAUD_LINK } from '../assets/pwa/model.js';
+import { runTone, runLinks, tabOf, recordingType, inAndroidApp, PLAUD_LINK, TABS, NOTEPIN } from '../assets/pwa/model.js';
 import { keyBytes, pushButton } from '../assets/pwa/push.js';
 import { THEMES, themeId, DEFAULT_THEME } from '../assets/pwa/themes.js';
 import { questionsView } from '../assets/pwa/questions.js';
 import { chatView } from '../assets/pwa/chat.js';
+import { notepinView } from '../assets/pwa/notepin.js';
 
 test('a run status reads as a word and a colour', () => {
   assert.deepEqual(runTone('ok'), { label: 'ok', tone: 'ok' });
@@ -34,6 +35,8 @@ test('a run links the pull requests, issues and FrIDE threads it names, each onc
 
 test('the address names a tab, chat by default', () => {
   assert.equal(tabOf('#runs'), 'runs');
+  assert.equal(tabOf('#notepin'), 'chat', 'NotePin only where the page shows it');
+  assert.equal(tabOf('#notepin', [...TABS, NOTEPIN]), 'notepin');
   assert.equal(tabOf('#/questions'), 'questions');
   assert.equal(tabOf('#login=abc'), 'chat');
   assert.equal(tabOf(''), 'chat');
@@ -225,4 +228,73 @@ test('the chat sends only the files and text it took: what is added during an up
   assert.equal(calls.filter((c) => c.path === '/api/app/attach').length, 2, '11 files are not sent');
   assert.equal(chips().length, 11, 'and stay in the composer');
   assert.match(root.textContent, /At most 10 files in one message: remove 1/);
+});
+
+test('the NotePin tab shows the app\'s state and asks the app to act, and says where it is without the app', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  installDom();
+  noConsoleErrors(t);
+  const state = {
+    status: 'Connected\nNotePin battery: 80%', log: 'newest\nolder', fridolin: true, voice: false, speakLocked: false,
+    mode: 'smart', seconds: 1800, minSeconds: 30, maxSeconds: 14400, smartMinutes: 10, voiceMinutes: 2,
+    audioMinutes: 5, maxAudioMinutes: 1440, updateReady: false, updatesAllowed: true,
+  };
+  /** @type {[string, string][]} */
+  const acts = [];
+  const app = {
+    state: () => JSON.stringify(state),
+    act: (/** @type {string} */ name, /** @type {string} */ value) => {
+      acts.push([name, value]);
+      if (name === 'voice') state.voice = value === 'true';
+      if (name === 'mode') state.mode = value;
+    },
+  };
+  const root = h('div');
+  document.body.append(root);
+  t.after(notepinView(root, app));
+  const button = (/** @type {string} */ l) => root.querySelectorAll('button').find((b) => b.textContent === l);
+
+  assert.deepEqual(acts.shift(), ['permissions', ''], 'opening it asks for Nearby devices, as the native screen did');
+  assert.match(root.querySelector('p.np-status').textContent, /NotePin battery: 80%/);
+  assert.equal(root.querySelector('pre.log').textContent, 'newest\nolder');
+  assert.equal(button('Install update').hidden, true, 'no update, no Install update');
+  assert.equal(button('Allow app updates').hidden, true);
+  assert.equal(button('Ask Fridolin').hidden, true, 'Ask only with voice mode on');
+  const seconds = root.querySelector('input[type=number]');
+  assert.equal(seconds.hidden, true, 'seconds only for every N seconds');
+
+  button('Pair NotePin').click();
+  button('Fetch from NotePin now').click();
+  button('Unpair (give back to Plaud app)').click();
+  assert.deepEqual(acts.splice(0), [['pair', ''], ['fetch', ''], ['unpair', '']]);
+
+  const voice = root.querySelector('input[type=checkbox]');
+  voice.checked = true;
+  voice.dispatchEvent(new Event('change'));
+  assert.deepEqual(acts.shift(), ['voice', 'true']);
+  assert.equal(button('Ask Fridolin').hidden, false, 'voice mode on shows Ask at once');
+
+  const interval = root.querySelectorAll('input[type=radio]').find((r) => r.value === 'interval');
+  interval.checked = true;
+  interval.dispatchEvent(new Event('change'));
+  assert.deepEqual(acts.shift(), ['mode', 'interval']);
+  assert.equal(seconds.hidden, false);
+  assert.equal(seconds.value, '1800');
+  seconds.value = '45';
+  seconds.dispatchEvent(new Event('change'));
+  assert.deepEqual(acts.shift(), ['seconds', '45']);
+
+  state.updateReady = true;
+  state.updatesAllowed = false;
+  state.status = 'New version available';
+  t.mock.timers.tick(1500);
+  assert.equal(button('Install update').hidden, false, 'the next read shows a ready update');
+  assert.equal(button('Allow app updates').hidden, false);
+  assert.match(root.textContent, /New version available/);
+  button('Install update').click();
+  assert.deepEqual(acts.shift(), ['install', '']);
+
+  const plain = h('div');
+  notepinView(plain, null);
+  assert.match(plain.textContent, /Fridolin Android app/, 'in a browser it says where the NotePin is');
 });

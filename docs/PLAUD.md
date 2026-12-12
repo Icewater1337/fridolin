@@ -155,7 +155,7 @@ phone is paired), or ask the core brain, which has `plaud_app_update` and
 
 1. Fridolin builds the app as above. The build's versionCode is past the
    build before and past what each phone runs; its versionName is the
-   source's (`0.16`). Fridolin keeps it with its SHA-256 and the certificate
+   source's (`0.17`). Fridolin keeps it with its SHA-256 and the certificate
    it is signed with (`<data_dir>/plaud/app/release.json`).
 2. Only when the app is opened (never at a background check-in), the app asks for the release through the
    site, at `/_fridolin/devices/app/release` with a JWT (aud

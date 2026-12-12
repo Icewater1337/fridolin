@@ -1219,7 +1219,9 @@ class SyncService : Service() {
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(
-                PendingIntent.getActivity(this, 0, Intent(this, PlaudActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+                // The app's NotePin tab (MainActivity opens the native screen while it has no web app).
+                PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "notepin"),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             )
         val fetch = Notification.Action.Builder(null, "Fetch now",
             PendingIntent.getService(this, 13, Intent(this, SyncService::class.java).setAction(ACTION_CHECK_IN)
