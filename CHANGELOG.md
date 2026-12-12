@@ -22,6 +22,15 @@ for compatibility.
   and the route `POST /brain/live/guard`. Update the node too. See
   docs/NODES.md, "The brain on its node".
 
+- **NotePin as a tab (Android app 0.17).** In the Fridolin Android app the
+  NotePin screen is now a tab of the web app: it keeps the bottom tab bar
+  and the theme chosen in Settings, and the sync notification and the
+  update banner open it. Everything it had stays (status, pairing, fetch
+  now, sync mode, audio threshold, voice mode, Ask Fridolin, updates, the
+  log). The offline and connect pages still open the native screen. An
+  app before 0.17 keeps the native screen until it updates
+  ([docs/APP.md](docs/APP.md)).
+
 - **App themes and attachments (Android app 0.16).** The Fridolin app has a
   Settings tab with four themes, kept across restarts: Midnight (as
   before), Light, Fridolin (the logo's teal and orange) and Fox (light,
