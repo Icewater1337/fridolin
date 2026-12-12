@@ -541,6 +541,13 @@ func FrideInstanceQueuedNotice(thread int64, instance, why string) string {
 	return fmt.Sprintf("⏳ *FrIDE #%d* waits: the FrIDE instance %s cannot take it now (%s). It starts as soon as it can, and I'll say so here.", thread, instance, why)
 }
 
+// FrideInstanceCompanionNotice says thread's work for a FrIDE instance,
+// which could not take it (why), went to node's own FrIDE instead, as the
+// instance's companion_nodes allows: no sandbox there.
+func FrideInstanceCompanionNotice(thread int64, instance, node, why string) string {
+	return fmt.Sprintf("🛠️ *FrIDE #%d* went to %s's own FrIDE: the FrIDE instance %s could not take it (%s). It runs there without a sandbox, as the instance's companion_nodes allows.", thread, node, instance, why)
+}
+
 // FrideInstanceSmallerNotice says a FrIDE instance started on node with
 // less memory than it asked for, as no node had more room.
 func FrideInstanceSmallerNotice(instance, node string, got, wanted int) string {

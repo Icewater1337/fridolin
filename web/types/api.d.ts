@@ -591,10 +591,16 @@ export interface FrideInstanceConfig {
   egress?: string[];
   /** Where it may run, by node id or name; empty: any approved node that offers fride_host. */
   nodes?: string[];
+  /** Nodes where it may run as a native FrIDE with no VM; empty: never. */
+  native_nodes?: string[];
+  /** Nodes whose own FrIDE (no sandbox) may take its work when no instance host can; empty: never. */
+  companion_nodes?: string[];
   /** A fixed size, 2048 to 65536; 0 (left out): the core decides at each start. */
   memory_mb?: number;
   /** It stops after this long idle: 0 (left out) is 30, -1 never, at most 1440. */
   idle_stop_minutes?: number;
+  /** Lend the core's Claude token to its agents with each start. */
+  core_login?: boolean;
 }
 
 /** fride (config.FrideConfig). */
@@ -1091,6 +1097,8 @@ export interface FrideInstanceView {
   egress: string[];
   /** Where it may run (node ids or names); empty is any. */
   nodes: string[];
+  /** Nodes whose own FrIDE may take its work when no instance host can. */
+  companion_nodes: string[];
   /** The config's fixed memory; 0 lets the core decide at each start. */
   memory_mb: number;
   /** The effective idle stop; 0 is never. */

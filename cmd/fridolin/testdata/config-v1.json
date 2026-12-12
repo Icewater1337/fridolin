@@ -245,6 +245,7 @@
         "egress": ["registry.example.com"],
         "nodes": ["mini"],
         "native_nodes": ["mini"],
+        "companion_nodes": ["netcup"],
         "memory_mb": 8192,
         "idle_stop_minutes": 45,
         "core_login": true

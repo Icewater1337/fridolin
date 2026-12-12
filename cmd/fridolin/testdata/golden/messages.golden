@@ -596,6 +596,8 @@ nodeTailscaleOnNotice(minutes)
 	🔌 *mini* is connected again. Tailscale on that machine was off, so the node could not reach me for 2 min; it switched Tailscale back on by itself.
 nodeTailscaleOnNotice(hours)
 	🔌 *mini* is connected again. Tailscale on that machine was off, so the node could not reach me for 3 h; it switched Tailscale back on by itself.
+frideInstanceCompanionNotice
+	🛠️ *FrIDE #4* went to netcup's own FrIDE: the FrIDE instance fridolin could not take it (no node has room for the FrIDE instance fridolin (6144 MB, or 3072 MB at the least): mini has 1000 MB free beyond its reserve). It runs there without a sandbox, as the instance's companion_nodes allows.
 frideInstanceQueuedNotice
 	⏳ *FrIDE #4* waits: the FrIDE instance work cannot take it now (no node has room for the FrIDE instance work (6144 MB, or 3072 MB at the least): mini has 1000 MB free beyond its reserve). It starts as soon as it can, and I'll say so here.
 repoNodeAnswered

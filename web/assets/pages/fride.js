@@ -50,7 +50,8 @@ function instanceFacts(i) {
   const where = i.node ? `on ${i.node}` : `may run on ${nodes.length ? nodes.join(', ') : 'any node that offers fride_host'}`;
   const memory = i.node && i.running_memory_mb ? memText(i.running_memory_mb)
     : i.memory_mb ? `${memText(i.memory_mb)}, fixed` : 'sized at each start';
-  return [where, memory, plural(i.open_threads || 0, 'open thread'), idleStopText(i.idle_stop_minutes)].join(' · ');
+  const companion = (i.companion_nodes || []).length ? `else the own FrIDE of ${i.companion_nodes.join(', ')}, no sandbox` : '';
+  return [where, companion, memory, plural(i.open_threads || 0, 'open thread'), idleStopText(i.idle_stop_minutes)].filter(Boolean).join(' · ');
 }
 
 /** @param {FrideInstanceView} i */

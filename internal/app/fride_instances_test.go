@@ -15,6 +15,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/store"
+	"github.com/Icewater1337/fridolin/internal/testutil"
 )
 
 // frideInstancesConfig names two instances: work, on mini only, with the
@@ -951,4 +952,71 @@ func TestFrideInstanceNodePriorityMovesNothing(t *testing.T) {
 	if strings.Contains(reply, "node-b") || len(instanceStarts(b, "work")) != 0 {
 		t.Fatalf("running work moved to the higher node:\n%s", reply)
 	}
+}
+
+// Instance work no instance host can take goes to the own FrIDE of a node
+// the instance's companion_nodes lists, as a plain node thread; a host
+// with room comes first; an instance that lists none waits, and the
+// reason names the nodes whose own FrIDE could take it.
+func TestFrideInstanceCompanionFallback(t *testing.T) {
+	t.Parallel()
+	optionsOf(t).waits.frideRetry = time.Hour
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"instances": {
+		"fridolin": {"repos": ["https://github.com/example/fridolin.git"], "companion_nodes": ["netcup"]},
+		"small": {"repos": ["https://github.com/example/fridolin.git"], "companion_nodes": ["netcup"], "memory_mb": 2048},
+		"strict": {"repos": ["https://github.com/example/fridolin.git"]}}}}`)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	// 2048 MB beyond its reserve: room for small only.
+	mini := h.fakeHostNode("mini", addr, 16384, 8192, 6144)
+	netcupFride := testutil.StartFakeFride(t, "fridolin")
+	netcup, _ := h.fakeFrideNode("netcup", addr, netcupFride)
+
+	reply := h.coreSays("what runs", step("fride_instances", `{}`))
+	for _, want := range []string{`"companion_hosts": [`, `"node": "netcup"`, `"instances": [
+        "fridolin",
+        "small"
+      ]`, `"has_repos": true`, `"can_start": true`, `"companion_nodes": [`} {
+		if !strings.Contains(reply, want) {
+			t.Fatalf("fride_instances lacks %s:\n%s", want, reply)
+		}
+	}
+	if w := h.Do("GET", "/api/fride", nil); !strings.Contains(w.Body.String(), `"companion_nodes":["netcup"]`) {
+		t.Errorf("GET /api/fride lacks companion_nodes:\n%s", w.Body.String())
+	}
+
+	reply = h.coreSays("fix it", step("fride_task", `{"message":"Fix it","instance":"fridolin"}`))
+	if !strings.Contains(reply, "Handed to FrIDE on netcup as FrIDE #1") || !strings.Contains(reply, "runs in that node's own FrIDE, without a sandbox") {
+		t.Fatalf("fride_task:\n%s", reply)
+	}
+	h.WaitSent(harnessDM, "🛠️ *FrIDE #1* went to netcup's own FrIDE: the FrIDE instance fridolin could not take it (no node has room for the FrIDE instance fridolin")
+	th, err := h.b.store.GetFrideThread(context.Background(), 1)
+	if err != nil || th.Node != netcup || th.Instance != "" || !slices.Equal(th.Repos, []string{"fridolin"}) {
+		t.Errorf("FrIDE #1: %+v %v", th, err)
+	}
+	if !strings.Contains(netcupFride.Message(1), "Fix it") {
+		t.Errorf("netcup's FrIDE got %q", netcupFride.Message(1))
+	}
+	if len(instanceStarts(mini, "fridolin")) != 0 {
+		t.Error("fridolin started on mini, which has no room")
+	}
+
+	// A host with room first.
+	reply = h.coreSays("small fix", step("fride_task", `{"message":"Small fix","instance":"small"}`))
+	if !strings.Contains(reply, "Handed to FrIDE on mini/small as FrIDE #2") {
+		t.Fatalf("fride_task small:\n%s", reply)
+	}
+
+	// No companion_nodes: it waits, and says whose own FrIDE could take it.
+	reply = h.coreSays("strict fix", step("fride_task", `{"message":"Strict fix","instance":"strict"}`))
+	if !strings.Contains(reply, "FrIDE #3 waits") || !strings.Contains(reply, "the own FrIDE of netcup has its repositories; listing it in the instance's companion_nodes") {
+		t.Fatalf("fride_task strict:\n%s", reply)
+	}
+	for _, l := range h.auditOf("fride_instance") {
+		if l["id"] == "fridolin" && strings.Contains(l["detail"].(string), "[companion]") {
+			return
+		}
+	}
+	t.Error("the audit does not say fridolin's work ran in netcup's own FrIDE")
 }
