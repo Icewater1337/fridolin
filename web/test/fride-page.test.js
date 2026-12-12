@@ -16,7 +16,7 @@ import page from '../assets/pages/fride.js';
  */
 const instance = (over) => ({
   name: 'work', description: 'work repositories', repos: ['https://gitlab.example.com/group/app.git'],
-  identities: ['gitlab'], egress: ['registry.example.com'], nodes: ['mac-mini'],
+  identities: ['gitlab'], egress: ['registry.example.com'], nodes: ['mac-mini'], companion_nodes: [],
   memory_mb: 0, idle_stop_minutes: 30,
   state: 'running', node: 'mac-mini', node_id: '7216c2648b04', running_memory_mb: 6144,
   open_threads: 1, problem: '',
@@ -83,7 +83,7 @@ test('a thread handed to an instance names it; one for the node’s own FrIDE do
 
 test('the instances show where they run, their memory and threads, and start and stop', async (t) => {
   const instances = [
-    instance({ name: 'fridolin', description: 'fridolin and FrIDE themselves', identities: ['github'], nodes: [], egress: [], state: '', node: '', node_id: '', running_memory_mb: 0, open_threads: 0, idle_stop_minutes: 0 }),
+    instance({ name: 'fridolin', description: 'fridolin and FrIDE themselves', identities: ['github'], nodes: [], companion_nodes: ['netcup'], egress: [], state: '', node: '', node_id: '', running_memory_mb: 0, open_threads: 0, idle_stop_minutes: 0 }),
     instance({}),
     instance({ name: 'big', description: 'the heavy stack', memory_mb: 16384, state: 'failed', problem: 'sbx could not start the VM', open_threads: 0 }),
   ];
@@ -102,7 +102,7 @@ test('the instances show where they run, their memory and threads, and start and
   const fridolin = rowOf(root, 'fridolin');
   assert.match(fridolin.textContent, /fridolinnot running/);
   assert.match(fridolin.textContent, /fridolin and FrIDE themselves/);
-  assert.match(fridolin.textContent, /may run on any node that offers fride_host · sized at each start · 0 open threads · never stops by itself/);
+  assert.match(fridolin.textContent, /may run on any node that offers fride_host · else the own FrIDE of netcup, no sandbox · sized at each start · 0 open threads · never stops by itself/);
   assert.equal(button(fridolin, 'Stop'), undefined);
 
   const work = rowOf(root, 'work');
