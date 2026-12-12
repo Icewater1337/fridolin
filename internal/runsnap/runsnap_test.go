@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -27,14 +28,19 @@ func write(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// later moves p's time on, as a write a second later would.
+// laterTicks makes each later call move a time further on than the last.
+var laterTicks atomic.Int64
+
+// later moves p's time on, as a write a second later would. Two writes
+// can get the same mtime on a coarse clock (1s, or a jiffy), so a fixed
+// step would give them the same time again: the step grows with each call.
 func later(t *testing.T, p string) {
 	t.Helper()
 	fi, err := os.Stat(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := fi.ModTime().Add(time.Second)
+	at := fi.ModTime().Add(time.Duration(laterTicks.Add(1)) * time.Second)
 	if err := os.Chtimes(p, at, at); err != nil {
 		t.Fatal(err)
 	}
