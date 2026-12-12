@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Icewater1337/fridolin/internal/audit"
 	"github.com/Icewater1337/fridolin/internal/chat"
 	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/history"
@@ -583,6 +584,12 @@ func (f *frideRuntime) place(ctx context.Context, t *store.FrideThread, skip str
 	if len(cands) == 0 {
 		return false, f.noFrideNode(t.WantNode, t.Repos)
 	}
+	return f.placeAmong(ctx, t, cands)
+}
+
+// placeAmong hands thread t to the FrIDE of one of cands, chosen as place
+// says, and reports why none took it.
+func (f *frideRuntime) placeAmong(ctx context.Context, t *store.FrideThread, cands []nodes.View) (placed bool, why string) {
 	type fit struct {
 		v   nodes.View
 		mem nodeproto.FrideMem
@@ -643,6 +650,18 @@ func (f *frideRuntime) place(ctx context.Context, t *store.FrideThread, skip str
 func (f *frideRuntime) placeOnInstance(ctx context.Context, t *store.FrideThread, by string, auto bool) (placed bool, why string, started frideStarted) {
 	s, err := f.inst.ensure(ctx, t.Instance, "", by, fmt.Sprintf("FrIDE #%d", t.ID), auto)
 	if err != nil {
+		if f.b.locked() {
+			return false, err.Error(), s
+		}
+		instance := t.Instance
+		placed, cwhy := f.placeOnCompanion(ctx, t)
+		if placed {
+			f.say(*t, outboundmsg.FrideInstanceCompanionNotice(t.ID, instance, f.nodeName(t.Node), err.Error()))
+			return true, "", frideStarted{}
+		}
+		if cwhy != "" {
+			return false, err.Error() + "; " + cwhy, s
+		}
 		return false, err.Error(), s
 	}
 	if l, deny := manifest.Denying(f.b.repoLimits(t.Repos), s.NodeID, s.Node); deny {
@@ -660,6 +679,53 @@ func (f *frideRuntime) placeOnInstance(ctx context.Context, t *store.FrideThread
 	f.inst.touch(t.Instance)
 	log.Printf("fride: FrIDE #%d went to the FrIDE instance %s on %s (%s) as its thread %d", t.ID, t.Instance, s.Node, s.NodeID, th.ThreadID)
 	return true, "", s
+}
+
+// placeOnCompanion hands thread t, work for its FrIDE instance that no
+// instance host can take, to the own FrIDE of a node the instance's
+// companion_nodes lists (docs/NODES.md, "Instance work on a node's own
+// FrIDE"): online, with the work's repositories (else all of the
+// instance's), allowed by the node policy and the repository approvals,
+// chosen as place chooses. Placed, t is a plain node thread from then on
+// (Instance ""). It reports why none took it: "" when the instance lists
+// no such node and no node's own FrIDE has its repositories.
+func (f *frideRuntime) placeOnCompanion(ctx context.Context, t *store.FrideThread) (placed bool, why string) {
+	ic := f.inst.configured()[t.Instance]
+	repos := t.Repos
+	if len(repos) == 0 {
+		repos = instanceRepoNames(ic)
+	}
+	var cands, others []nodes.View
+	for _, v := range f.frideNodes("", repos) {
+		if nodeListed(ic.CompanionNodes, v) {
+			cands = append(cands, v)
+		} else {
+			others = append(others, v)
+		}
+	}
+	if len(cands) == 0 {
+		if len(ic.CompanionNodes) > 0 {
+			return false, fmt.Sprintf("nor can the own FrIDE of its companion_nodes (%s): %s", strings.Join(ic.CompanionNodes, ", "), f.noFrideNode("", repos))
+		}
+		if len(others) > 0 {
+			names := make([]string, len(others))
+			for k, v := range others {
+				names[k] = v.Name
+			}
+			return false, fmt.Sprintf("the own FrIDE of %s has its repositories; listing it in the instance's companion_nodes would let it take such work, without a sandbox", strings.Join(names, ", "))
+		}
+		return false, ""
+	}
+	instance, repos0 := t.Instance, t.Repos
+	t.Instance, t.Repos = "", repos
+	placed, why = f.placeAmong(ctx, t, cands)
+	if !placed {
+		t.Instance, t.Repos = instance, repos0
+		return false, "nor can the own FrIDE of its companion_nodes: " + why
+	}
+	log.Printf("fride: FrIDE #%d, work for the FrIDE instance %s, which no instance host can take, runs in the own FrIDE of %s (companion_nodes; no sandbox)", t.ID, instance, f.nodeName(t.Node))
+	f.b.audit.Append(audit.Entry{Kind: audit.FrideInstance, By: "core", ID: instance, Detail: fmt.Sprintf("FrIDE #%d runs in the own FrIDE of %s (%s) [companion]: no instance host could take it", t.ID, f.nodeName(t.Node), t.Node), Outcome: "ok"})
+	return true, ""
 }
 
 // instanceNotice is what the chat of thread t hears of a start its work
@@ -796,7 +862,8 @@ func (f *frideRuntime) retryQueued() {
 			placed, _, s := f.placeOnInstance(ctx, &t, frideByQueue, true)
 			cancel()
 			unlock()
-			if placed {
+			// Placed on a node's own FrIDE (Instance ""), its chat was told.
+			if placed && t.Instance != "" {
 				f.instanceNotice(t, s)
 				f.say(t, outboundmsg.FridePlacedNotice(t.ID, f.where(t.Node, t.Instance)))
 			}

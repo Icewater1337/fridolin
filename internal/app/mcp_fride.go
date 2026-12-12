@@ -173,7 +173,9 @@ func (b *App) callFrideTask(ctx context.Context, c mcpCaller, raw json.RawMessag
 	}
 	where := b.fride.where(t.Node, t.Instance)
 	note := ""
-	if a.Instance != "" && !started.Already {
+	if a.Instance != "" && t.Instance == "" {
+		note = fmt.Sprintf(" The FrIDE instance %s could not take it, so it runs in that node's own FrIDE, without a sandbox, as the instance's companion_nodes allows; the chat has been told.", a.Instance)
+	} else if a.Instance != "" && !started.Already {
 		note = " " + started.Text()
 		if started.less() {
 			note += " The chat has been told it got less memory."
