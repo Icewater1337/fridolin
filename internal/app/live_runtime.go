@@ -91,6 +91,16 @@ type liveSession struct {
 	hostNote    string
 	folder      string // the brain's folder, the guard's root
 
+	// For a session that runs here although nodes.brain_hosts names a
+	// node (it fell back): next is a session on the node, ready, that
+	// takes over at the next message; moving says a start there is under
+	// way, and moveFails and moveAfter hold off the next try after one
+	// failed. Under liveHost.mu.
+	next      *liveSession
+	moving    bool
+	moveFails int
+	moveAfter time.Time
+
 	// Under liveHost.mu.
 	proc      liveProcess
 	ready     bool
@@ -273,7 +283,8 @@ func (h *liveHost) endIfAnswersInChat(brainID, jid string) {
 // turns or its time, idled too long or was started with other settings,
 // it starts one in the background, unless the last failed lately.
 func (h *liveHost) ready(r *commandRunner, spec brain.RunSpec) *liveSession {
-	fingerprint := liveFingerprint(r, spec) + h.b.liveHostKey(spec.ID)
+	hostKey := h.b.liveHostKey(spec.ID)
+	fingerprint := liveFingerprint(r, spec) + hostKey
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	id, chat := spec.ID, spec.Message.JID
@@ -287,6 +298,14 @@ func (h *liveHost) ready(r *commandRunner, spec brain.RunSpec) *liveSession {
 			return nil // still starting
 		case s.chat != chat:
 			return nil // another of the owner's chats'
+		case s.next != nil && !s.next.stopped && s.next.fingerprint == fingerprint:
+			// Its node took it: the session there serves from now on.
+			next := s.next
+			log.Printf("brain %s: the live session moves to %s, which can take it now", id, next.nodeName)
+			s.next = nil
+			h.stopLocked(s)
+			h.sess[id] = next
+			return next
 		case s.fingerprint != fingerprint:
 			why = "the brain's settings changed"
 		case s.turns >= h.b.waits.liveTurns:
@@ -296,6 +315,13 @@ func (h *liveHost) ready(r *commandRunner, spec brain.RunSpec) *liveSession {
 		case time.Since(s.idleSince) >= h.b.waits.liveIdle:
 			why = "it idled too long"
 		default:
+			// It fell back here, and its node is named and looks ready: try
+			// the node in the background, while this one keeps serving
+			// (moveToNode).
+			if strings.HasPrefix(hostKey, "node ") && s.nodeID == "" && !s.moving && (s.next == nil || s.next.stopped) && !time.Now().Before(s.moveAfter) {
+				s.moving = true
+				h.wg.Go(func() { h.moveToNode(r, spec, s) })
+			}
 			return s
 		}
 		if why != "" {
@@ -315,6 +341,10 @@ func (h *liveHost) ready(r *commandRunner, spec brain.RunSpec) *liveSession {
 // stopLocked ends s: its process dies, and the watcher cleans up.
 func (h *liveHost) stopLocked(s *liveSession) {
 	s.stopped = true
+	if s.next != nil {
+		h.stopLocked(s.next)
+		s.next = nil
+	}
 	if s.proc != nil {
 		s.proc.Kill()
 	}
@@ -355,7 +385,7 @@ func (h *liveHost) start(r *commandRunner, spec brain.RunSpec, s *liveSession) {
 func (h *liveHost) launch(r *commandRunner, spec brain.RunSpec, s *liveSession) error {
 	v, why := h.b.liveHostNode(spec.ID)
 	if v.Node != nil {
-		err := h.launchOnNode(r, spec, s, v)
+		err := h.startOnNode(r, spec, s, v)
 		if err == nil || errors.Is(err, errLiveStopped) {
 			return err
 		}
@@ -367,6 +397,11 @@ func (h *liveHost) launch(r *commandRunner, spec brain.RunSpec, s *liveSession) 
 		s.hostNote = why
 		h.mu.Unlock()
 	}
+	return h.launchHere(r, spec, s)
+}
+
+// launchHere starts the process of s here, in this machine or container.
+func (h *liveHost) launchHere(r *commandRunner, spec brain.RunSpec, s *liveSession) error {
 	st := spec.Settings
 	if r.hooks == nil || r.hooks.RunEnv == nil {
 		return errors.New("the brain API is off")
@@ -436,6 +471,40 @@ func (h *liveHost) launch(r *commandRunner, spec brain.RunSpec, s *liveSession) 
 	return nil
 }
 
+// moveToNode starts a session on the node of old, a session that fell
+// back here, and has it take over at the next message once it is ready
+// (liveHost.ready). Until then, and when the start fails, old serves on
+// untouched, so it keeps its context; a failed start holds off the next
+// try for liveMoveRetry, doubling up to liveBackoff.
+func (h *liveHost) moveToNode(r *commandRunner, spec brain.RunSpec, old *liveSession) {
+	s := &liveSession{brain: old.brain, chat: old.chat, fingerprint: old.fingerprint, hub: claudecli.NewLiveHub(), started: time.Now()}
+	v, why := h.b.liveHostNode(spec.ID)
+	var err error
+	if v.Node == nil {
+		err = errors.New(why)
+	} else if err = h.startOnNode(r, spec, s, v); err == nil {
+		err = h.check(s)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	old.moving = false
+	if err != nil {
+		h.stopLocked(s)
+		old.moveFails = min(old.moveFails+1, 8)
+		wait := min(h.b.waits.liveMoveRetry<<(old.moveFails-1), max(h.b.waits.liveBackoff, h.b.waits.liveMoveRetry))
+		old.moveAfter = time.Now().Add(wait)
+		log.Printf("brain %s: the live session stays here, its node cannot take it yet (%v); trying again in %s", old.brain, err, wait.Round(time.Second))
+		return
+	}
+	if old.stopped || h.sess[old.brain] != old {
+		h.stopLocked(s) // old ended meanwhile: the next message starts anew
+		return
+	}
+	s.ready, s.idleSince = true, time.Now()
+	old.next = s
+	log.Printf("brain %s: the live session's node took a session; it takes over at the next message", old.brain)
+}
+
 // watch cleans up after s once its process is gone.
 func (h *liveHost) watch(s *liveSession) {
 	<-s.proc.Done()
@@ -445,6 +514,10 @@ func (h *liveHost) watch(s *liveSession) {
 	}
 	delete(h.token, s.access.Token)
 	s.ready, s.stopped = false, true
+	if s.next != nil {
+		h.stopLocked(s.next) // the session on its node that was to take over
+		s.next = nil
+	}
 	turns := s.turns
 	h.mu.Unlock()
 	s.access.Done()

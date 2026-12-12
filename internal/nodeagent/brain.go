@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -134,9 +133,17 @@ func (a *Agent) brainStart(p nodeproto.BrainStartParams) (any, *nodeproto.Error)
 	n := a.brains.n
 	a.brains.mu.Unlock()
 	id := fmt.Sprintf("%s-%d", p.Brain, n)
-	// The session's files go in a folder named by the count alone.
-	dir := filepath.Join(a.brainsDir(), strconv.Itoa(n))
-	if err := os.MkdirAll(filepath.Join(dir, "inbox"), 0o700); err != nil {
+	// The session's files go in a folder of a name no earlier agent process
+	// used: one that died uncleanly leaves its folders behind (pruneBrains).
+	if err := os.MkdirAll(a.brainsDir(), 0o700); err != nil {
+		return nil, nodeproto.Errorf(nodeproto.CodeFailed, "the session's folder: %v", err)
+	}
+	dir, err := os.MkdirTemp(a.brainsDir(), "")
+	if err != nil {
+		return nil, nodeproto.Errorf(nodeproto.CodeFailed, "the session's folder: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "inbox"), 0o700); err != nil {
+		_ = os.RemoveAll(dir)
 		return nil, nodeproto.Errorf(nodeproto.CodeFailed, "the session's folder: %v", err)
 	}
 	fail := func(format string, args ...any) (any, *nodeproto.Error) {
@@ -193,9 +200,35 @@ func (a *Agent) brainStart(p nodeproto.BrainStartParams) (any, *nodeproto.Error)
 	a.logf("brain %s: its session %s started here (pid %d)", p.Brain, id, proc.PID())
 	go func() {
 		<-proc.Done()
-		a.logf("brain %s: its session %s ended", p.Brain, id)
+		a.logf("brain %s: its session %s ended (%v)", p.Brain, id, proc.Err())
+		// Ended by itself: its entry, token and inbox go, unless brainEnd
+		// or a new start took it out already.
+		a.brains.mu.Lock()
+		mine := a.brains.sess[id] == s
+		if mine {
+			delete(a.brains.sess, id)
+		}
+		a.brains.mu.Unlock()
+		if mine {
+			if err := os.RemoveAll(dir); err != nil {
+				a.logf("brain %s: removing session %s's files: %v", p.Brain, id, err)
+			}
+		}
 	}()
 	return s.view(), nil
+}
+
+// pruneBrains removes the session folders an earlier agent process left
+// behind when it died uncleanly: a session never outlives its agent, and
+// a folder holds only the agent's own per-session files (token, mcp.json,
+// and the inbox of copies the core sent), as brainEnd removes them too.
+func (a *Agent) pruneBrains() {
+	if a.Dir == "" {
+		return
+	}
+	if err := os.RemoveAll(a.brainsDir()); err != nil {
+		a.logf("node: removing the brain sessions' leftover files: %v", err)
+	}
 }
 
 // brainEnd ends s and removes its files.

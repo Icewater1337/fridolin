@@ -23,6 +23,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/claudecli"
 	"github.com/Icewater1337/fridolin/internal/ghapp/ghapptest"
 	"github.com/Icewater1337/fridolin/internal/manifest"
+	"github.com/Icewater1337/fridolin/internal/nodes"
 	"github.com/Icewater1337/fridolin/internal/sched"
 	"github.com/Icewater1337/fridolin/internal/testutil"
 )
@@ -810,4 +811,81 @@ func TestScheduledReportInTheSessionsChatEndsIt(t *testing.T) {
 	if r := run(3); !r.Sent || !stopped() {
 		t.Fatalf("a failure notice sent into the session's chat: sent = %v, stopped = %v", r.Sent, stopped())
 	}
+}
+
+// TestLiveSessionMovesToItsNodeOnceItCanTakeIt: a session that fell back
+// here because the start on its node failed keeps serving, untouched, while
+// the node keeps failing, and moves to the node once a start there
+// succeeds (#1026).
+func TestLiveSessionMovesToItsNodeOnceItCanTakeIt(t *testing.T) {
+	t.Parallel()
+	optionsOf(t).waits.liveMoveRetry = 0
+	var nodeUp atomic.Bool
+	var nodeStarts atomic.Int32
+	node := nodes.View{Node: &nodes.Node{ID: "n1", Name: "mac"}}
+	optionsOf(t).hooks.liveHostNode = func(string) (nodes.View, string) { return node, "" }
+	// The fake node runs the session here, as one on the node.
+	optionsOf(t).hooks.liveStartOnNode = func(h *liveHost, r *commandRunner, spec brain.RunSpec, s *liveSession, v nodes.View) error {
+		nodeStarts.Add(1)
+		if !nodeUp.Load() {
+			return errors.New("Claude Code is not on this node")
+		}
+		if err := h.launchHere(r, spec, s); err != nil {
+			return err
+		}
+		h.mu.Lock()
+		s.nodeID, s.nodeName = v.ID, v.Name
+		h.mu.Unlock()
+		return nil
+	}
+	h, _ := liveHarness(t, manifest.LiveSessionOwnerDM, nil)
+	current := func() *liveSession {
+		h.b.live.mu.Lock()
+		defer h.b.live.mu.Unlock()
+		return h.b.live.sess["main"]
+	}
+
+	h.Answer(inbound{JID: harnessDM, Text: "one"})
+	h.waitLive("main")
+	here := current()
+	if here.nodeID != "" || here.hostNote == "" {
+		t.Fatalf("the session fell back here: node %q, note %q", here.nodeID, here.hostNote)
+	}
+	// The node still fails: the session here serves on, its turns go on.
+	if got := h.Answer(inbound{JID: harnessDM, Text: "two"}); !strings.HasPrefix(got, "live1:") {
+		t.Fatalf("two: %q", got)
+	}
+	h.WaitFor("a try on the node", func() bool { return nodeStarts.Load() >= 2 })
+	h.WaitFor("the try to end", func() bool {
+		h.b.live.mu.Lock()
+		defer h.b.live.mu.Unlock()
+		return !here.moving
+	})
+	if got := h.Answer(inbound{JID: harnessDM, Text: "three"}); !strings.HasPrefix(got, "live2:") || current() != here {
+		t.Fatalf("while the node fails, the session here serves on: %q", got)
+	}
+
+	// The node recovers: the next message starts the session there, and
+	// the one after runs on it.
+	nodeUp.Store(true)
+	h.Answer(inbound{JID: harnessDM, Text: "four"})
+	h.WaitFor("the session on the node to be ready", func() bool {
+		h.b.live.mu.Lock()
+		defer h.b.live.mu.Unlock()
+		return here.next != nil
+	})
+	if got := h.Answer(inbound{JID: harnessDM, Text: "five"}); !strings.HasPrefix(got, "live1:") {
+		t.Errorf("the first turn on the node: %q", got)
+	}
+	if s := current(); s == here || s.nodeID != "n1" {
+		t.Errorf("the session runs on %q, want the node", s.nodeID)
+	}
+	h.WaitFor("the session here to end", func() bool {
+		select {
+		case <-here.proc.Done():
+			return true
+		default:
+			return false
+		}
+	})
 }

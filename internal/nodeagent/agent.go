@@ -335,6 +335,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.sbxSettingsCheck(ctx)
 	a.coreMovesStart(ctx)
 	defer a.coreMovesStop()
+	a.pruneBrains()
 	if a.Dir != "" {
 		pruneAndroid(filepath.Join(a.Dir, androidTransfers), time.Now(), 0)
 	}

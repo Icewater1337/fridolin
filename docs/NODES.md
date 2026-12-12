@@ -3029,7 +3029,11 @@ start.
 - **Fallback.** While the node cannot take the session (offline, full
   access not approved, a node too old for `brain.*`, the core not on the
   tailnet), it runs in the container as before, and its first turn says
-  why. Once the node can take it, the next message starts it there. A
+  why. Once the node can take it, the next message starts it there,
+  while the session in the container answers on; it takes over at the
+  message after, once its start succeeded. A start on the node that
+  fails leaves the container's session as it is, and the next try waits
+  a minute, doubling up to five. A
   session on a node ends with the node's connection, with full access
   taken back, and with a lockdown.
 

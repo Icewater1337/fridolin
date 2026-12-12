@@ -1,18 +1,24 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/chat"
 	"github.com/Icewater1337/fridolin/internal/httpapi"
 	"github.com/Icewater1337/fridolin/internal/manifest"
+	"github.com/Icewater1337/fridolin/internal/nodeproto"
 )
 
 func TestGuardStepReadsEachTool(t *testing.T) {
@@ -193,5 +199,41 @@ func TestLiveGuardAsksBeforeRiskySteps(t *testing.T) {
 	defer doneOther()
 	if _, err := h.b.live.guard(context.Background(), other, httpapi.LiveGuardRequest{Tool: "Bash", Input: json.RawMessage(`{"command":"ls"}`)}); err == nil {
 		t.Error("the guard answered a session here")
+	}
+}
+
+// A file for a session on a node goes in parts, and a read that fails
+// midway fails the copy instead of handing the brain a file cut short
+// (#1030).
+func TestSendInPartsFailsOnAReadError(t *testing.T) {
+	t.Parallel()
+	type sent struct {
+		n      int
+		append bool
+	}
+	copyOf := func(r io.Reader) ([]sent, string, error) {
+		var parts []sent
+		there, err := sendInParts(r, func(data []byte, appendPart bool) (string, error) {
+			parts = append(parts, sent{len(data), appendPart})
+			return "/inbox/f", nil
+		})
+		return parts, there, err
+	}
+	chunk := nodeproto.MaxBrainFileChunk
+	parts, there, err := copyOf(bytes.NewReader(make([]byte, chunk+5)))
+	if err != nil || there != "/inbox/f" || !slices.Equal(parts, []sent{{chunk, false}, {5, true}}) {
+		t.Errorf("a whole file: %v %q %v", parts, there, err)
+	}
+	if parts, _, err := copyOf(bytes.NewReader(nil)); err != nil || !slices.Equal(parts, []sent{{0, false}}) {
+		t.Errorf("an empty file: %v %v", parts, err)
+	}
+	broken := errors.New("input/output error")
+	for _, r := range []io.Reader{
+		io.MultiReader(bytes.NewReader(make([]byte, chunk+5)), iotest.ErrReader(broken)),
+		iotest.ErrReader(broken),
+	} {
+		if _, there, err := copyOf(r); !errors.Is(err, broken) || there != "" {
+			t.Errorf("a read that fails: %q %v, want the error", there, err)
+		}
 	}
 }

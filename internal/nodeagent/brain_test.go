@@ -197,3 +197,60 @@ func mustReal(t *testing.T, p string) string {
 	}
 	return r
 }
+
+// A folder an agent that died uncleanly left behind never fails a start
+// (#1027), and the agent's start removes it.
+func TestBrainStartSurvivesALeftoverSessionFolder(t *testing.T) {
+	fake := t.TempDir()
+	t.Setenv("FAKE_BRAIN_DIR", fake)
+	a := &Agent{Dir: t.TempDir(), Executable: "/opt/fridolin/fridolin", AgentPaths: map[string]string{nodeproto.ProviderClaude: testExe(t)}}
+	t.Cleanup(func() { a.brainEndAll(func(*brainSession) bool { return true }) })
+	for _, n := range []string{"1", "2"} {
+		left := filepath.Join(a.brainsDir(), n)
+		if err := os.MkdirAll(filepath.Join(left, "inbox"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(left, "token"), []byte("old\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	full := nodeproto.Capabilities{FullAccess: true}
+	if _, perr := brainCallOf(t, a, full, nodeproto.MethodBrainStart, nodeproto.BrainStartParams{Brain: "personal", Folder: t.TempDir(),
+		Args: []string{"--x"}, MCPArgs: []string{"mcp"}, Token: "t", API: "http://127.0.0.1:1"}); perr != nil {
+		t.Fatalf("a start after an unclean restart: %v", perr)
+	}
+	readFakeBrain(t, fake)
+	a.brainEndAll(func(*brainSession) bool { return true })
+
+	a.pruneBrains()
+	if _, err := os.Stat(a.brainsDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the leftover session folders stay after the agent's start: %v", err)
+	}
+}
+
+// A session whose claude exits by itself leaves neither its entry nor its
+// folder and token behind (#1027).
+func TestBrainSessionThatExitsIsCleanedUp(t *testing.T) {
+	fake := t.TempDir()
+	t.Setenv("FAKE_BRAIN_DIR", fake)
+	a := &Agent{Dir: t.TempDir(), Executable: "/opt/fridolin/fridolin", AgentPaths: map[string]string{nodeproto.ProviderClaude: testExe(t)}}
+	t.Cleanup(func() { a.brainEndAll(func(*brainSession) bool { return true }) })
+	full := nodeproto.Capabilities{FullAccess: true}
+	out, perr := brainCallOf(t, a, full, nodeproto.MethodBrainStart, nodeproto.BrainStartParams{Brain: "personal", Folder: t.TempDir(),
+		Args: []string{"--x"}, MCPArgs: []string{"mcp"}, Token: "t", API: "http://127.0.0.1:1"})
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	st := out.(nodeproto.BrainSession)
+	run := readFakeBrain(t, fake)
+	sessDir := filepath.Dir(run.Env["FRIDOLIN_BRAIN_INBOX"])
+	p, err := os.FindProcess(st.PID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = p.Kill()
+	waitFor(t, "the ended session to be cleaned up", func() bool {
+		_, err := os.Stat(sessDir)
+		return a.brainSession(st.ID) == nil && errors.Is(err, os.ErrNotExist)
+	})
+}
