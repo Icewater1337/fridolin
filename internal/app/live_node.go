@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -301,19 +302,34 @@ func (h *liveHost) copyToNode(ctx context.Context, s *liveSession, path string) 
 		return "", err
 	}
 	defer f.Close()
+	return sendInParts(f, func(data []byte, appendPart bool) (string, error) {
+		var out nodeproto.BrainFile
+		p := nodeproto.BrainFileParams{ID: s.nodeSession, Name: filepath.Base(path), Data: data, Append: appendPart}
+		err := h.b.nodes.Call(ctx, s.nodeID, nodeproto.MethodBrainFile, p, &out)
+		return out.Path, err
+	})
+}
+
+// sendInParts hands what r holds to send in parts of
+// nodeproto.MaxBrainFileChunk, at least one, and returns where the last
+// part went. A read that fails fails the copy, so that nobody is handed a
+// file cut short; the part on the node stays in the session's inbox, which
+// goes with the session.
+func sendInParts(r io.Reader, send func(data []byte, appendPart bool) (string, error)) (string, error) {
 	buf := make([]byte, nodeproto.MaxBrainFileChunk)
 	var there string
 	for part := 0; ; part++ {
-		n, rerr := f.Read(buf)
+		n, rerr := io.ReadFull(r, buf)
+		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+			return "", rerr
+		}
 		if n == 0 && part > 0 {
 			break
 		}
-		var out nodeproto.BrainFile
-		p := nodeproto.BrainFileParams{ID: s.nodeSession, Name: filepath.Base(path), Data: buf[:n], Append: part > 0}
-		if err := h.b.nodes.Call(ctx, s.nodeID, nodeproto.MethodBrainFile, p, &out); err != nil {
+		var err error
+		if there, err = send(buf[:n], part > 0); err != nil {
 			return "", err
 		}
-		there = out.Path
 		if rerr != nil {
 			break
 		}
