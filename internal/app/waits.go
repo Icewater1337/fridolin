@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Icewater1337/fridolin/internal/brain"
 	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/connections"
 	"github.com/Icewater1337/fridolin/internal/errand"
@@ -84,6 +85,10 @@ type waits struct {
 	// liveReady alone. A test sets it to fail the check quickly while the
 	// CLI still gets liveReady to connect.
 	liveCheck time.Duration
+	// liveMoveRetry is how long a session that runs here although its node
+	// is named waits before it tries the node again after a start there
+	// failed, doubling up to liveBackoff.
+	liveMoveRetry time.Duration
 	// liveSettle is how long a session's channel server is left to register
 	// with the CLI before the first message is passed to it.
 	// liveTurns and liveAge are how many turns and how long a session
@@ -137,6 +142,7 @@ func defaultWaits() waits {
 		liveReady:           90 * time.Second,
 		liveIdle:            30 * time.Minute,
 		liveBackoff:         5 * time.Minute,
+		liveMoveRetry:       time.Minute,
 		liveSettle:          3 * time.Second,
 		liveTurns:           50,
 		liveAge:             12 * time.Hour,
@@ -188,4 +194,8 @@ type testHooks struct {
 	// ffmpeg finds the ffmpeg voice notes are made with in place of the
 	// helper folders: tests hand in theirs, or none ("").
 	ffmpeg func() string
+	// liveHostNode and liveStartOnNode stand in for the node a brain's
+	// live session is to run on and the start there: tests fake a node.
+	liveHostNode    func(brainID string) (nodes.View, string)
+	liveStartOnNode func(h *liveHost, r *commandRunner, spec brain.RunSpec, s *liveSession, v nodes.View) error
 }

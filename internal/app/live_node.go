@@ -139,6 +139,9 @@ func (p *nodeLive) watch(ctx context.Context) {
 // nodes.brain_hosts names one and it can take the session now; otherwise
 // why not, "" when none is named.
 func (b *App) liveHostNode(brainID string) (nodes.View, string) {
+	if b != nil && b.hooks.liveHostNode != nil {
+		return b.hooks.liveHostNode(brainID)
+	}
 	if b == nil || b.nodes == nil || b.cfgs == nil {
 		return nodes.View{}, ""
 	}
@@ -176,6 +179,14 @@ func (b *App) liveHostKey(brainID string) string {
 		return "here"
 	}
 	return ""
+}
+
+// startOnNode starts the session of s on node v (launchOnNode).
+func (h *liveHost) startOnNode(r *commandRunner, spec brain.RunSpec, s *liveSession, v nodes.View) error {
+	if f := h.b.hooks.liveStartOnNode; f != nil {
+		return f(h, r, spec, s, v)
+	}
+	return h.launchOnNode(r, spec, s, v)
 }
 
 // launchOnNode starts the session of s on node v.
