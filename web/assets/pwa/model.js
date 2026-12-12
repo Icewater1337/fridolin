@@ -43,12 +43,18 @@ export function runLinks(text) {
   return out;
 }
 
-/** The app's tabs, in the order the bar shows them. */
+/** The app's tabs, in the order the bar shows them; the Android app adds NOTEPIN after them. */
 export const TABS = /** @type {const} */ (['chat', 'runs', 'questions', 'settings']);
 
-/** @typedef {typeof TABS[number]} Tab */
+/** The NotePin tab, only inside the Android app (notepin.js). */
+export const NOTEPIN = 'notepin';
 
-/** Opens the Fridolin Android app's NotePin screen; the app catches the link (MainActivity.kt). */
+/** @typedef {typeof TABS[number] | typeof NOTEPIN} Tab */
+
+/**
+ * Opens the Fridolin Android app's native NotePin screen; the app catches the link
+ * (MainActivity.kt). For apps from before the NotePin tab, which have no FridolinNotePin.
+ */
 export const PLAUD_LINK = 'fridolin-app://plaud';
 
 /**
@@ -61,13 +67,14 @@ export function inAndroidApp(ua = globalThis.navigator?.userAgent) {
 }
 
 /**
- * The tab an address's hash names, chat for none or an unknown one.
+ * The tab an address's hash names among tabs, chat for none or an unknown one.
  * @param {string} hash
+ * @param {readonly Tab[]} [tabs]
  * @returns {Tab}
  */
-export function tabOf(hash) {
+export function tabOf(hash, tabs = TABS) {
   const name = String(hash || '').replace(/^#\/?/, '').split('/')[0];
-  return /** @type {readonly string[]} */ (TABS).includes(name) ? /** @type {Tab} */ (name) : 'chat';
+  return /** @type {readonly string[]} */ (tabs).includes(name) ? /** @type {Tab} */ (name) : 'chat';
 }
 
 /**

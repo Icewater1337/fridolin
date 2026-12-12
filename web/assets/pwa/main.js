@@ -8,26 +8,30 @@ import { pausePollsWhen, resumePolls, retryPolls } from '../app/poll.js';
 import { resource } from '../app/resources.js';
 import { h, mount } from '../lib/dom.js';
 import { errorMessage } from '../lib/errors.js';
-import { tabOf, TABS, inAndroidApp, PLAUD_LINK } from './model.js';
+import { tabOf, TABS, NOTEPIN, inAndroidApp, PLAUD_LINK } from './model.js';
 import { chatView } from './chat.js';
 import { runsView, liveRuns } from './runs.js';
 import { questionsView, liveQuestions } from './questions.js';
 import { pushButton } from './push.js';
 import { settingsView } from './settings.js';
+import { notepinView, notePinApp } from './notepin.js';
 import { applyTheme, savedTheme } from './themes.js';
 
 /** @import { Tab } from './model.js' */
 
-const LABELS = { chat: 'Chat', runs: 'Runs', questions: 'Questions', settings: 'Settings' };
-const ICONS = { chat: '💬', runs: '⏱', questions: '❓', settings: '⚙' };
-const VIEWS = { chat: chatView, runs: runsView, questions: questionsView, settings: settingsView };
+const LABELS = { chat: 'Chat', runs: 'Runs', questions: 'Questions', settings: 'Settings', notepin: 'NotePin' };
+const ICONS = { chat: '💬', runs: '⏱', questions: '❓', settings: '⚙', notepin: '🎙' };
+const VIEWS = { chat: chatView, runs: runsView, questions: questionsView, settings: settingsView, notepin: notepinView };
+
+/** @type {readonly Tab[]} the tabs this page shows: NotePin too inside an Android app that has it */
+const tabs = notePinApp() ? [...TABS, NOTEPIN] : TABS;
 
 applyTheme(savedTheme(), { save: false }); // the meta tags; pwa-boot.js set the page's theme before it painted
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 
 /** The open-question count each tab button shows. */
-const badges = TABS.map(() => h('span.badge', { hidden: true }));
+const badges = tabs.map(() => h('span.badge', { hidden: true }));
 
 /**
  * A tab's link, for the bottom bar or the side.
@@ -40,9 +44,9 @@ function tabLink(tab, i) {
     tab === 'questions' ? badges[i] : null);
 }
 
-/** The Android app's NotePin screen, as a tab beside the others; only inside the app. */
+/** The native NotePin screen, for an Android app from before the NotePin tab. */
 function plaudLink() {
-  if (!inAndroidApp()) return null;
+  if (!inAndroidApp() || notePinApp()) return null;
   return h('a.tab', { href: PLAUD_LINK }, h('span.tab-icon', { 'aria-hidden': 'true' }, '🎙'), h('span.tab-label', 'NotePin'));
 }
 
@@ -53,12 +57,12 @@ function shell() {
   const main = h('main.pane-main', { id: 'main', tabindex: '-1' });
   const side = h('nav.pane-left', { 'aria-label': 'Fridolin' },
     h('div.brand', h('span.brand-mark', { 'aria-hidden': 'true' }), h('span', 'Fridolin')),
-    h('div.side-tabs', TABS.map((t, i) => tabLink(t, i)), plaudLink()),
+    h('div.side-tabs', tabs.map((t, i) => tabLink(t, i)), plaudLink()),
     h('h2.side-head', 'Conversations'),
     h('a.convo', { href: '#chat' }, h('span.convo-dot', { 'aria-hidden': 'true' }), h('span', 'Personal'), h('span.convo-sub', 'your DM')),
     pushButton());
   const live = h('aside.pane-right', { 'aria-label': 'Live' }, h('h2.side-head', 'Live'), liveRuns(), liveQuestions(setBadge));
-  const bar = h('nav.tabbar', { 'aria-label': 'Tabs' }, TABS.map((t, i) => tabLink(t, i)), plaudLink());
+  const bar = h('nav.tabbar', { 'aria-label': 'Tabs' }, tabs.map((t, i) => tabLink(t, i)), plaudLink());
   shellNodes = [h('div.app', side, main, live), bar];
   mount(root, ...shellNodes);
   root.classList.remove('boot');
@@ -66,7 +70,7 @@ function shell() {
   /** @type {(() => void) | null} */
   let stop = null;
   const show = () => {
-    const tab = tabOf(location.hash);
+    const tab = tabOf(location.hash, tabs);
     for (const a of root.querySelectorAll('a.tab')) {
       const on = /** @type {HTMLElement} */ (a).dataset.tab === tab;
       a.classList.toggle('on', on);
