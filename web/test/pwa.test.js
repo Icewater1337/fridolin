@@ -10,6 +10,7 @@ import { runTone, runLinks, tabOf, recordingType, inAndroidApp, PLAUD_LINK } fro
 import { keyBytes, pushButton } from '../assets/pwa/push.js';
 import { THEMES, themeId, DEFAULT_THEME } from '../assets/pwa/themes.js';
 import { questionsView } from '../assets/pwa/questions.js';
+import { chatView } from '../assets/pwa/chat.js';
 
 test('a run status reads as a word and a colour', () => {
   assert.deepEqual(runTone('ok'), { label: 'ok', tone: 'ok' });
@@ -166,4 +167,62 @@ test('themes: unknown saved values fall back, and every theme has its tokens in 
   assert.deepEqual(THEMES.map((t) => t.id), ['midnight', 'light', 'fridolin', 'fox']);
   for (const t of THEMES.filter((x) => x.id !== DEFAULT_THEME)) assert.ok(css.includes(`html[data-pwa-theme="${t.id}"] {`), t.id);
   assert.equal(tabOf('#settings'), 'settings');
+});
+
+test('the chat sends only the files and text it took: what is added during an upload stays, a failed upload gives its files back, and more than 10 files are not sent', async (t) => {
+  installDom();
+  noConsoleErrors(t);
+  Object.assign(globalThis, { requestAnimationFrame: (fn) => setTimeout(fn, 0) });
+  t.after(() => { delete globalThis.requestAnimationFrame; });
+  /** @type {((answer: any) => void)[]} */
+  const uploads = [];
+  const calls = serve(t, (path) => {
+    if (path === '/api/app/attach') return new Promise((r) => uploads.push(r));
+    return { lines: [], asks: [] };
+  });
+  const root = h('div');
+  document.body.append(root);
+  t.after(chatView(root));
+  await settle();
+  const picker = root.querySelector('input');
+  const text = root.querySelector('textarea');
+  const form = root.querySelector('form');
+  const pick = (...names) => {
+    // @ts-expect-error a plain array stands in for the picker's FileList: chat.js only spreads it
+    picker.files = names.map((n) => new File(['x'], n));
+    picker.dispatchEvent(new Event('change'));
+  };
+  const chips = () => root.querySelectorAll('div.attach-chip').map((c) => c.querySelector('span').textContent);
+  const sendForm = () => form.dispatchEvent(new Event('submit', { cancelable: true }));
+
+  pick('video.mp4');
+  text.value = 'look';
+  sendForm();
+  await settle();
+  assert.deepEqual(chips(), [], 'the files sent leave the composer');
+  pick('later.png');
+  text.value = 'typed meanwhile';
+  uploads.shift()({ status: 202, body: { status: 'sent' } });
+  await settle();
+  const sent = calls.filter((c) => c.path === '/api/app/attach');
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].body.getAll('file').map((f) => f.name), ['video.mp4']);
+  assert.deepEqual(chips(), ['later.png'], 'a file picked during the upload stays');
+  assert.equal(text.value, 'typed meanwhile', 'so does text typed during it');
+
+  sendForm();
+  await settle();
+  pick('third.pdf');
+  uploads.shift()({ status: 413, body: { error: 'the upload is too large' } });
+  await settle();
+  assert.deepEqual(chips(), ['later.png', 'third.pdf'], 'a failed upload puts its files back in front');
+  assert.equal(text.value, 'typed meanwhile');
+  assert.match(root.textContent, /the upload is too large/);
+
+  pick(...Array.from({ length: 9 }, (_, i) => `p${i}.jpg`));
+  sendForm();
+  await settle();
+  assert.equal(calls.filter((c) => c.path === '/api/app/attach').length, 2, '11 files are not sent');
+  assert.equal(chips().length, 11, 'and stay in the composer');
+  assert.match(root.textContent, /At most 10 files in one message: remove 1/);
 });

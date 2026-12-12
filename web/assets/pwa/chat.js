@@ -17,6 +17,9 @@ import { askCard } from './questions.js';
 // in the app yet: they stay text.
 const LINKS = { page: () => '#chat', file: () => '#chat', image: () => '' };
 
+// The most files the bridge takes in one message (httpapi's maxAttachFiles).
+const MAX_FILES = 10;
+
 const mediaPath = (/** @type {string} */ name) => `/api/app/media/${encodeURIComponent(name)}`;
 
 /** Thumbnails already fetched, by file name: the chat polls, so a bubble is built again and again. @type {Map<string, Promise<string>>} */
@@ -95,7 +98,9 @@ export function chatView(root) {
 
   /** Texts sent that the history does not show yet. @type {string[]} */
   let sent = [];
+  let uploading = false;
   async function say() {
+    if (uploading) return; // as Send, which is disabled meanwhile
     const t = text.value.trim();
     if (queued.length) return sayFiles(t);
     if (!t) return;
@@ -114,23 +119,30 @@ export function chatView(root) {
       status.textContent = errorMessage(e);
     }
   }
-  let uploading = false;
   /** @param {string} t */
   async function sayFiles(t) {
-    if (uploading) return;
+    if (queued.length > MAX_FILES) {
+      status.textContent = `At most ${MAX_FILES} files in one message: remove ${queued.length - MAX_FILES}.`;
+      return;
+    }
+    // What is picked or typed while this uploads stays for the next message.
     const files = queued;
+    queued = [];
+    showQueued();
     uploading = true;
     send.disabled = true;
     status.textContent = `Sending ${files.length === 1 ? files[0].name : `${files.length} files`}…`;
     try {
       await upload('/api/app/attach', files, { fields: { text: t } });
-      queued = [];
-      showQueued();
-      text.value = '';
-      text.style.height = 'auto';
+      if (text.value.trim() === t) {
+        text.value = '';
+        text.style.height = 'auto';
+      }
       status.textContent = '';
       chat.refresh();
     } catch (e) {
+      queued = [...files, ...queued];
+      showQueued();
       status.textContent = errorMessage(e);
     } finally {
       uploading = false;
