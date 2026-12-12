@@ -131,6 +131,10 @@ for compatibility.
 
 ### Changed
 
+- Every brief Fridolin hands FrIDE (`fride_task` from any brain, the
+  fix-bugs agent, node and instance work, a resumed or moved task) asks for
+  small commits, one logical change each, pushed to the task branch after
+  each one and never to main or another base branch.
 - **Voice from your Plaud phone counts as your own chat for errands, and
   answers approval polls.** An errand to someone Fridolin wrote to before
   no longer asks when you asked by voice in Plaud Sync's voice mode; new
