@@ -29,7 +29,8 @@ type AppAPI struct {
 	// media folder's incoming folder, as WhatsApp media is, and returns
 	// the path. name is the sender's; the bridge sanitizes it.
 	Attach func(ctx context.Context, name string, body io.Reader) (string, error)
-	// SayFiles hands the saved files, with the caption, to the owner's DM.
+	// SayFiles hands the saved files, with the caption, to the owner's DM:
+	// all of them, or none when it fails (attach then deletes them).
 	SayFiles func(ctx context.Context, text string, paths []string) error
 	// Media is GET /api/app/media/{name}: a file the chat received, by its
 	// name in the incoming folder. An apperr.NotFound for none.
@@ -139,7 +140,8 @@ const (
 var ImageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
 // attach answers POST /api/app/attach: nothing is handed to the brain
-// unless every part was saved.
+// unless every part was saved, and a refused request leaves none of its
+// files in the incoming folder, which nothing else sweeps.
 func (a *AppAPI) attach(w http.ResponseWriter, r *http.Request) {
 	mr, err := r.MultipartReader()
 	if err != nil {
@@ -148,6 +150,14 @@ func (a *AppAPI) attach(w http.ResponseWriter, r *http.Request) {
 	}
 	var text string
 	var paths []string
+	handed := false
+	defer func() {
+		if !handed {
+			for _, p := range paths {
+				_ = os.Remove(p)
+			}
+		}
+	}()
 	for {
 		p, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -182,10 +192,12 @@ func (a *AppAPI) attach(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, http.StatusUnprocessableEntity, "nothing to send")
 		return
 	}
+	// SayFiles hands over all the files or, when it fails, none of them.
 	if err := a.SayFiles(r.Context(), text, paths); err != nil {
 		writeStatusErr(w, err)
 		return
 	}
+	handed = true
 	WriteJSON(w, http.StatusAccepted, OperationResponse{Status: "sent"})
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -103,7 +104,8 @@ func TestAppVoiceIsAVoiceNote(t *testing.T) {
 }
 
 // attachForm is a POST /api/app/attach body: a caption and files, by the
-// name the sender gives them (raw, to try names a browser would not send).
+// name the sender gives them (raw, to try names a browser would not send),
+// in the order of their names.
 func attachForm(t *testing.T, text string, files map[string]string) (string, []byte) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -111,7 +113,8 @@ func attachForm(t *testing.T, text string, files map[string]string) (string, []b
 	if text != "" {
 		_ = mw.WriteField("text", text)
 	}
-	for name, data := range files {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		data := files[name]
 		hdr := textproto.MIMEHeader{}
 		hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, name))
 		w, err := mw.CreatePart(hdr)
@@ -171,26 +174,35 @@ func TestAppAttachIsWhatsAppMedia(t *testing.T) {
 }
 
 // The limits are the server's: a file over max_media_mb, too many files,
-// and nothing at all are refused, and the endpoint wants the same sign-in
+// and nothing at all are refused, a refused message leaves none of its
+// files in the incoming folder, and the endpoint wants the same sign-in
 // and header as the chat.
 func TestAppAttachRefusals(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, `{"max_media_mb": 1}`)
 	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
-	ct, body := attachForm(t, "big", map[string]string{"big.bin": strings.Repeat("x", 1<<20+1)})
+	incoming := func() int {
+		entries, _ := os.ReadDir(filepath.Join(h.b.cfgs.Get().MediaDir, ".incoming"))
+		return len(entries)
+	}
+	// a.txt is saved before big.bin is refused.
+	ct, body := attachForm(t, "big", map[string]string{"a.txt": "x", "big.bin": strings.Repeat("x", 1<<20+1)})
 	if w := h.DoRaw("POST", "/api/app/attach", ct, body); w.Code != 413 {
 		t.Errorf("a file over max_media_mb: %d %s, want 413", w.Code, w.Body.String())
 	}
-	if entries, _ := os.ReadDir(filepath.Join(h.b.cfgs.Get().MediaDir, ".incoming")); len(entries) != 0 {
-		t.Errorf("a refused file left %d files behind", len(entries))
+	if n := incoming(); n != 0 {
+		t.Errorf("a message with a file over the limit left %d files behind", n)
 	}
 	many := map[string]string{}
 	for i := range 11 {
-		many[fmt.Sprintf("f%d.txt", i)] = "x"
+		many[fmt.Sprintf("f%02d.txt", i)] = "x"
 	}
 	ct, body = attachForm(t, "", many)
 	if w := h.DoRaw("POST", "/api/app/attach", ct, body); w.Code != 422 {
 		t.Errorf("11 files: %d, want 422", w.Code)
+	}
+	if n := incoming(); n != 0 {
+		t.Errorf("11 files left %d files behind", n)
 	}
 	ct, body = attachForm(t, "", nil)
 	if w := h.DoRaw("POST", "/api/app/attach", ct, body); w.Code != 422 {
