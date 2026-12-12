@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -24,8 +25,18 @@ func write(t *testing.T, dir string, files map[string]string) {
 		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		// Each write gets a time of its own, as a write a moment later would:
+		// a file system whose clock ticks coarsely gives two quick writes the
+		// same time, and a rewrite of the same size would then look unchanged.
+		at := time.Now().Add(time.Duration(writes.Add(1)) * time.Millisecond)
+		if err := os.Chtimes(full, at, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
+
+// writes makes each write() time differ from every other.
+var writes atomic.Int64
 
 // later moves p's time on, as a write a second later would.
 func later(t *testing.T, p string) {
