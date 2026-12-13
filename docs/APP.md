@@ -184,8 +184,9 @@ Updates](PLAUD.md#updates)) with its pairing and settings.
   app also gives the page `window.FridolinNotePin` (`NotePinBridge`,
   `NotePin.kt`), and the web app shows a **NotePin** tab of its own
   (`#notepin`, `web/assets/pwa/notepin.js`): the NotePin's status, sync
-  and audio settings, voice mode, Ask Fridolin, app updates, pairing and
-  the log, in the theme chosen in Settings, with the tab bar staying. The
+  and audio settings, voice mode, Ask Fridolin, pairing and the log, in
+  the theme chosen in Settings (only its tokens, so a theme picked there
+  shows at once), with the tab bar staying. The
   tab reads the app's state every 1.5 seconds while it is shown and asks
   the app to act; the interface answers only while the WebView shows the
   core's own address. The native NotePin screen (`PlaudActivity`, the
@@ -193,6 +194,13 @@ Updates](PLAUD.md#updates)) with its pairing and settings.
   pages, which have no web app, and for an app before 0.17, where the tab
   is a `fridolin-app://plaud` link the app catches. In a browser the web
   app is as before.
+- **App updates in Settings.** Since 0.17 the app's version and its
+  update are in the web app's Settings (**App updates**, `#settings/updates`,
+  from `FridolinNotePin.updates()`): the version, the build waiting, how
+  its install goes, **Allow app updates** and **Install update**. A
+  banner in the page's theme says when a build waits and opens that
+  section. Only inside the app, and only in a build that talks to
+  Fridolin; the native banner shows only on the native pages.
 - **Questions notify natively.** A WebView has no Web Push. The app asks
   `GET /api/app/questions` every 15 minutes (an inexact alarm, which Doze
   may stretch) with the web app's session (its cookie and the binding the

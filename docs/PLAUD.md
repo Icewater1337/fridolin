@@ -176,7 +176,8 @@ phone is paired), or ask the core brain, which has `plaud_app_update` and
    Android reads it as this app (package `local.plaudsync`), at that version, signed with the app's
    own key. A build that fails these checks is not fetched again; the next
    one is. The app keeps the build and shows **New version available** with
-   an **Install update** button when it is opened; nothing installs, asks
+   an **Install update** button when it is opened (since 0.17 in the web
+   app's Settings, under **App updates**); nothing installs, asks
    or notifies in the background. On the tap the app says "install requested"
    and hands the build, once the sync is idle (not fetching from the pin
    or reading an answer aloud; a sync that only retries to connect, or
