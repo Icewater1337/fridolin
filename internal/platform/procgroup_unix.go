@@ -17,8 +17,25 @@ import (
 // shell with TIOCSTI, which then ran them outside any sandbox.
 func IsolateProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return KillProcessGroup(cmd.Process.Pid) }
+	cmd.Cancel = func() error { return killGroupUntilEmpty(cmd.Process.Pid) }
 	cmd.WaitDelay = 5 * time.Second
+}
+
+// killGroupUntilEmpty kills the process group led by pid until none of it
+// is left, for a second at most. One kill is not enough on macOS: a child
+// still being forked as the signal goes out joins the group after it and
+// lives on, holding the run's output until WaitDelay (#1042). Linux
+// restarts such a fork instead. The group's members, the leader's zombie
+// until os/exec reaps it, keep its ID from being reused meanwhile.
+func killGroupUntilEmpty(pid int) error {
+	err := KillProcessGroup(pid)
+	for deadline := time.Now().Add(time.Second); err == nil && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		if syscall.Kill(-pid, syscall.SIGKILL) == syscall.ESRCH {
+			break
+		}
+	}
+	return err
 }
 
 // KillProcessGroup kills the process group led by pid.

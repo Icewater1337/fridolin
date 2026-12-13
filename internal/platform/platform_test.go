@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ const (
 	lockChildVar    = "FRIDOLIN_TEST_LOCK_DIR"
 	execChildVar    = "FRIDOLIN_TEST_EXEC"
 	sessionChildVar = "FRIDOLIN_TEST_SESSION"
+	forkerChildVar  = "FRIDOLIN_TEST_FORKER"
 )
 
 // runAgain runs the test binary again for test alone, with env added, and
@@ -141,6 +143,38 @@ func TestKillProcessGroupKillsWhatTheProcessStarted(t *testing.T) {
 	}
 	if err := KillProcessGroup(0); err != nil {
 		t.Errorf("KillProcessGroup(0) = %v", err)
+	}
+}
+
+// A process that forks while its group is killed must not leave a child
+// behind (#1042). On macOS a child still being forked when kill(-pgid)
+// went out joins the group after the signal and lives on; a stopped run
+// then waited for the output it held until os/exec's WaitDelay. Linux
+// restarts such a fork, so this fails only on macOS, and not every time.
+func TestCancelKillsAChildForkedDuringTheKill(t *testing.T) {
+	if os.Getenv(forkerChildVar) == "1" {
+		for {
+			_ = exec.Command("sleep", "60").Start()
+		}
+	}
+	for i := range 20 {
+		ctx, cancel := context.WithCancel(t.Context())
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCancelKillsAChildForkedDuringTheKill$", "-test.count=1")
+		cmd.Env = append(os.Environ(), forkerChildVar+"=1")
+		IsolateProcessGroup(cmd)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		pgid := cmd.Process.Pid
+		t.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+		time.Sleep(time.Duration(50+5*i) * time.Millisecond) // forking by now
+		cancel()
+		_ = cmd.Wait()
+		for deadline := time.Now().Add(2 * time.Second); syscall.Kill(-pgid, 0) == nil; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("round %d: a child of the cancelled process still runs in its group", i)
+			}
+		}
 	}
 }
 
