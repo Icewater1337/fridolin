@@ -1,8 +1,10 @@
 // The NotePin tab, only inside the Fridolin Android app (docs/APP.md): the
-// NotePin's status, its sync and audio settings, voice mode, app updates and
-// the log, in the web app's theme. The app does the work: this tab reads its
-// state and asks it to act through window.FridolinNotePin (plaud-android,
-// NotePin.kt), and reads the state again every POLL_MS while it is shown.
+// NotePin's status, its sync and audio settings, voice mode and the log, in
+// the web app's theme (only its tokens, so a theme picked in Settings shows
+// at once); app updates are in Settings (settings.js). The app does the work:
+// this tab reads its state and asks it to act through window.FridolinNotePin
+// (plaud-android, NotePin.kt), and reads the state again every POLL_MS while
+// it is shown.
 
 import { h, mount } from '../lib/dom.js';
 
@@ -11,7 +13,7 @@ import { h, mount } from '../lib/dom.js';
  * @typedef {object} NotePinState
  * @property {string} status
  * @property {string} log
- * @property {boolean} fridolin whether the build talks to Fridolin (voice mode, audio, updates)
+ * @property {boolean} fridolin whether the build talks to Fridolin (voice mode, audio)
  * @property {boolean} voice
  * @property {boolean} speakLocked
  * @property {string} mode smart, interval or instant
@@ -22,13 +24,11 @@ import { h, mount } from '../lib/dom.js';
  * @property {number} voiceMinutes
  * @property {number} audioMinutes
  * @property {number} maxAudioMinutes
- * @property {boolean} updateReady
- * @property {boolean} updatesAllowed
  */
 
-/** @typedef {{state(): string, act(name: string, value: string): void}} NotePinApp */
+/** @typedef {{state(): string, updates(): string, act(name: string, value: string): void}} NotePinApp */
 
-const POLL_MS = 1500;
+export const POLL_MS = 1500;
 
 /** The app's NotePin interface: null in a browser, and in an app from before this tab. */
 export function notePinApp() {
@@ -69,7 +69,6 @@ export function notepinView(root, app = notePinApp()) {
   };
 
   const status = h('p.plain.np-status', { role: 'status' });
-  const install = button('Install update', 'install', true);
   const voice = check('Voice mode: recordings go to Fridolin\'s voice brain, answers are read aloud', (on) => { act('voice', on); refresh(); });
   const ask = button('Ask Fridolin', 'ask', true);
   const locked = check('Speak answers while the phone is locked', (on) => act('speakLocked', on));
@@ -85,11 +84,10 @@ export function notepinView(root, app = notePinApp()) {
   seconds.placeholder = `Seconds (${first.minSeconds}–${first.maxSeconds})`;
   const audio = number('Minutes', 'audioMinutes');
   audio.placeholder = `Minutes (1–${first.maxAudioMinutes})`;
-  const allowUpdates = button('Allow app updates', 'allowUpdates');
   const log = h('pre.log');
 
   mount(root, h('section.view.notepin', head, h('div.scroll', h('div.cards',
-    h('div.card', h('h2.side-head', 'Status'), status, install),
+    h('div.card', h('h2.side-head', 'Status'), status),
     first.fridolin ? h('div.card', h('h2.side-head', 'Voice mode'), voice.row, ask, locked.row) : null,
     h('div.card', h('h2.side-head', 'Sync with the NotePin'),
       h('div', { role: 'radiogroup', 'aria-label': 'Sync with the NotePin' }, modes.map((m) => m.row)), seconds,
@@ -103,7 +101,6 @@ export function notepinView(root, app = notePinApp()) {
     h('div.card.np-buttons', h('h2.side-head', 'Phone and pin'),
       button('Pair NotePin', 'pair'),
       button('Allow running in background', 'background'),
-      allowUpdates,
       button('Share log', 'shareLog'),
       button('Unpair (give back to Plaud app)', 'unpair')),
     h('div.card', h('h2.side-head', 'Log'), log)))));
@@ -114,8 +111,6 @@ export function notepinView(root, app = notePinApp()) {
     if (!s) return;
     status.textContent = s.status;
     log.textContent = s.log;
-    install.hidden = !s.updateReady;
-    allowUpdates.hidden = s.updatesAllowed;
     voice.box.checked = s.voice;
     ask.hidden = locked.row.hidden = !s.voice;
     locked.box.checked = s.speakLocked;

@@ -13,7 +13,7 @@ import { chatView } from './chat.js';
 import { runsView, liveRuns } from './runs.js';
 import { questionsView, liveQuestions } from './questions.js';
 import { pushButton } from './push.js';
-import { settingsView } from './settings.js';
+import { settingsView, updateBanner } from './settings.js';
 import { notepinView, notePinApp } from './notepin.js';
 import { applyTheme, savedTheme } from './themes.js';
 
@@ -63,7 +63,7 @@ function shell() {
     pushButton());
   const live = h('aside.pane-right', { 'aria-label': 'Live' }, h('h2.side-head', 'Live'), liveRuns(), liveQuestions(setBadge));
   const bar = h('nav.tabbar', { 'aria-label': 'Tabs' }, tabs.map((t, i) => tabLink(t, i)), plaudLink());
-  shellNodes = [h('div.app', side, main, live), bar];
+  shellNodes = [updateBanner(), h('div.app', side, main, live), bar].filter((n) => n !== null);
   mount(root, ...shellNodes);
   root.classList.remove('boot');
 

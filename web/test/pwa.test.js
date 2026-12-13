@@ -12,6 +12,7 @@ import { THEMES, themeId, DEFAULT_THEME } from '../assets/pwa/themes.js';
 import { questionsView } from '../assets/pwa/questions.js';
 import { chatView } from '../assets/pwa/chat.js';
 import { notepinView } from '../assets/pwa/notepin.js';
+import { settingsView, updateBanner, UPDATES_HASH } from '../assets/pwa/settings.js';
 
 test('a run status reads as a word and a colour', () => {
   assert.deepEqual(runTone('ok'), { label: 'ok', tone: 'ok' });
@@ -237,12 +238,13 @@ test('the NotePin tab shows the app\'s state and asks the app to act, and says w
   const state = {
     status: 'Connected\nNotePin battery: 80%', log: 'newest\nolder', fridolin: true, voice: false, speakLocked: false,
     mode: 'smart', seconds: 1800, minSeconds: 30, maxSeconds: 14400, smartMinutes: 10, voiceMinutes: 2,
-    audioMinutes: 5, maxAudioMinutes: 1440, updateReady: false, updatesAllowed: true,
+    audioMinutes: 5, maxAudioMinutes: 1440,
   };
   /** @type {[string, string][]} */
   const acts = [];
   const app = {
     state: () => JSON.stringify(state),
+    updates: () => 'null',
     act: (/** @type {string} */ name, /** @type {string} */ value) => {
       acts.push([name, value]);
       if (name === 'voice') state.voice = value === 'true';
@@ -257,8 +259,8 @@ test('the NotePin tab shows the app\'s state and asks the app to act, and says w
   assert.deepEqual(acts.shift(), ['permissions', ''], 'opening it asks for Nearby devices, as the native screen did');
   assert.match(root.querySelector('p.np-status').textContent, /NotePin battery: 80%/);
   assert.equal(root.querySelector('pre.log').textContent, 'newest\nolder');
-  assert.equal(button('Install update').hidden, true, 'no update, no Install update');
-  assert.equal(button('Allow app updates').hidden, true);
+  assert.equal(button('Install update'), undefined, 'app updates are in Settings');
+  assert.equal(button('Allow app updates'), undefined);
   assert.equal(button('Ask Fridolin').hidden, true, 'Ask only with voice mode on');
   const seconds = root.querySelector('input[type=number]');
   assert.equal(seconds.hidden, true, 'seconds only for every N seconds');
@@ -284,17 +286,90 @@ test('the NotePin tab shows the app\'s state and asks the app to act, and says w
   seconds.dispatchEvent(new Event('change'));
   assert.deepEqual(acts.shift(), ['seconds', '45']);
 
-  state.updateReady = true;
-  state.updatesAllowed = false;
-  state.status = 'New version available';
+  state.status = 'Connected\nNotePin battery: 75%';
   t.mock.timers.tick(1500);
-  assert.equal(button('Install update').hidden, false, 'the next read shows a ready update');
-  assert.equal(button('Allow app updates').hidden, false);
-  assert.match(root.textContent, /New version available/);
-  button('Install update').click();
-  assert.deepEqual(acts.shift(), ['install', '']);
+  assert.match(root.querySelector('p.np-status').textContent, /75%/, 'the next read shows the new state');
 
   const plain = h('div');
   notepinView(plain, null);
   assert.match(plain.textContent, /Fridolin Android app/, 'in a browser it says where the NotePin is');
+});
+
+test('a theme picked in Settings recolors the open NotePin tab at once: the page changes its theme, and pwa.css colours only through the theme tokens', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  installDom();
+  noConsoleErrors(t);
+  const app = {
+    state: () => JSON.stringify({ status: 'Connected', log: '', fridolin: true, voice: true, speakLocked: false, mode: 'smart',
+      seconds: 60, minSeconds: 30, maxSeconds: 600, smartMinutes: 10, voiceMinutes: 2, audioMinutes: 5, maxAudioMinutes: 60 }),
+    updates: () => 'null',
+    act: () => {},
+  };
+  const pin = h('div');
+  const settings = h('div');
+  document.body.append(pin, settings);
+  t.after(notepinView(pin, app));
+  t.after(settingsView(settings, app));
+  const view = pin.firstChild;
+  for (const id of ['fox', 'light', 'fridolin', 'midnight']) {
+    settings.querySelectorAll('button.theme-opt').find((b) => b.dataset.theme === id).click();
+    assert.equal(document.documentElement.getAttribute('data-pwa-theme'), id, `${id} is on the page at once`);
+  }
+  assert.equal(pin.firstChild, view, 'the tab is not built again: the page\'s tokens recolor it');
+  assert.ok(pin.querySelector('section.notepin'));
+
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../assets/pwa.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const colour = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i;
+  for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (selector.includes('data-pwa-theme')) continue; // a theme's own tokens and touches
+    for (const decl of body.split(';')) {
+      if (selector.trim() === ':root' && decl.trim().startsWith('--')) continue; // Midnight's tokens
+      assert.doesNotMatch(decl, colour, `${selector.trim()} { ${decl.trim()} } names a colour instead of a theme token`);
+    }
+  }
+});
+
+test('Settings shows the app\'s version and update inside the Android app, not in a browser, and the update banner opens it', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  installDom();
+  noConsoleErrors(t);
+  const u = { fridolin: true, version: '0.17', build: 24, available: 0, status: '', allowed: false };
+  /** @type {string[]} */
+  const acts = [];
+  const app = { state: () => 'null', updates: () => JSON.stringify(u), act: (/** @type {string} */ name) => { acts.push(name); } };
+  const root = h('div');
+  document.body.append(root);
+  t.after(settingsView(root, app));
+  const button = (/** @type {string} */ l) => root.querySelectorAll('button').find((b) => b.textContent === l);
+  const card = root.querySelector('#updates');
+  assert.ok(card, 'an App updates section inside the app');
+  assert.match(card.textContent, /This app: 0\.17 \(build 24\)/);
+  assert.match(card.textContent, /No new version waiting/);
+  assert.equal(button('Install update').hidden, true);
+  button('Allow app updates').click();
+  assert.deepEqual(acts.splice(0), ['allowUpdates']);
+
+  const banner = updateBanner(app);
+  assert.equal(banner.hidden, true, 'no banner without an update');
+  assert.equal(banner.getAttribute('href'), UPDATES_HASH, 'the banner opens Settings at its updates');
+
+  Object.assign(u, { available: 25, allowed: true, status: 'Update to 25: ready, tap Install update' });
+  t.mock.timers.tick(1500);
+  assert.match(card.textContent, /New version available: build 25/);
+  assert.match(card.textContent, /ready, tap Install update/);
+  assert.equal(button('Allow app updates').hidden, true);
+  button('Install update').click();
+  assert.deepEqual(acts.splice(0), ['install']);
+  t.mock.timers.tick(15000);
+  assert.equal(banner.hidden, false, 'the banner shows the update');
+
+  const browser = h('div');
+  settingsView(browser, null);
+  assert.equal(browser.querySelector('#updates'), null, 'no App updates in a browser');
+  assert.doesNotMatch(browser.textContent, /App updates/);
+  assert.equal(updateBanner(null), null);
+  const noFridolin = h('div');
+  settingsView(noFridolin, { ...app, updates: () => JSON.stringify({ ...u, fridolin: false }) });
+  assert.equal(noFridolin.querySelector('#updates'), null, 'nor in a build without Fridolin, which gets no updates');
 });

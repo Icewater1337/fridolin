@@ -178,7 +178,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .typing { display: flex; align-items: center; gap: 4px; max-width: 860px; margin: 10px auto 0; color: var(--muted); font-size: 13px; }
 .typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--violet); animation: blink 1.2s infinite ease-in-out; }
-.typing span:nth-child(2) { animation-delay: 0.2s; background: #b257e0; }
+.typing span:nth-child(2) { animation-delay: 0.2s; background: color-mix(in srgb, var(--violet), var(--pink)); }
 .typing span:nth-child(3) { animation-delay: 0.4s; background: var(--pink); }
 .typing em { margin-left: 6px; }
 @keyframes blink { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
@@ -307,3 +307,5 @@ button.file { border: 0; color: inherit; cursor: pointer; font: inherit; font-si
 .np-check { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; cursor: pointer; }
 .np-check input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--violet); }
 .np-note { margin: 0; font-size: 13px; }
+.update-banner { display: block; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--violet); color: var(--on-accent); font-size: 13px; text-align: center; text-decoration: none; }
+.update-banner[hidden] { display: none; }
