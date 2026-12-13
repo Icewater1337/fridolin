@@ -10,6 +10,18 @@ for compatibility.
 
 ### Added
 
+- **Who said each fact about a person.** Facts in `memories/people/` carry
+  their source (you in your own chat, the person themselves, someone else,
+  or the brain's guess), the WhatsApp ID that said it and the day, and a
+  less trusted source can no longer overwrite or remove what a more trusted
+  one said: both stay, marked as a conflict for you to settle. Brains get
+  the `remember_person` tool, which finds a person's file by WhatsApp ID,
+  never by a display name. After each run that does not answer you, the
+  bridge puts back what such a run removed or changed of a more trusted
+  source's facts and of the identity map's existing rows. Lines in people
+  files from before have no tag and count as yours. See docs/BRAINS.md,
+  "Facts about people".
+
 - **The brain on its node (`nodes.brain_hosts`).** A brain trusted with
   full access can have its live session run on a node instead of the core's
   container: natively, as the node's user, with the whole home folder and
