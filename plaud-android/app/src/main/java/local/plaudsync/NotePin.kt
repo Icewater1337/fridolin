@@ -37,7 +37,8 @@ object NotePin {
         if (bleAllowed(ctx)) SyncService.start(ctx)
     }
 
-    fun status(ctx: Context): String = buildString {
+    /** The status lines; [updates]: with the app's version and update lines (the web app shows those in Settings). */
+    fun status(ctx: Context, updates: Boolean = true): String = buildString {
         val unrestricted = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
         appendLine(if (bleAllowed(ctx)) SyncService.status else "Bluetooth permission missing: allow 'Nearby devices'")
         SyncPrefs.battery(ctx)?.let { b ->
@@ -52,9 +53,8 @@ object NotePin {
                 if (waiting > 0) ", $waiting transcript(s) waiting to be sent" else "")
         }
         if (Fridolin.enabled && VoicePrefs.enabled(ctx)) appendLine("Voice mode: on")
-        val own = Updater.own(ctx)
-        appendLine("App: ${own.name} (${own.code})")
-        if (Fridolin.enabled) {
+        if (updates) appendLine("App: ${Updater.own(ctx).run { "$name ($code)" }}")
+        if (updates && Fridolin.enabled) {
             Updater.available(ctx).takeIf { it > 0 }?.let { appendLine("New version available: build $it, tap Install update") }
             Updater.describe(ctx)?.let { appendLine(it) }
             if (!Updater.allowed(ctx)) appendLine("App updates: NOT allowed, tap Allow app updates")
@@ -139,7 +139,7 @@ class NotePinBridge(private val activity: Activity, private val trusted: () -> B
         if (!trusted()) return "null"
         val ctx = activity
         return JSONObject()
-            .put("status", NotePin.status(ctx))
+            .put("status", NotePin.status(ctx, updates = false))
             .put("log", NotePin.log())
             .put("fridolin", Fridolin.enabled)
             .put("voice", VoicePrefs.enabled(ctx))
@@ -152,8 +152,22 @@ class NotePinBridge(private val activity: Activity, private val trusted: () -> B
             .put("voiceMinutes", SyncPolicy.VOICE_MINUTES)
             .put("audioMinutes", SyncPrefs.audioMinutes(ctx))
             .put("maxAudioMinutes", SyncPolicy.MAX_AUDIO_MINUTES)
-            .put("updateReady", NotePin.updateReady(ctx))
-            .put("updatesAllowed", Updater.allowed(ctx))
+            .toString()
+    }
+
+    /** The app's version and its update, as JSON, for the web app's Settings; "null" for a page that is not Fridolin's. */
+    @JavascriptInterface
+    fun updates(): String {
+        if (!trusted()) return "null"
+        val ctx = activity
+        val own = Updater.own(ctx)
+        return JSONObject()
+            .put("fridolin", Fridolin.enabled) // only builds that talk to Fridolin get its updates
+            .put("version", own.name)
+            .put("build", own.code)
+            .put("available", if (Fridolin.enabled) Updater.available(ctx) else 0L)
+            .put("status", Updater.describe(ctx) ?: "")
+            .put("allowed", Updater.allowed(ctx))
             .toString()
     }
 

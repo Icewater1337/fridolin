@@ -61,7 +61,7 @@ class MainActivity : Activity() {
             val p = Midnight.dp(context, 10)
             setPadding(p, p, p, p)
             visibility = View.GONE
-            setOnClickListener { openNotePin() }
+            setOnClickListener { openPlaud() }
         }
         origin = savedOrigin(this)
         // Only a fresh start handles the intent's link: a recreated activity (rotation, theme) gets
@@ -108,7 +108,7 @@ class MainActivity : Activity() {
         // for an update (docs/PLAUD.md, "Updates"), and lets the update ask to install.
         Updater.foreground = true
         if (bleAllowed()) SyncService.checkIn(this, Trigger.OPENED)
-        updateBanner.visibility = if (Fridolin.enabled && Updater.available(this) > 0) View.VISIBLE else View.GONE
+        showUpdateBanner()
         web?.onResume()
         QuestionWatch.schedule(this)
     }
@@ -190,12 +190,6 @@ class MainActivity : Activity() {
     }
 
     private fun openPlaud() = startActivity(Intent(this, PlaudActivity::class.java))
-
-    /** The web app's NotePin tab; the native screen when no web app with that tab is up. */
-    private fun openNotePin() {
-        val w = web ?: return openPlaud()
-        w.evaluateJavascript(NOTEPIN_JS) { if (it != "true") openPlaud() }
-    }
 
     /**
      * A link another app handed in: signs in at once on the address the app already uses, but asks
@@ -316,8 +310,6 @@ class MainActivity : Activity() {
             }
         }
         root.addView(w, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        root.addView(updateBanner.also { (it.parent as? FrameLayout)?.removeView(it) },
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         w.loadUrl(url)
     }
 
@@ -377,6 +369,12 @@ class MainActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(column) })
         root.addView(updateBanner.also { (it.parent as? FrameLayout)?.removeView(it) },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        showUpdateBanner()
+    }
+
+    /** Only on the native pages: the web app shows its own banner, in its theme, that opens Settings (pwa/main.js). */
+    private fun showUpdateBanner() {
+        updateBanner.visibility = if (web == null && Fridolin.enabled && Updater.available(this) > 0) View.VISIBLE else View.GONE
     }
 
     companion object {
@@ -385,8 +383,6 @@ class MainActivity : Activity() {
         private const val REQ_MIC = 2
         private const val REQ_NOTIFY = 3
         private const val REQ_FILES = 4
-        // Switches the web app to its NotePin tab (web/assets/pwa/main.js); false where it has none.
-        private const val NOTEPIN_JS = "(function(){if(!document.querySelector('a.tab[data-tab=\"notepin\"]'))return false;location.hash='#notepin';return true})()"
         // The key web/assets/app/api.js keeps the session's binding under.
         private const val BINDING_JS = "(function(){try{return localStorage.getItem('fridolin.session')}catch(e){return null}})()"
         /** The web app's tab to open (chat, runs, questions, notepin), for a notification. */
