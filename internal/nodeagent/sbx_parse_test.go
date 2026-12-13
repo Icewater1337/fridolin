@@ -90,3 +90,27 @@ func TestSbxParsers(t *testing.T) {
 		t.Errorf("sbx's environment: %v", env)
 	}
 }
+
+// A wrapper object with more keys than the rows is read the same way
+// every time, though Go ranges over a map in random order (#1039).
+func TestSbxRowsWrapperIsDeterministic(t *testing.T) {
+	t.Parallel()
+	for _, in := range []string{
+		`{"sandboxes":[{"name":"fride-a","status":"running"}],"warnings":[]}`,
+		`{"sandboxes":[{"name":"fride-a","status":"running"}],"warnings":[],"next":null}`,
+		`{"items":[{"name":"fride-a","status":"running"}],"next":null,"warnings":[],"count":1}`,
+		`{"sandboxes":[],"next":null,"rows":[{"name":"fride-a","status":"running"}]}`,
+	} {
+		for range 300 {
+			rows, ok := sbxRows([]byte(in))
+			if !ok || len(rows) != 1 || rows[0]["name"] != "fride-a" {
+				t.Fatalf("rows of %s: %v %v", in, rows, ok)
+			}
+		}
+	}
+	for in, ok := range map[string]bool{`{"sandboxes":[],"next":null}`: true, `{"error":"x"}`: false} {
+		if rows, got := sbxRows([]byte(in)); got != ok || len(rows) != 0 {
+			t.Errorf("rows of %s: %v %v, want none, %v", in, rows, got, ok)
+		}
+	}
+}
