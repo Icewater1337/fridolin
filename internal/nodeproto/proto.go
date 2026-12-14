@@ -335,7 +335,8 @@ const (
 	CodeFailed = "failed"
 	// CodeUnavailable is a node that is not connected.
 	CodeUnavailable = "unavailable"
-	// CodeUnsupported is a method the node does not know.
+	// CodeUnsupported is a method the node does not know, or cannot serve
+	// on its platform.
 	CodeUnsupported = "unsupported"
 )
 

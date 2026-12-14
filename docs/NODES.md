@@ -3009,7 +3009,10 @@ start.
   brain API over the tailnet (`https://<core>.<tailnet>.ts.net/brain/…`),
   which serves it to the token of a session on a node alone; every other
   token works on the core's loopback only, as before. The brain's folder
-  must exist on the node at the same path.
+  must exist on the node at the same path. A Windows node cannot host
+  it: the session needs a pseudo-terminal, which the node has on macOS
+  and Linux only, so it answers `brain.start` with `unsupported` and the
+  brain stays in the container.
 - **What it is told.** Its first turn says where it runs. Files that
   come with a message are copied into the session's inbox on the node
   (`brain.file`), and the prompt names them there.
