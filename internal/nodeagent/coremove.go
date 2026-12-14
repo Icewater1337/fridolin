@@ -410,11 +410,17 @@ func (a *Agent) runSource(ctx context.Context, r CoreRunner, m *moveRun) {
 	case nodeproto.MoveAccepted:
 		a.step(m, nodeproto.MoveStopping, "stop", "stopping the core here")
 		if err := r.Stop(ctx); err != nil {
+			if ctx.Err() != nil {
+				return // the agent stops: the saved phase resumes on its next start
+			}
 			a.sourceRestart(ctx, r, m, nodeproto.MoveFailed, "the core did not stop: %v", err)
 			return
 		}
 		a.setRunning(m, false)
 		st, err := r.Status(ctx)
+		if ctx.Err() != nil {
+			return
+		}
 		if err != nil || st.Lease == nil || st.Lease.Device != st.Device || st.Lease.State != nodeproto.LeaseReleased {
 			why := "the lease is not released by this data dir"
 			if err != nil {
@@ -426,6 +432,9 @@ func (a *Agent) runSource(ctx context.Context, r CoreRunner, m *moveRun) {
 		a.step(m, nodeproto.MoveExporting, "export", "the lease is released; exporting")
 		info, err := r.Export(ctx, p.Move)
 		if err != nil {
+			if ctx.Err() != nil {
+				return // the agent stops: the saved phase resumes on its next start
+			}
 			a.sourceRestart(ctx, r, m, nodeproto.MoveFailed, "the final export failed (%v); the core started again here", err)
 			return
 		}
@@ -443,6 +452,9 @@ func (a *Agent) runSource(ctx context.Context, r CoreRunner, m *moveRun) {
 func (a *Agent) sourceRestart(ctx context.Context, r CoreRunner, m *moveRun, phase, format string, args ...any) {
 	why := fmt.Sprintf(format, args...)
 	if err := r.Start(ctx); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		a.step(m, nodeproto.MoveFailed, "start", "%s; and starting it again failed: %v. No core runs: fridolin core start here", why, err)
 		return
 	}
@@ -535,15 +547,24 @@ func (a *Agent) sourceRollBack(ctx context.Context, r CoreRunner, m *moveRun, im
 	if imported {
 		a.step(m, "", "import", "%s: importing the target's export", why)
 		if err := r.Import(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			a.step(m, nodeproto.MoveFailed, "import", "%s; importing its export failed: %v. No core runs: see fridolin core status", why, err)
 			return
 		}
 	}
 	if err := r.Promote(ctx); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		a.step(m, nodeproto.MoveFailed, "promote", "%s; taking the lease failed: %v. No core runs: see fridolin core status", why, err)
 		return
 	}
 	if err := r.Start(ctx); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		a.step(m, nodeproto.MoveFailed, "start", "%s; starting the core failed: %v", why, err)
 		return
 	}
@@ -591,6 +612,9 @@ func (a *Agent) runTarget(ctx context.Context, r CoreRunner, m *moveRun) {
 		}
 		a.step(m, nodeproto.MoveImporting, "import", "%s released the lease and exported; importing", p.Source)
 		if err := r.Import(ctx); err != nil {
+			if ctx.Err() != nil {
+				return // the agent stops: the saved phase resumes on its next start
+			}
 			a.step(m, nodeproto.MoveFailed, "import", "the import failed: %v; no lease taken, %s starts again after the deadline", err, p.Source)
 			return
 		}
@@ -599,11 +623,17 @@ func (a *Agent) runTarget(ctx context.Context, r CoreRunner, m *moveRun) {
 			return
 		}
 		if err := r.Promote(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			a.step(m, nodeproto.MoveFailed, "promote", "taking the lease failed: %v; %s starts again after the deadline", err, p.Source)
 			return
 		}
 		a.step(m, nodeproto.MoveStarting, "start", "holding the lease; starting the core")
 		if err := r.Start(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			a.targetGiveUp(ctx, r, m, "the core did not start: %v", err)
 			return
 		}
@@ -656,6 +686,9 @@ func (a *Agent) targetGiveUp(ctx context.Context, r CoreRunner, m *moveRun, form
 	}
 	if err := r.Release(ctx); err != nil {
 		errs = append(errs, "releasing the lease: "+err.Error())
+	}
+	if ctx.Err() != nil {
+		return // resumed as starting, past its ready time: it gives up again
 	}
 	if len(errs) > 0 {
 		a.step(m, nodeproto.MoveRolledBack, "gave up", "%s; %s. %s takes the core back", why, strings.Join(errs, "; "), m.plan.Source)
