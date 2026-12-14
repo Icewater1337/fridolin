@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -55,7 +56,32 @@ func brainCallOf(t *testing.T, a *Agent, eff nodeproto.Capabilities, method stri
 	return a.brainCall(eff, method, raw)
 }
 
+// needsBrainSession skips a test that starts a session: Windows nodes
+// refuse them (TestBrainStartIsRefusedOnWindows).
+func needsBrainSession(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("a brain session needs a macOS or Linux node")
+	}
+}
+
+func TestBrainStartIsRefusedOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows only")
+	}
+	a := &Agent{Dir: t.TempDir(), Executable: testExe(t), AgentPaths: map[string]string{nodeproto.ProviderClaude: testExe(t)}}
+	_, perr := brainCallOf(t, a, nodeproto.Capabilities{FullAccess: true}, nodeproto.MethodBrainStart, nodeproto.BrainStartParams{Brain: "personal", Folder: t.TempDir(),
+		Args: []string{"--x"}, MCPArgs: []string{"mcp"}, Token: "t", API: "http://127.0.0.1:1"})
+	if perr == nil || perr.Code != nodeproto.CodeUnsupported || !strings.Contains(perr.Message, "macOS or Linux") {
+		t.Fatalf("a start on Windows: %v, want unsupported naming macOS or Linux", perr)
+	}
+	if _, err := os.Stat(a.brainsDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refused start left the sessions' folder: %v", err)
+	}
+}
+
 func TestBrainSessionRunsTheNodesClaudeWithTheCoresToken(t *testing.T) {
+	needsBrainSession(t)
 	fake := t.TempDir()
 	t.Setenv("FAKE_BRAIN_DIR", fake)
 	folder := t.TempDir()
@@ -161,6 +187,7 @@ func TestBrainSessionRunsTheNodesClaudeWithTheCoresToken(t *testing.T) {
 }
 
 func TestBrainStopEndsTheSession(t *testing.T) {
+	needsBrainSession(t)
 	fake := t.TempDir()
 	t.Setenv("FAKE_BRAIN_DIR", fake)
 	a := &Agent{Dir: t.TempDir(), Executable: "/opt/fridolin/fridolin", AgentPaths: map[string]string{nodeproto.ProviderClaude: testExe(t)}}
@@ -201,6 +228,7 @@ func mustReal(t *testing.T, p string) string {
 // A folder an agent that died uncleanly left behind never fails a start
 // (#1027), and the agent's start removes it.
 func TestBrainStartSurvivesALeftoverSessionFolder(t *testing.T) {
+	needsBrainSession(t)
 	fake := t.TempDir()
 	t.Setenv("FAKE_BRAIN_DIR", fake)
 	a := &Agent{Dir: t.TempDir(), Executable: "/opt/fridolin/fridolin", AgentPaths: map[string]string{nodeproto.ProviderClaude: testExe(t)}}
@@ -231,6 +259,7 @@ func TestBrainStartSurvivesALeftoverSessionFolder(t *testing.T) {
 // A session whose claude exits by itself leaves neither its entry nor its
 // folder and token behind (#1027).
 func TestBrainSessionThatExitsIsCleanedUp(t *testing.T) {
+	needsBrainSession(t)
 	fake := t.TempDir()
 	t.Setenv("FAKE_BRAIN_DIR", fake)
 	a := &Agent{Dir: t.TempDir(), Executable: "/opt/fridolin/fridolin", AgentPaths: map[string]string{nodeproto.ProviderClaude: testExe(t)}}
