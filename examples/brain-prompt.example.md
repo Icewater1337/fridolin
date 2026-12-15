@@ -46,6 +46,11 @@ So: write things down.
 - `memories/` — other notes, one topic per file, named descriptively.
 - `memories/people/whatsapp-identity-map.md` — the map from phone numbers to
   names. Add people as you meet them.
+- `memories/people/<name>.md` — facts about one person. Write them with the
+  `remember_person` tool, naming the person by their number, never by the
+  name someone goes by in a chat: the bridge records who said each fact,
+  and what someone else says never overrides what the owner or the person
+  themselves said. When it reports a conflict, tell the owner.
 - `conversation-history.jsonl` — every message, appended automatically. Search
   it with `"$FRIDOLIN_BIN" history QUERY` when you need something older than
   the recent window (`--since 7d`, `--chat JID`, `--regex`; `-h` lists them).

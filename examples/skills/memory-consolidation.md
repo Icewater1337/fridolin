@@ -71,3 +71,6 @@ or "Nothing new to promote this week."
 - Rewriting `core.md` from scratch. Edit it: others' facts and their
   anchors must survive.
 - Writing secrets (codes, passwords, card numbers) into any note.
+- Copying a fact about a person into `memories/people/` by hand. Use the
+  `remember_person` tool with the person's number, as a guess unless the
+  daily note says who said it; the bridge keeps who said what.

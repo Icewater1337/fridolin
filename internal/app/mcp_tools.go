@@ -68,6 +68,11 @@ func (b *App) newMCPTools() *tools.Set[mcpCaller] {
 		Describe: describeReadMemory,
 		Call:     b.callReadMemory,
 	})
+	r.Register(mcp.Entry[mcpCaller]{
+		Name:     "remember_person",
+		Describe: describeRememberPerson,
+		Call:     b.callRememberPerson,
+	})
 	b.registerVaultTools(r)
 	r.Register(mcp.Entry[mcpCaller]{
 		Name:      "ask_user",

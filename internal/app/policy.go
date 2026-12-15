@@ -53,6 +53,10 @@ type runPolicy struct {
 	// files is the walk of the run's folder as it started, whose record
 	// runEnded keeps (runfiles.go); nil when run_files is off.
 	files *runsnap.Run
+	// people is the run's people files as it started, which runEnded
+	// holds to the trust order (people_facts.go); nil for a run that
+	// answers the owner.
+	people *peopleGuard
 }
 
 // defaultRisk is the budget of a run no skill trigger matched: ordinary
@@ -220,6 +224,7 @@ func (b *App) admitRun(spec brainruntime.RunSpec) (*runPolicy, error) {
 	}
 	b.audit.Append(audit.Entry{Kind: audit.RunStart, Thread: p.Thread, Chat: p.Chat, Brain: p.Brain, Run: p.ID, Skill: p.Skill, Risk: string(p.Risk), Detail: detail})
 	p.files = b.runFiles.begin(p, spec)
+	p.people = b.beginPeopleGuard(spec)
 	if owner := ownerChat(b.cfgs.Get()); owner != "" && ownerVoice(spec.Message, owner) {
 		b.voiceTurns.started(p.ID, spec.Message.At, now)
 	}
@@ -241,6 +246,7 @@ func (b *App) runEnded(p *runPolicy, res claudecli.Result) {
 		outcome = "failed"
 	}
 	b.audit.Append(audit.Entry{Kind: audit.RunEnd, Thread: p.Thread, Chat: p.Chat, Brain: p.Brain, Run: p.ID, Skill: p.Skill, Risk: string(p.Risk), Outcome: outcome, DurationMS: time.Since(p.started).Milliseconds()})
+	b.endPeopleGuard(p.people) // first, so the run's record shows what stays
 	b.runFiles.end(p, p.files)
 }
 
