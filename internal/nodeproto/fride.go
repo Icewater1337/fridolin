@@ -331,6 +331,13 @@ type FrideEvent struct {
 	Branch        string `json:"branch,omitempty"`
 	RationalePath string `json:"rationale_path,omitempty"`
 	TS            string `json:"ts,omitempty"`
+	// Question, Options and Details are a question's short form, from a
+	// FrIDE that sends it (fride feat/short-questions): one or two
+	// sentences, the answers to tap, and the rest. Text stays the long
+	// form, for an older core; a FrIDE without them sends Text alone.
+	Question string   `json:"question,omitempty"`
+	Options  []string `json:"options,omitempty"`
+	Details  string   `json:"details,omitempty"`
 }
 
 // Kind is the event as this side reads it: an unknown one is an update.

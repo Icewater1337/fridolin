@@ -18,7 +18,15 @@ type FrideNews struct {
 	// Text is FrIDE's own summary, ready for a person.
 	Text                    string
 	Task, Branch, Rationale string
+	// Question, Options and Details are a question's short form, when
+	// FrIDE sent one (nodeproto.FrideEvent); ShortAsk fills in the rest.
+	Question string
+	Options  []string
+	Details  string
 }
+
+// Ask is n as a short question to the owner.
+func (n FrideNews) Ask() Ask { return ShortAsk(n.Question, n.Options, n.Details, n.Text) }
 
 // frideBody is FrIDE's summary without its first line when that only
 // names the inbox thread ("FrIDE inbox #7 · needs your reply"): this chat

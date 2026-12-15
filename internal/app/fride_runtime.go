@@ -330,7 +330,11 @@ func (f *frideRuntime) relay(node string, ev nodeproto.FrideEvent) (fridePost, b
 		log.Printf("fride: recording FrIDE #%d: %v", t.ID, err)
 	}
 	kind := ev.Kind()
-	if kind == nodeproto.FrideQuestion && !outboundmsg.FrideAsks(ev.Text) {
+	if ev.Text == "" && ev.Question != "" {
+		// A FrIDE that sends only the short form: the long one is both.
+		ev.Text = strings.TrimSpace(ev.Question + "\n\n" + ev.Details)
+	}
+	if kind == nodeproto.FrideQuestion && ev.Question == "" && !outboundmsg.FrideAsks(ev.Text) {
 		// Progress FrIDE marked as needing a reply (fride#16): news.
 		kind = nodeproto.FrideUpdate
 	}
@@ -345,7 +349,11 @@ func (f *frideRuntime) relay(node string, ev nodeproto.FrideEvent) (fridePost, b
 		}
 		f.stalled[t.ID] = frideStall{key: key, at: now}
 	}
-	if err := f.b.store.AddFrideNews(ctx, store.FrideNewsItem{Thread: t.ID, Kind: kind, Text: ev.Text}); err != nil {
+	item := store.FrideNewsItem{Thread: t.ID, Kind: kind, Text: ev.Text}
+	if kind == nodeproto.FrideQuestion {
+		item.Question, item.Options, item.Details = ev.Question, ev.Options, ev.Details
+	}
+	if err := f.b.store.AddFrideNews(ctx, item); err != nil {
 		log.Printf("fride: keeping FrIDE #%d's news: %v", t.ID, err)
 	}
 	// A question for the owner is in the app's Questions tab (app_push.go):
@@ -393,6 +401,7 @@ func (f *frideRuntime) relay(node string, ev nodeproto.FrideEvent) (fridePost, b
 	news := outboundmsg.FrideNews{
 		Thread: t.ID, Node: f.where(node, t.Instance), Kind: kind, Text: ev.Text,
 		Task: t.TaskID, Branch: t.Branch, Rationale: orDefault(ev.RationalePath, t.Rationale),
+		Question: item.Question, Options: item.Options, Details: item.Details,
 	}
 	if chat.IsScheduleChat(t.Chat) {
 		f.toAgent(t, news)

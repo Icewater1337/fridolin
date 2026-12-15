@@ -478,7 +478,7 @@ func FrideNewsMessage(n FrideNews) string {
 	var b strings.Builder
 	switch n.Kind {
 	case "question":
-		fmt.Fprintf(&b, "❓ %s asks (on %s):\n\n%s\n\nAnswer here, and I'll pass it on.", head, n.Node, body)
+		fmt.Fprintf(&b, "❓ %s asks (on %s):\n\n%s\n\nAnswer here, and I'll pass it on.", head, n.Node, n.Ask().askLines())
 		return b.String()
 	case "started":
 		fmt.Fprintf(&b, "🛠️ %s started on %s%s.", head, n.Node, work)
@@ -520,7 +520,9 @@ func FrideFanoutMessage(node, kind string, threads []int64, text string) string 
 		icon = "⚠️"
 	}
 	msg := fmt.Sprintf("%s *FrIDE on %s* (%s):", icon, node, strings.Join(ids, ", "))
-	if body := frideFor(kind, frideBody(text)); body != "" {
+	if kind == "question" {
+		msg += "\n" + ShortAsk("", nil, "", text).askLines()
+	} else if body := frideFor(kind, frideBody(text)); body != "" {
 		msg += "\n" + body
 	}
 	if kind == "question" {

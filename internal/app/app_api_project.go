@@ -21,6 +21,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/httpapi"
 	mediafiles "github.com/Icewater1337/fridolin/internal/media"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
+	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/store"
 	"github.com/Icewater1337/fridolin/internal/wiki"
 )
@@ -234,11 +235,12 @@ func (b *App) inOwnerChat(a store.Approval) bool {
 
 // appAsk is approval a as the app shows it.
 func appAsk(a store.Approval) httpapi.AppQuestion {
-	q := httpapi.AppQuestion{ID: a.ID, Kind: a.Kind, Source: askSource(a), Brain: a.Brain, Text: a.Action, Context: a.Details,
-		Options: a.Options, Risk: a.Risk, Status: a.Status, Answer: a.Answer, Asked: a.CreatedAt, Decided: a.DecidedAt}
-	if q.Options == nil {
-		q.Options = []string{}
+	ask := outboundmsg.ShortAsk(a.Action, a.Options, a.Details, "")
+	if a.Kind != questionKind {
+		ask.Options = []string{} // an approval's answers are approve and deny
 	}
+	q := httpapi.AppQuestion{ID: a.ID, Kind: a.Kind, Source: askSource(a), Brain: a.Brain, Text: ask.Question, Details: ask.Details, Context: ask.Details,
+		Options: ask.Options, Risk: a.Risk, Status: a.Status, Answer: a.Answer, Asked: a.CreatedAt, Decided: a.DecidedAt}
 	if a.Status == store.ApprovalPending && !a.ExpiresAt.IsZero() {
 		exp := a.ExpiresAt
 		q.Expires = &exp
@@ -294,15 +296,18 @@ func (b *App) appQuestions(ctx context.Context) (httpapi.AppQuestions, error) {
 		if t.FrideStatus != "needs_reply" || chat.IsScheduleChat(t.Chat) {
 			continue
 		}
+		// The card is FrIDE's question, short; never the task's brief,
+		// which the owner wrote (FrIDE #377).
 		q := httpapi.AppQuestion{ID: frideAskPrefix + strconv.FormatInt(t.ID, 10), Kind: "fride", Source: fmt.Sprintf("FrIDE #%d", t.ID),
-			Brain: t.Brain, Text: "FrIDE waits for your reply.", Context: t.Message, Options: []string{}, Status: store.ApprovalPending, Asked: t.UpdatedAt}
+			Brain: t.Brain, Text: "FrIDE waits for your reply.", Options: []string{}, Status: store.ApprovalPending, Asked: t.UpdatedAt}
 		news, err := b.store.FrideNews(ctx, t.ID)
 		if err != nil {
 			return out, err
 		}
 		for _, n := range news {
 			if n.Kind == nodeproto.FrideQuestion {
-				q.Text, q.Asked = n.Text, n.At
+				ask := outboundmsg.ShortAsk(n.Question, n.Options, n.Details, n.Text)
+				q.Text, q.Options, q.Details, q.Context, q.Asked = ask.Question, ask.Options, ask.Details, ask.Details, n.At
 			}
 		}
 		out.Open = append(out.Open, q)

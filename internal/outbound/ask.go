@@ -5,9 +5,10 @@ import (
 	"unicode/utf8"
 )
 
-// AskMaxRunes is the most a question to the owner says: one or two short
+// AskMaxRunes is the most a question to the owner says (FrIDE holds its
+// own to the same, orchestrator.QuestionMax): one or two short
 // sentences. What a run says beyond it goes to the question's details.
-const AskMaxRunes = 200
+const AskMaxRunes = 280
 
 // askOptionRunes is the longest answer a quick option derived from an
 // A-or-B question may be.
@@ -130,4 +131,21 @@ func AskOptions(question string) []string {
 		}
 	}
 	return nil
+}
+
+// AskDetailsWhere says where a question's details are whole: a chat gets
+// the short question only.
+const AskDetailsWhere = "Details: the app's Questions tab, or the dashboard's FrIDE page."
+
+// askLines is a as a chat shows it: the question, the answers to tap as a hint,
+// and where its details are.
+func (a Ask) askLines() string {
+	out := a.Question
+	if len(a.Options) > 0 {
+		out += "\n" + strings.Join(a.Options, " / ")
+	}
+	if a.Details != "" {
+		out += "\n\n" + AskDetailsWhere
+	}
+	return out
 }
