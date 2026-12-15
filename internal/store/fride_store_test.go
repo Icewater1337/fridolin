@@ -107,3 +107,28 @@ func TestFrideOrphans(t *testing.T) {
 		t.Errorf("after delete: %+v", got)
 	}
 }
+
+// A question's short form comes back as FrIDE sent it; news without one
+// (an older FrIDE) has none.
+func TestFrideNewsKeepsTheShortQuestion(t *testing.T) {
+	s := openTestStore(t, filepath.Join(t.TempDir(), "bridge.db"))
+	ctx := context.Background()
+	for _, n := range []FrideNewsItem{
+		{Thread: 1, Kind: "question", Text: "long report. Merge?", Question: "Merge PR #4?", Options: []string{"Merge", "Wait"}, Details: "long report"},
+		{Thread: 1, Kind: "update", Text: "tests pass"},
+	} {
+		if err := s.AddFrideNews(ctx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.FrideNews(ctx, 1)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("news: %+v %v", got, err)
+	}
+	if q := got[0]; q.Question != "Merge PR #4?" || len(q.Options) != 2 || q.Options[1] != "Wait" || q.Details != "long report" {
+		t.Errorf("question: %+v", q)
+	}
+	if u := got[1]; u.Question != "" || u.Options != nil || u.Details != "" {
+		t.Errorf("update: %+v", u)
+	}
+}
