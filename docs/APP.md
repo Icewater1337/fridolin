@@ -180,10 +180,27 @@ Updates](PLAUD.md#updates)) with its pairing and settings.
   permission prompt. Offline, the service worker's copy shows, and
   without one a page that says to turn Tailscale on.
 - **NotePin tab.** The app adds `FridolinAndroid/<version>` to its user
-  agent; the web app then shows a **NotePin** tab (`fridolin-app://plaud`,
-  which the app catches) that opens the native NotePin screen, the former
-  Plaud Sync screen, and drops the Web Push button. In a browser the web
+  agent, and the web app then drops the Web Push button. Since app 0.17 the
+  app also gives the page `window.FridolinNotePin` (`NotePinBridge`,
+  `NotePin.kt`), and the web app shows a **NotePin** tab of its own
+  (`#notepin`, `web/assets/pwa/notepin.js`): the NotePin's status, sync
+  and audio settings, voice mode, Ask Fridolin, pairing and the log, in
+  the theme chosen in Settings (only its tokens, so a theme picked there
+  shows at once), with the tab bar staying. The
+  tab reads the app's state every 1.5 seconds while it is shown and asks
+  the app to act; the interface answers only while the WebView shows the
+  core's own address. The native NotePin screen (`PlaudActivity`, the
+  former Plaud Sync screen, in Midnight) stays for the offline and connect
+  pages, which have no web app, and for an app before 0.17, where the tab
+  is a `fridolin-app://plaud` link the app catches. In a browser the web
   app is as before.
+- **App updates in Settings.** Since 0.17 the app's version and its
+  update are in the web app's Settings (**App updates**, `#settings/updates`,
+  from `FridolinNotePin.updates()`): the version, the build waiting, how
+  its install goes, **Allow app updates** and **Install update**. A
+  banner in the page's theme says when a build waits and opens that
+  section. Only inside the app, and only in a build that talks to
+  Fridolin; the native banner shows only on the native pages.
 - **Questions notify natively.** A WebView has no Web Push. The app asks
   `GET /api/app/questions` every 15 minutes (an inexact alarm, which Doze
   may stretch) with the web app's session (its cookie and the binding the
@@ -191,7 +208,7 @@ Updates](PLAUD.md#updates)) with its pairing and settings.
   open ask once; the tap opens the Questions tab. The question's text is
   hidden on the lock screen. With Tailscale off nothing arrives until it
   is on again.
-- **Look.** Midnight in the native screens too (`Midnight.kt`): the same
+- **Look.** Midnight in the native screens (`Midnight.kt`): the same
   colours, rounded cards and gradient buttons; the web app's icon as an
   adaptive icon and the Android 12 splash.
 

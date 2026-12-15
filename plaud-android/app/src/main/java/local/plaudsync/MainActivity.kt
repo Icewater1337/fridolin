@@ -31,8 +31,9 @@ import android.widget.TextView
 
 /**
  * The Fridolin app: Fridolin's web app (/app/ on the core: Chat, Runs, Questions; docs/APP.md)
- * full-screen in a WebView, with the dashboard's session sign-in. The web app's Plaud tab, shown
- * only in here, opens [PlaudActivity]; the NotePin's sync goes on in [SyncService] as before.
+ * full-screen in a WebView, with the dashboard's session sign-in. The web app's NotePin tab, shown
+ * only in here, talks to the app through [NotePinBridge]; the NotePin's sync goes on in
+ * [SyncService] as before.
  * Until the app knows the core's address it asks for the sign-in link `!dashboard` sends.
  */
 class MainActivity : Activity() {
@@ -40,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private var web: WebView? = null
     private var origin: String? = null
+    /** The WebView's current address, read by [NotePinBridge] off the UI thread. */
+    @Volatile private var pageUrl: String? = null
     private var micRequest: PermissionRequest? = null
     private lateinit var updateBanner: TextView
     /** The web app's file input, waiting for the person to choose (a picture, a file, the camera). */
@@ -67,7 +70,10 @@ class MainActivity : Activity() {
         val o = origin
         when {
             o != null -> showWeb(AppLink(o, null).url(tabOf(intent)))
-            else -> showConnect(null)
+            else -> {
+                showConnect(null)
+                if (savedInstanceState == null && tabOf(intent) == "notepin") openPlaud()
+            }
         }
         if (link != null) {
             offer(link)
@@ -87,6 +93,7 @@ class MainActivity : Activity() {
         if (shareFiles(intent)) return
         when {
             link != null -> offer(link)
+            o == null && tabOf(intent) == "notepin" -> openPlaud()
             o != null && intent.hasExtra(EXTRA_TAB) -> web?.loadUrl(AppLink(o, null).url(tabOf(intent))) ?: showWeb(AppLink(o, null).url(tabOf(intent)))
             // The offline page is up: opening the app again tries the saved address again.
             o != null && web == null && intent.action == Intent.ACTION_MAIN -> showWeb(AppLink(o, null).url(tabOf(intent)))
@@ -101,7 +108,7 @@ class MainActivity : Activity() {
         // for an update (docs/PLAUD.md, "Updates"), and lets the update ask to install.
         Updater.foreground = true
         if (bleAllowed()) SyncService.checkIn(this, Trigger.OPENED)
-        updateBanner.visibility = if (Fridolin.enabled && Updater.available(this) > 0) View.VISIBLE else View.GONE
+        showUpdateBanner()
         web?.onResume()
         QuestionWatch.schedule(this)
     }
@@ -167,6 +174,7 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == NotePin.REQ_PERMISSIONS) return NotePin.startIfAllowed(this)
         if (requestCode != REQ_MIC) return
         val req = micRequest ?: return
         micRequest = null
@@ -222,6 +230,11 @@ class MainActivity : Activity() {
             userAgentString = "$userAgentString FridolinAndroid/${Updater.own(this@MainActivity).name}"
         }
         CookieManager.getInstance().setAcceptCookie(true)
+        pageUrl = null
+        w.addJavascriptInterface(NotePinBridge(this) {
+            val o = origin
+            o != null && AppLink.sameOrigin(pageUrl, o)
+        }, "FridolinNotePin")
         w.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
@@ -234,6 +247,14 @@ class MainActivity : Activity() {
                 // Links out (a pull request, a run's page) open in the browser, never in here.
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)) }
                 return true
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                pageUrl = url
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                pageUrl = url
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -289,8 +310,6 @@ class MainActivity : Activity() {
             }
         }
         root.addView(w, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        root.addView(updateBanner.also { (it.parent as? FrameLayout)?.removeView(it) },
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         w.loadUrl(url)
     }
 
@@ -350,6 +369,12 @@ class MainActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(column) })
         root.addView(updateBanner.also { (it.parent as? FrameLayout)?.removeView(it) },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        showUpdateBanner()
+    }
+
+    /** Only on the native pages: the web app shows its own banner, in its theme, that opens Settings (pwa/main.js). */
+    private fun showUpdateBanner() {
+        updateBanner.visibility = if (web == null && Fridolin.enabled && Updater.available(this) > 0) View.VISIBLE else View.GONE
     }
 
     companion object {
@@ -360,7 +385,7 @@ class MainActivity : Activity() {
         private const val REQ_FILES = 4
         // The key web/assets/app/api.js keeps the session's binding under.
         private const val BINDING_JS = "(function(){try{return localStorage.getItem('fridolin.session')}catch(e){return null}})()"
-        /** The web app's tab to open (chat, runs, questions), for a notification. */
+        /** The web app's tab to open (chat, runs, questions, notepin), for a notification. */
         const val EXTRA_TAB = "tab"
 
         fun savedOrigin(ctx: Context): String? =
@@ -381,6 +406,6 @@ class MainActivity : Activity() {
         }
 
         private fun tabOf(intent: Intent?) =
-            intent?.getStringExtra(EXTRA_TAB)?.takeIf { it in setOf("chat", "runs", "questions") } ?: "chat"
+            intent?.getStringExtra(EXTRA_TAB)?.takeIf { it in setOf("chat", "runs", "questions", "notepin") } ?: "chat"
     }
 }

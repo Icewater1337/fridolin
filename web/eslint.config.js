@@ -8,7 +8,7 @@
 // The browser's globals the modules use, and node's the tests use. A new
 // one goes here once it is really meant.
 const common = [
-  'console', 'setTimeout', 'clearTimeout', 'setInterval', 'structuredClone',
+  'console', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'structuredClone',
   'URL', 'URLSearchParams', 'AbortController', 'AbortSignal', 'DOMException', 'Event', 'fetch',
   'TextDecoder', 'TextEncoder', 'atob', 'btoa', 'FormData', 'File',
 ];
