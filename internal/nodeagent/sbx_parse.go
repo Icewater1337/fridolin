@@ -1,7 +1,9 @@
 package nodeagent
 
 import (
+	"bytes"
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,8 +30,12 @@ type sbxSandbox struct {
 }
 
 // sbxRows is the rows of a JSON listing: the array itself (sbx 0.48 and
-// later), or the first array in a wrapper object ({"sandboxes": […]}
-// before).
+// later), or the rows in a wrapper object ({"sandboxes": […]} before).
+// A wrapper is read the same way every time: "sandboxes" first, then the
+// other keys in sorted order, and the first array of objects that holds a
+// row wins, so "warnings": [] or "next": null never hide the rows. It is
+// an empty list when an array is there but none holds a row, and false
+// when the wrapper holds no array of objects at all.
 func sbxRows(out []byte) ([]map[string]any, bool) {
 	var rows []map[string]any
 	if json.Unmarshal(out, &rows) == nil {
@@ -39,10 +45,19 @@ func sbxRows(out []byte) ([]map[string]any, bool) {
 	if json.Unmarshal(out, &wrap) != nil {
 		return nil, false
 	}
-	for _, raw := range wrap {
-		if json.Unmarshal(raw, &rows) == nil {
+	found := false
+	for _, k := range append([]string{"sandboxes"}, slices.Sorted(maps.Keys(wrap))...) {
+		raw := bytes.TrimSpace(wrap[k])
+		if len(raw) == 0 || raw[0] != '[' || json.Unmarshal(raw, &rows) != nil {
+			continue
+		}
+		if len(rows) > 0 {
 			return rows, true
 		}
+		found = true
+	}
+	if found {
+		return []map[string]any{}, true
 	}
 	return nil, false
 }

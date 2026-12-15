@@ -23,9 +23,13 @@ import (
 // behind on the offline node is recorded (store.FrideOrphan) and closed,
 // archived and removed there once that node answers again.
 
-// frideCommitRule goes into every brief: a node can go away mid-task, and
-// the work then resumes elsewhere from what the branch has on its remote.
-const frideCommitRule = "Commit each small, self-contained step and push it to the task branch as you go, so that if this machine goes away the work can continue elsewhere from the pushed branch, losing minutes, not hours."
+// frideCommitRule goes into every brief (fride_task from any brain and the
+// scheduled agents, node and instance placement, failover, move): a task can
+// be moved or stopped or its node go away mid-task, and the work then resumes
+// elsewhere from what the branch has on its remote. FrIDE's workspace guide
+// carries the full rule for every task; this repeats it where the agent
+// reads it first.
+const frideCommitRule = "Work in small commits, one logical change each, and push the task branch after each commit, so that if this task is moved or stopped or this machine goes away, the work continues elsewhere from the pushed branch, losing minutes, not hours. Push only to the task branch, never to main or another base branch; pushing it is not merging it."
 
 // frideBrief is what FrIDE gets for thread t: its message, a note to
 // continue the branch an earlier node pushed when it has one, and the

@@ -1226,20 +1226,27 @@ func TestStopKillsProcessesClaudeStarted(t *testing.T) {
 	t.Parallel()
 	// A command Claude started keeps the output pipe open; stopping must kill
 	// the whole process group, not just the CLI, or the stop hangs.
-	mgr, d, _ := queueTestManager(t, 30000, "")
+	mgr, d, home := queueTestManager(t, 30000, "")
+	childLog := filepath.Join(home, "child-pid")
 	setenv(t, "FRIDOLIN_FAKE_CHILD", "1")
+	setenv(t, "FRIDOLIN_FAKE_CHILD_PID_LOG", childLog)
 	_, _, _, _ = mgr.Submit(dm("long task with a child"))
 	br := mgr.Get("a")
-	testutil.WaitFor(t, 5*time.Second, "run with a pid", func() bool {
-		rt := br.Snapshot()
-		return rt.Running != nil && rt.Running.PID > 0
+	var child int
+	testutil.WaitFor(t, 10*time.Second, "the command holding the output", func() bool {
+		data, _ := os.ReadFile(childLog)
+		child, _ = strconv.Atoi(string(data))
+		return child > 0
 	})
-	time.Sleep(200 * time.Millisecond) // let the child start
+	t.Cleanup(func() { testutil.KillPID(child) })
 	start := time.Now()
 	br.StopCurrent(false)
 	testutil.WaitFor(t, 4*time.Second, "interrupted delivery", func() bool { return d.count() == 1 })
 	if el := time.Since(start); el > 3*time.Second {
 		t.Errorf("stop took %v — the child kept the run alive", el)
+	}
+	if testutil.PIDAlive(child) {
+		t.Errorf("the command Claude started (pid %d) outlived the stop", child)
 	}
 }
 

@@ -10,6 +10,28 @@ for compatibility.
 
 ### Added
 
+- **Who said each fact about a person.** Facts in `memories/people/` carry
+  their source (you in your own chat, the person themselves, someone else,
+  or the brain's guess), the WhatsApp ID that said it and the day, and a
+  less trusted source can no longer overwrite or remove what a more trusted
+  one said: both stay, marked as a conflict for you to settle. Brains get
+  the `remember_person` tool, which finds a person's file by WhatsApp ID,
+  never by a display name. After each run that does not answer you, the
+  bridge puts back what such a run removed or changed of a more trusted
+  source's facts and of the identity map's existing rows. Lines in people
+  files from before have no tag and count as yours. See docs/BRAINS.md,
+  "Facts about people".
+
+- **Instance work on a node's own FrIDE (`fride.instances.<name>.companion_nodes`).**
+  When no instance host can take an instance's work (no room, offline, none
+  set up), it may go to the own FrIDE of a node the instance lists, as a
+  plain node task, instead of waiting. No sandbox, no network allowlist and
+  the node's git identity there: never on by default. `fride_instances`
+  lists `companion_hosts` with their free memory, `node_list` and the FrIDE
+  page name them, and the reason work waits names them. The Settings editor
+  of FrIDE instances now also keeps `native_nodes` and `core_login`, which a
+  save used to drop. See docs/NODES.md, "Instance work on a node's own FrIDE".
+
 - **The brain on its node (`nodes.brain_hosts`).** A brain trusted with
   full access can have its live session run on a node instead of the core's
   container: natively, as the node's user, with the whole home folder and
@@ -21,6 +43,18 @@ for compatibility.
   node methods `brain.start`, `brain.status`, `brain.stop` and `brain.file`,
   and the route `POST /brain/live/guard`. Update the node too. See
   docs/NODES.md, "The brain on its node".
+
+- **NotePin as a tab (Android app 0.17).** In the Fridolin Android app the
+  NotePin screen is now a tab of the web app: it keeps the bottom tab bar
+  and the theme chosen in Settings, also one picked while it is open, and
+  the sync notification opens it. Everything it had stays (status,
+  pairing, fetch now, sync mode, audio threshold, voice mode, Ask
+  Fridolin, the log). App updates moved to Settings (**App updates**: the
+  version, Allow app updates, Install update), and the update banner,
+  now in the page's theme, opens them there. The offline and connect
+  pages still open the native screen. An
+  app before 0.17 keeps the native screen until it updates
+  ([docs/APP.md](docs/APP.md)).
 
 - **App themes and attachments (Android app 0.16).** The Fridolin app has a
   Settings tab with four themes, kept across restarts: Midnight (as
@@ -131,6 +165,10 @@ for compatibility.
 
 ### Changed
 
+- Every brief Fridolin hands FrIDE (`fride_task` from any brain, the
+  fix-bugs agent, node and instance work, a resumed or moved task) asks for
+  small commits, one logical change each, pushed to the task branch after
+  each one and never to main or another base branch.
 - **Voice from your Plaud phone counts as your own chat for errands, and
   answers approval polls.** An errand to someone Fridolin wrote to before
   no longer asks when you asked by voice in Plaud Sync's voice mode; new

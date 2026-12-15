@@ -25,22 +25,27 @@ func write(t *testing.T, dir string, files map[string]string) {
 		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		// Each write gets a time of its own, as a write a moment later would:
+		// a file system whose clock ticks coarsely gives two quick writes the
+		// same time, and a rewrite of the same size would then look unchanged.
+		at := time.Now().Add(time.Duration(writes.Add(1)) * time.Millisecond)
+		if err := os.Chtimes(full, at, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
-// laterTicks makes each later call move a time further on than the last.
-var laterTicks atomic.Int64
+// writes makes each write() time differ from every other.
+var writes atomic.Int64
 
-// later moves p's time on, as a write a second later would. Two writes
-// can get the same mtime on a coarse clock (1s, or a jiffy), so a fixed
-// step would give them the same time again: the step grows with each call.
+// later moves p's time on, as a write a second later would.
 func later(t *testing.T, p string) {
 	t.Helper()
 	fi, err := os.Stat(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := fi.ModTime().Add(time.Duration(laterTicks.Add(1)) * time.Second)
+	at := fi.ModTime().Add(time.Second)
 	if err := os.Chtimes(p, at, at); err != nil {
 		t.Fatal(err)
 	}

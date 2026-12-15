@@ -286,7 +286,7 @@ func TestVaultToolsScope(t *testing.T) {
 	h.vaultWait("the upload", func(st vaultStatus) bool { return st.Files.Both >= 2 })
 
 	reply := h.Answer(inbound{JID: harnessDM, Text: "the school letter? #mcp"})
-	if !strings.Contains(reply, "[core:list] read_memory,vault_ls,vault_get,vault_put,vault_search,ask_user,request_approval") {
+	if !strings.Contains(reply, "[core:list] read_memory,remember_person,vault_ls,vault_get,vault_put,vault_search,ask_user,request_approval") {
 		t.Errorf("the core's tools:\n%s", reply)
 	}
 	for _, want := range []string{
