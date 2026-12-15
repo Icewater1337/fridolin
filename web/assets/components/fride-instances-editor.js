@@ -46,8 +46,14 @@ function clean(c) {
   if (egress.length) out.egress = egress;
   const nodes = list(src.nodes);
   if (nodes.length) out.nodes = nodes;
+  // native_nodes and core_login have no field here: kept as the file has them.
+  const native = list(src.native_nodes);
+  if (native.length) out.native_nodes = native;
+  const companion = list(src.companion_nodes);
+  if (companion.length) out.companion_nodes = companion;
   if (src.memory_mb) out.memory_mb = src.memory_mb;
   if (src.idle_stop_minutes) out.idle_stop_minutes = src.idle_stop_minutes;
+  if (src.core_login) out.core_login = true;
   return out;
 }
 
@@ -124,6 +130,8 @@ function instanceBox(name, cfg, { isNew, onRemove }) {
   const egressNote = note();
   const nodes = linesArea(cfg.nodes, { rows: 2, placeholder: 'any node that offers fride_host' });
   const nodesNote = note();
+  const companion = linesArea(cfg.companion_nodes, { rows: 2, placeholder: 'none' });
+  const companionNote = note();
   const memory = textInput({ value: cfg.memory_mb ? String(cfg.memory_mb) : '', inputmode: 'numeric', placeholder: '0 — the core decides', class: 'num' });
   const memoryNote = note();
   const idle = textInput({ value: cfg.idle_stop_minutes ? String(cfg.idle_stop_minutes) : '', inputmode: 'numeric', placeholder: `0 — ${IDLE_STOP_DEFAULT} minutes`, class: 'num' });
@@ -144,6 +152,7 @@ function instanceBox(name, cfg, { isNew, onRemove }) {
         h('div.help', 'Only these reach the instance, as placeholders for their tokens. They are connected under ', h('a', { href: '#/integrations' }, 'Integrations'), '.')),
       h('div.field', h('label.field-label', { for: egress.id }, 'More hosts it may reach'), egress, h('div.help', 'One host name per line. Its provider, its identities’ hosts, Go, npm and Docker Hub are always allowed.'), egressNote),
       h('div.field', h('label.field-label', { for: nodes.id }, 'Nodes'), nodes, h('div.help', 'Where it may run, by node name or id, one per line. Empty: any approved node that offers fride_host.'), nodesNote),
+      h('div.field', h('label.field-label', { for: companion.id }, 'Nodes whose own FrIDE may take its work'), companion, h('div.help', 'When no node can run the instance (none has room, or they are offline), its work goes to the own FrIDE of one of these nodes, by name or id, one per line. That FrIDE has no sandbox, no network allowlist and uses the node’s git identity. Empty: never.'), companionNote),
       h('div.field', h('label.field-label', { for: memory.id }, 'Memory (MB)'), memory, h('div.help', `0 lets the core size it at each start (3, 6 or 12 GB). Else a fixed size from ${INSTANCE_LIMITS.minMemoryMB} to ${INSTANCE_LIMITS.maxMemoryMB}.`), memoryNote),
       h('div.field', h('label.field-label', { for: idle.id }, 'Stop when idle for (minutes)'), idle, h('div.help', `With no open thread and no news. 0 is the default, ${IDLE_STOP_DEFAULT}; -1 never stops it. At most ${INSTANCE_LIMITS.maxIdleMinutes}.`), idleNote)));
 
@@ -156,8 +165,11 @@ function instanceBox(name, cfg, { isNew, onRemove }) {
       identities: ids.filter(({ box }) => box.checked).map(({ id }) => id),
       egress: linesOf(egress),
       nodes: linesOf(nodes),
+      native_nodes: cfg.native_nodes,
+      companion_nodes: linesOf(companion),
       memory_mb: intOf(memory),
       idle_stop_minutes: intOf(idle),
+      core_login: cfg.core_login,
     }),
     check(taken) {
       const mem = intOf(memory);
@@ -167,6 +179,7 @@ function instanceBox(name, cfg, { isNew, onRemove }) {
         mark(repos, reposNote, listProblem(linesOf(repos), repoProblem)),
         mark(egress, egressNote, listProblem(linesOf(egress), egressProblem)),
         mark(nodes, nodesNote, listProblem(linesOf(nodes))),
+        mark(companion, companionNote, listProblem(linesOf(companion))),
         mark(memory, memoryNote, Number.isNaN(mem) || mem < 0 || (mem !== 0 && (mem < INSTANCE_LIMITS.minMemoryMB || mem > INSTANCE_LIMITS.maxMemoryMB))
           ? `0, or from ${INSTANCE_LIMITS.minMemoryMB} to ${INSTANCE_LIMITS.maxMemoryMB} MB.` : ''),
         mark(idle, idleNote, Number.isNaN(minutes) || minutes < -1 || minutes > INSTANCE_LIMITS.maxIdleMinutes

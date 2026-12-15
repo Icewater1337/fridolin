@@ -80,6 +80,11 @@ type FrideInstanceConfig struct {
 	// VM"): empty for none, which is the default. A node must also declare
 	// and have approved fride_host with native.
 	NativeNodes []string `json:"native_nodes,omitempty"`
+	// CompanionNodes are the nodes, by id or name, whose own FrIDE (the
+	// fride capability, no sandbox) may take its work as a plain node task
+	// when no instance host can (docs/NODES.md, "Instance work on a node's
+	// own FrIDE"): empty for none, which is the default.
+	CompanionNodes []string `json:"companion_nodes,omitempty"`
 	// MemoryMB is a fixed size; 0 lets the core decide at each start.
 	MemoryMB int `json:"memory_mb,omitempty"`
 	// IdleStopMinutes stops it after this long with no open thread and
@@ -132,12 +137,17 @@ func validateFrideInstances(in map[string]FrideInstanceConfig) error {
 		if !frideInstanceName.MatchString(name) || name == "native" {
 			return fmt.Errorf("fride.instances: %q is no instance name: a lower-case letter, then up to 23 lower-case letters, digits and dashes, and not \"native\"", name)
 		}
-		if len(f.Repos) > maxFrideInstanceList || len(f.Egress) > maxFrideInstanceList || len(f.Nodes) > maxFrideInstanceList || len(f.NativeNodes) > maxFrideInstanceList {
+		if len(f.Repos) > maxFrideInstanceList || len(f.Egress) > maxFrideInstanceList || len(f.Nodes) > maxFrideInstanceList || len(f.NativeNodes) > maxFrideInstanceList || len(f.CompanionNodes) > maxFrideInstanceList {
 			return fmt.Errorf("fride.instances.%s: at most %d repos, egress hosts and nodes each", name, maxFrideInstanceList)
 		}
-		for _, n := range f.NativeNodes {
-			if strings.TrimSpace(n) == "" || strings.ContainsAny(n, "\t\r\n") {
-				return fmt.Errorf("fride.instances.%s.native_nodes: %q is no node id or name", name, n)
+		for _, l := range []struct {
+			key  string
+			refs []string
+		}{{"native_nodes", f.NativeNodes}, {"companion_nodes", f.CompanionNodes}} {
+			for _, n := range l.refs {
+				if strings.TrimSpace(n) == "" || strings.ContainsAny(n, "\t\r\n") {
+					return fmt.Errorf("fride.instances.%s.%s: %q is no node id or name", name, l.key, n)
+				}
 			}
 		}
 		for _, r := range f.Repos {

@@ -40,6 +40,13 @@ agents run any command as a dedicated non-root user of the machine. It is never
 on by default and cannot be switched on by the node alone
 ([NODES.md](NODES.md#fride-instances-without-a-vm)).
 
+**Instance work on a node's own FrIDE drops the instance's isolation.** An
+instance whose `companion_nodes` lists a node lets its work, when no instance
+host can take it, run in that node's own FrIDE: no sandbox, no network
+allowlist, and the node's own git identity instead of the instance's. Only the
+owner's config switches it on, per instance; the node policy and the repository
+approvals still apply ([NODES.md](NODES.md#instance-work-on-a-nodes-own-fride)).
+
 The OpenAI and ElevenLabs keys of Fridolin's connections never leave the
 bridge ([CONNECTIONS.md](CONNECTIONS.md)). Site modules and brains ask the
 bridge, which checks what each declared or was granted and its monthly budget,

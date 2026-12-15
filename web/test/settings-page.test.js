@@ -203,6 +203,8 @@ test('FrIDE instances are added, edited and removed in fride.instances', async (
     identities: ['gitlab'],
     egress: ['registry.example.com'],
     nodes: ['mac-mini'],
+    native_nodes: ['vps'],
+    core_login: true,
   };
   const { ctx, root, bridge, save } = await openPage(t, { config: { claude_path: 'claude', fride: { news: 'all', instances: { work } } } });
   // A save builds the form again, from the settings saved.
@@ -254,6 +256,7 @@ test('FrIDE instances are added, edited and removed in fride.instances', async (
 
   type(inBox(added, 'More hosts it may reach'), '');
   type(inBox(added, 'Memory (MB)'), '8192');
+  type(inBox(added, 'Nodes whose own FrIDE may take its work'), 'netcup\n');
   type(inBox(boxes()[0], 'Description'), 'work repositories, on the company GitLab');
   await save();
   assert.equal(bridge.puts.length, 1);
@@ -265,6 +268,7 @@ test('FrIDE instances are added, edited and removed in fride.instances', async (
         description: 'fridolin and FrIDE themselves',
         repos: ['https://github.com/you/fridolin.git', 'https://github.com/you/fride.git'],
         identities: ['github'],
+        companion_nodes: ['netcup'],
         memory_mb: 8192,
         idle_stop_minutes: -1,
       },

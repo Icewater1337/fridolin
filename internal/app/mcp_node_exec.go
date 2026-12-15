@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/audit"
+	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	"github.com/Icewater1337/fridolin/internal/mcp"
 	"github.com/Icewater1337/fridolin/internal/mcp/tools"
@@ -124,13 +127,14 @@ func (b *App) callNodeList(context.Context, mcpCaller, json.RawMessage) (*mcp.Ca
 	if err != nil {
 		return mcp.ErrorResult("reading the nodes: " + err.Error()), nil
 	}
-	return mcp.TextResult(nodeListText(views, time.Now())), nil
+	return mcp.TextResult(nodeListText(views, b.cfgs.Get().Fride.Instances, time.Now())), nil
 }
 
 // nodeListText says, for each node that is not revoked, whether it is
 // online (or when it was last seen), what waits for the owner, what it
-// may do, and its FrIDE instances.
-func nodeListText(views []nodes.View, now time.Time) string {
+// may do, its FrIDE instances, and the instances whose work its own
+// FrIDE may take (companion_nodes in instances).
+func nodeListText(views []nodes.View, instances map[string]config.FrideInstanceConfig, now time.Time) string {
 	var sb strings.Builder
 	shown, online := 0, 0
 	for _, v := range views {
@@ -167,6 +171,17 @@ func nodeListText(views []nodes.View, now time.Time) string {
 			sb.WriteString("\n  FrIDE instances: " + strings.Join(ins, ", "))
 			if h.NoLogin != "" {
 				sb.WriteString(" (no Claude token of its own)")
+			}
+		}
+		if v.Effective.Fride != nil {
+			var by []string
+			for _, name := range slices.Sorted(maps.Keys(instances)) {
+				if nodeListed(instances[name].CompanionNodes, v) {
+					by = append(by, name)
+				}
+			}
+			if len(by) > 0 {
+				sb.WriteString("\n  its own FrIDE takes the work of the FrIDE instances " + strings.Join(by, ", ") + " when no instance host can (companion_nodes; no sandbox)")
 			}
 		}
 		sb.WriteString("\n")

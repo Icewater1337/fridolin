@@ -10,6 +10,16 @@ for compatibility.
 
 ### Added
 
+- **Instance work on a node's own FrIDE (`fride.instances.<name>.companion_nodes`).**
+  When no instance host can take an instance's work (no room, offline, none
+  set up), it may go to the own FrIDE of a node the instance lists, as a
+  plain node task, instead of waiting. No sandbox, no network allowlist and
+  the node's git identity there: never on by default. `fride_instances`
+  lists `companion_hosts` with their free memory, `node_list` and the FrIDE
+  page name them, and the reason work waits names them. The Settings editor
+  of FrIDE instances now also keeps `native_nodes` and `core_login`, which a
+  save used to drop. See docs/NODES.md, "Instance work on a node's own FrIDE".
+
 - **The brain on its node (`nodes.brain_hosts`).** A brain trusted with
   full access can have its live session run on a node instead of the core's
   container: natively, as the node's user, with the whole home folder and
