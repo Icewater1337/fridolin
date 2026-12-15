@@ -14,8 +14,8 @@ import { pushButton } from './push.js';
 const questions = () => resource('/api/app/questions');
 
 /**
- * A card for an open ask: its source, the question, its context and the
- * controls that answer it. done runs once it is answered.
+ * A card for an open ask: its source, the short question, the controls
+ * that answer it (quick answers first) and its details, collapsed. done runs once it is answered.
  * @param {AppQuestion} q
  * @param {() => void} done
  */
@@ -41,17 +41,24 @@ export function askCard(q, done) {
       h('button.primary', { type: 'button', onclick: () => answer('approve') }, 'Approve'),
       h('button.ghost', { type: 'button', onclick: () => answer('deny') }, 'Deny'));
   } else {
-    const free = h('textarea.field', { rows: 2, placeholder: q.options.length ? 'Or write an answer' : 'Your answer', 'aria-label': 'Answer' });
-    mount(controls,
-      q.options.length ? h('div.options', q.options.map((o) => h('button.option', { type: 'button', onclick: () => answer(o) }, o))) : null,
-      h('form.free', { onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); if (free.value.trim()) answer(free.value); } },
-        free, h('button.primary', { type: 'submit' }, 'Answer')));
+    const free = h('textarea.field', { rows: 2, placeholder: 'Your answer', 'aria-label': 'Answer' });
+    const form = h('form.free', { onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); if (free.value.trim()) answer(free.value); } },
+      free, h('button.primary', { type: 'submit' }, 'Answer'));
+    // With quick answers, writing one of its own is the exception: collapsed.
+    mount(controls, q.options.length
+      ? [h('div.options', q.options.map((o) => h('button.option', { type: 'button', onclick: () => answer(o) }, o))),
+          h('details.ask-other', h('summary', 'Other answer'), form)]
+      : form);
   }
+  // The question is short (the bridge holds it to two sentences); what
+  // else the run said stays collapsed. context is details before it had
+  // its own field.
+  const details = q.details ?? q.context;
   return h(`article.card.ask.kind-${q.kind}`,
     h('header.ask-head', h('span.chip', q.source), q.risk ? h(`span.chip.risk-${q.risk}`, q.risk) : null,
       h('time.when', { datetime: q.asked }, relTime(q.asked))),
     h('p.ask-text', q.text),
-    q.context ? h('details.ask-context', h('summary', 'Context'), h('p', q.context)) : null,
+    details ? h('details.ask-context', h('summary', 'Details'), h('p', details)) : null,
     controls, status);
 }
 
