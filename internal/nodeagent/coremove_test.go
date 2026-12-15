@@ -88,3 +88,130 @@ func TestNativeCoreRunInterruptsAndReturns(t *testing.T) {
 		t.Errorf("the command was killed, not interrupted: %v", serr)
 	}
 }
+
+// cancelCore is a CoreRunner whose call named cancelOn stops the agent
+// (cancels the move's context) and returns ctx.Err(), and whose calls
+// return ctx.Err() once it is done; failOn fails with a live context.
+type cancelCore struct {
+	status   nodeproto.CoreRuntime
+	cancel   context.CancelFunc
+	cancelOn string
+	failOn   string
+	calls    []string
+}
+
+func (f *cancelCore) call(ctx context.Context, name string) error {
+	f.calls = append(f.calls, name)
+	if name == f.cancelOn {
+		f.cancel()
+	}
+	if name == f.failOn {
+		return errors.New(name + " broke")
+	}
+	return ctx.Err()
+}
+
+func (f *cancelCore) Status(ctx context.Context) (nodeproto.CoreRuntime, error) {
+	return f.status, f.call(ctx, "Status")
+}
+func (f *cancelCore) Stop(ctx context.Context) error    { return f.call(ctx, "Stop") }
+func (f *cancelCore) Start(ctx context.Context) error   { return f.call(ctx, "Start") }
+func (f *cancelCore) Import(ctx context.Context) error  { return f.call(ctx, "Import") }
+func (f *cancelCore) Promote(ctx context.Context) error { return f.call(ctx, "Promote") }
+func (f *cancelCore) Release(ctx context.Context) error { return f.call(ctx, "Release") }
+func (f *cancelCore) Export(ctx context.Context, _ string) (nodeproto.CoreExportInfo, error) {
+	return nodeproto.CoreExportInfo{Key: "k"}, f.call(ctx, "Export")
+}
+func (f *cancelCore) Ready(ctx context.Context) (bool, string) {
+	return f.call(ctx, "Ready") == nil, ""
+}
+func (f *cancelCore) Rehearse(context.Context, string) (nodeproto.CoreRehearsal, error) {
+	panic("not in a move")
+}
+func (f *cancelCore) Image(context.Context, string, string, bool) (nodeproto.CoreImageResult, error) {
+	panic("not in a move")
+}
+
+// TestCoreMoveCancelKeepsPhase (#1046): stopping the agent mid-move
+// leaves the saved phase as it was, so the restarted agent resumes it,
+// instead of ending the move as failed with no core running. A real
+// failure with a live context still fails.
+func TestCoreMoveCancelKeepsPhase(t *testing.T) {
+	released := nodeproto.CoreRuntime{Device: thisDevice, Lease: &nodeproto.CoreLease{Device: thisDevice, State: nodeproto.LeaseReleased}}
+	exported := nodeproto.CoreRuntime{Device: thisDevice,
+		Lease:  &nodeproto.CoreLease{Device: otherDevice, State: nodeproto.LeaseReleased},
+		Latest: &nodeproto.CoreExportInfo{Move: testMove, Device: otherDevice}}
+	for _, c := range []struct {
+		name, role, from string
+		status           nodeproto.CoreRuntime
+		cancelOn, failOn string
+		phase            string
+	}{
+		{"source stop", "source", nodeproto.MoveAccepted, released, "Stop", "", nodeproto.MoveStopping},
+		{"source export", "source", nodeproto.MoveAccepted, released, "Export", "", nodeproto.MoveExporting},
+		{"source restart", "source", nodeproto.MoveAccepted, released, "Start", "Export", nodeproto.MoveExporting},
+		{"source stop fails", "source", nodeproto.MoveAccepted, released, "", "Stop", nodeproto.MoveFailed},
+		{"rollback import", "source", nodeproto.MoveWatching, exported, "Import", "", nodeproto.MoveWatching},
+		{"rollback promote", "source", nodeproto.MoveWatching, exported, "Promote", "", nodeproto.MoveWatching},
+		{"rollback start", "source", nodeproto.MoveWatching, exported, "Start", "", nodeproto.MoveWatching},
+		{"rollback import fails", "source", nodeproto.MoveWatching, exported, "", "Import", nodeproto.MoveFailed},
+		{"target import", "target", nodeproto.MoveAccepted, exported, "Import", "", nodeproto.MoveImporting},
+		{"target promote", "target", nodeproto.MoveAccepted, exported, "Promote", "", nodeproto.MoveImporting},
+		{"target start", "target", nodeproto.MoveAccepted, exported, "Start", "", nodeproto.MoveStarting},
+		{"target import fails", "target", nodeproto.MoveAccepted, exported, "", "Import", nodeproto.MoveFailed},
+	} {
+		a, _ := coreHostAgent(t, "mini")
+		ctx, cancel := context.WithCancel(context.Background())
+		core := &cancelCore{status: c.status, cancel: cancel, cancelOn: c.cancelOn, failOn: c.failOn}
+		deadline := time.Now().Add(-time.Minute) // the source rolls back at once
+		if c.role == "target" {
+			deadline = time.Now().Add(time.Hour)
+		}
+		m := &moveRun{State: nodeproto.CoreMoveState{Move: testMove, Role: c.role, Phase: c.from},
+			plan: nodeproto.MovePlan{Move: testMove, Source: "mini", Target: "icebase", SourceDevice: otherDevice, HandoffDeadline: deadline}}
+		if c.role == "source" {
+			a.runSource(ctx, core, m)
+		} else {
+			a.runTarget(ctx, core, m)
+		}
+		cancel()
+		if m.State.Phase != c.phase {
+			t.Errorf("%s: ended %s, want %s: %s (calls %v)", c.name, m.State.Phase, c.phase, m.State.Detail, core.calls)
+		}
+		if saved, err := a.loadMove(testMove); err == nil && saved.State.Phase != m.State.Phase {
+			t.Errorf("%s: saved %s, ran to %s", c.name, saved.State.Phase, m.State.Phase)
+		}
+	}
+}
+
+// TestCoreMoveResumesAfterCancel (#1046): a source stopped while it
+// stopped the core resumes from that phase once the agent runs again,
+// and starts the core here again once nobody took it by the deadline.
+func TestCoreMoveResumesAfterCancel(t *testing.T) {
+	a, _ := coreHostAgent(t, "mini")
+	a.MoveGrace = time.Nanosecond
+	ctx, cancel := context.WithCancel(context.Background())
+	core := &cancelCore{cancel: cancel, cancelOn: "Stop",
+		status: nodeproto.CoreRuntime{Device: thisDevice, Lease: &nodeproto.CoreLease{Device: thisDevice, State: nodeproto.LeaseReleased}}}
+	m := &moveRun{State: nodeproto.CoreMoveState{Move: testMove, Role: "source", Phase: nodeproto.MoveAccepted},
+		plan: nodeproto.MovePlan{Move: testMove, Target: "icebase", HandoffDeadline: time.Now().Add(-time.Minute)}}
+	a.runSource(ctx, core, m)
+	if m.State.Phase != nodeproto.MoveStopping {
+		t.Fatalf("stopped mid-stop, ended %s: %s", m.State.Phase, m.State.Detail)
+	}
+
+	core.cancelOn, core.calls = "", nil
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	core.cancel = cancel
+	a.runSource(ctx, core, m)
+	if m.State.Phase != nodeproto.MoveRolledBack {
+		t.Errorf("resumed, ended %s: %s", m.State.Phase, m.State.Detail)
+	}
+	if !slices.ContainsFunc(m.State.Steps, func(s nodeproto.CoreMoveStep) bool { return s.Step == "resumed" }) {
+		t.Errorf("no resumed step: %+v", m.State.Steps)
+	}
+	if !slices.Equal(core.calls, []string{"Status", "Promote", "Start"}) {
+		t.Errorf("resumed with calls %v", core.calls)
+	}
+}

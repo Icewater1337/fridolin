@@ -1360,9 +1360,10 @@ task, every 15 seconds.
 
 **Briefs.** Every brief the core hands FrIDE (`fride_task`, a
 scheduled agent's work such as the bug fixer's, an instance's work) ends
-with the rule to commit each small, self-contained step and push it to
-the task branch as it goes, so that a node that goes away loses minutes
-of work. FrIDE's own guide for each task's agent and its orchestrator
+with the rule to work in small commits, one logical change each, and
+push the task branch after each one, never main or another base branch,
+so that a task that is moved or stopped, or a node that goes away, loses
+minutes of work. A moved task's brief carries it too. FrIDE's own guide for each task's agent and its orchestrator
 say the same.
 
 **Moving.** `!move <thread> <node>` in a direct chat, or `fride_move`:
@@ -2340,6 +2341,65 @@ instance's `native_nodes` lacks a native node it would use.
 remove the instances (`fridolin node fride instance rm NAME`), then set the
 node up again without `--native`.
 
+### Instance work on a node's own FrIDE
+
+When no instance host can take an instance's work (none has room, they are
+offline, none is set up, or a start failed), the work may instead go to
+the **node's own FrIDE**: the companion FrIDE of a node that offers `fride`
+([Setting up FrIDE on a node](#setting-up-fride-on-a-node)), such as a VPS
+with plenty of memory and no sbx. It runs there as a plain node task, as a
+`fride_task` without an instance would. Meant for a machine like a
+dedicated VPS that holds nothing else and already runs FrIDE for you.
+
+**Your opt-in, per instance.** List the node in the instance's
+`companion_nodes` (by id or name; config or Settings → FrIDE instances):
+
+```json
+"fride": {"instances": {"fridolin": {"repos": ["…/fridolin.git", "…/fride.git"], "companion_nodes": ["fridolin-netcup"]}}}
+```
+
+An instance that lists none never runs on a node's own FrIDE; that is the
+default.
+
+**Placement.** An instance host with room first, as before. Only when that
+fails, one of the listed nodes: online, its FrIDE has the work's
+repositories (else all of the instance's), the node policy lets coding in
+them run there, you approved handing them to it ([Repositories and
+nodes](#repositories-and-nodes)), and FrIDE's memory check lets a stack
+start; among them the first in `fride.node_priority`, else the one with the
+most free memory. Else the work waits as before, and the reason the chat
+gets names the listed nodes and why each could not take it, or, when the
+instance lists none, the nodes whose own FrIDE has its repositories.
+
+**What it becomes.** The thread is a plain node thread from then on: its
+`instance` is empty, `fride_move` and the failover move it like any node
+thread (to any node whose FrIDE has its repositories, not only those
+`companion_nodes` lists), and it never holds the instance up (no idle stop
+waits for it).
+The chat is told ("went to netcup's own FrIDE … without a sandbox"), and the
+audit has a `fride_instance` line ending in `[companion]`.
+
+**What is weaker than an instance.** The instance's isolation does not come
+along:
+
+| | an instance | a node's own FrIDE |
+| --- | --- | --- |
+| sandbox | a microVM (or, natively, a user of its own) | none: the companion FrIDE's user, with what that user may read |
+| network | `egress` allowlist | **not enforced**: whatever the machine reaches |
+| git identity | the instance's `identities`, handed by the core | **the node's own** git and gh login; the instance's `identities` are not given |
+| repositories | the instance's `repos`, cloned in it | the node FrIDE's repositories, which must already have the work's |
+| memory | its size counts against the host | FrIDE's own memory check, no limit |
+| Claude login | as in [The Claude login](#the-claude-login) | the node FrIDE's own |
+
+What stays: only the instance's repositories are worked on, the node policy
+and the repository approvals apply as for any node, and the work's chat,
+news, replies and close are as for an instance's thread.
+
+`fride_instances` lists `companion_hosts` (the nodes some instance lists,
+whether they have its repositories, whether a stack may start, and their
+free memory); `node_list` says, per node, which instances' work its own
+FrIDE takes; the FrIDE page shows each instance's companion nodes.
+
 ### Repositories and nodes
 
 The core hands a node a repository when it clones one there
@@ -3009,7 +3069,10 @@ start.
   brain API over the tailnet (`https://<core>.<tailnet>.ts.net/brain/…`),
   which serves it to the token of a session on a node alone; every other
   token works on the core's loopback only, as before. The brain's folder
-  must exist on the node at the same path.
+  must exist on the node at the same path. A Windows node cannot host
+  it: the session needs a pseudo-terminal, which the node has on macOS
+  and Linux only, so it answers `brain.start` with `unsupported` and the
+  brain stays in the container.
 - **What it is told.** Its first turn says where it runs. Files that
   come with a message are copied into the session's inbox on the node
   (`brain.file`), and the prompt names them there.

@@ -24,7 +24,7 @@ darwin internal/version
 # The bridge's runtime is too big to run whole on every pull request: its
 # darwin files' tests, and those that branch on runtime.GOOS or pin what
 # macOS writes (sandbox profiles, the starter config, the golden files).
-darwin internal/app ^Test(Sandbox|SiteAPISecrets|ExampleConfigIsValid|GoldenStarterConfig|CheckRunsABrainWhoseFolderHoldsAPATHFolder|RuntimePathConsumersKeepBootAndApplyLiveOptions|CheckRedact|CheckLeavesTheMediaFolderAlone|Viewer|BridgeTellsTheSandboxItsConfigFile|BrowserProfilesDenyEveryChannel|Lock|Golden)
+darwin internal/app ^Test(Sandbox|SiteAPISecrets|ExampleConfigIsValid|GoldenStarterConfig|CheckRunsABrainWhoseFolderHoldsAPATHFolder|RuntimePathConsumersKeepBootAndApplyLiveOptions|CheckRedact|CheckLeavesTheMediaFolderAlone|Viewer|BridgeTellsTheSandboxItsConfigFile|BrowserProfilesDenyEveryChannel|Lock|Golden|StopKillsProcessesClaudeStarted)
 
 # Windows: the bridge runs there only in the Linux container
 # (docs/CORE.md), so the native binary is the node agent and the host CLI

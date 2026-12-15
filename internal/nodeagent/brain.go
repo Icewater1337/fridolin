@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -113,6 +114,11 @@ func (s *brainSession) view() nodeproto.BrainSession {
 
 // brainStart starts p's session, ending the brain's session before.
 func (a *Agent) brainStart(p nodeproto.BrainStartParams) (any, *nodeproto.Error) {
+	// The session runs in a pseudo-terminal, which claudecli.StartLive has
+	// on Unix only: refuse before any folder or token exists.
+	if runtime.GOOS == "windows" {
+		return nil, nodeproto.Errorf(nodeproto.CodeUnsupported, "a brain session needs a macOS or Linux node; this node runs Windows")
+	}
 	if err := p.Check(); err != nil {
 		return nil, nodeproto.Errorf(nodeproto.CodeBadRequest, "%v", err)
 	}
