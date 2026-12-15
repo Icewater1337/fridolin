@@ -102,10 +102,17 @@ type liveSession struct {
 	moveAfter time.Time
 
 	// Under liveHost.mu.
-	proc      liveProcess
-	ready     bool
-	stopped   bool
-	busy      bool // a turn is under way
+	proc    liveProcess
+	ready   bool
+	stopped bool
+	// halted says stopLocked stopped it on purpose, rather than its
+	// process dying: a start it cuts short is no failed start.
+	halted bool
+	busy   bool // a turn is under way
+	// primed says a turn's message, with the LiveStart prompt, reached
+	// it; until then each turn is given LiveStart. turns counts only the
+	// turns whose message reached it.
+	primed    bool
 	turns     int
 	started   time.Time
 	idleSince time.Time
@@ -272,7 +279,9 @@ func (h *liveHost) endIfAnswersInChat(brainID, jid string) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if s := h.sess[brainID]; s != nil && !s.stopped && !s.busy && s.chat == jid {
+	// One still starting, or not yet given its first turn, is left alone:
+	// its LiveStart prompt carries the chat's history, this exchange too.
+	if s := h.sess[brainID]; s != nil && s.ready && s.primed && !s.stopped && !s.busy && s.chat == jid {
 		log.Printf("brain %s: ending the live session, as a one-off run answers in its chat", brainID)
 		h.stopLocked(s)
 	}
@@ -340,7 +349,7 @@ func (h *liveHost) ready(r *commandRunner, spec brain.RunSpec) *liveSession {
 
 // stopLocked ends s: its process dies, and the watcher cleans up.
 func (h *liveHost) stopLocked(s *liveSession) {
-	s.stopped = true
+	s.stopped, s.halted = true, true
 	if s.next != nil {
 		h.stopLocked(s.next)
 		s.next = nil
@@ -371,7 +380,14 @@ func (h *liveHost) start(r *commandRunner, spec brain.RunSpec, s *liveSession) {
 	} else if h.sess[s.brain] == s {
 		delete(h.sess, s.brain) // no process, so no watcher to do it
 	}
+	halted := s.halted
 	h.stopLocked(s)
+	if halted {
+		// Stopped on purpose while it started: no failure, no backoff.
+		h.mu.Unlock()
+		log.Printf("brain %s: the live session was stopped while it started (%v)", s.brain, err)
+		return
+	}
 	f := h.fails[s.brain]
 	f.n = min(f.n+1, liveMaxFails)
 	backoff := h.b.waits.liveBackoff << (f.n - 1)
@@ -591,12 +607,13 @@ func (h *liveHost) turn(ctx context.Context, r *commandRunner, s *liveSession, s
 	h.b.runTokens.replace(s.access.Token, run)
 
 	h.mu.Lock()
+	// Picked by primed, which only a delivered message sets: a turn that
+	// returns early leaves LiveStart for the next one (#1050).
 	kind := prompttext.LiveFollow
-	if s.turns == 0 {
+	if !s.primed {
 		kind = prompttext.LiveStart
 	}
-	s.turns++
-	n := s.turns
+	n := s.turns + 1
 	proc := s.proc
 	s.busy = true
 	h.mu.Unlock()
@@ -647,6 +664,9 @@ func (h *liveHost) turn(ctx context.Context, r *commandRunner, s *liveSession, s
 	if err := s.hub.Deliver(claudecli.LiveEvent{Content: prompt, Meta: map[string]string{"kind": "message", "turn": strconv.Itoa(n)}}); err != nil {
 		return claudecli.Result{Err: err}
 	}
+	h.mu.Lock()
+	s.turns, s.primed = n, true
+	h.mu.Unlock()
 	var res claudecli.Result
 	select {
 	case text := <-answer:

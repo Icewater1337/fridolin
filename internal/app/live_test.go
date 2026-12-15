@@ -24,6 +24,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/ghapp/ghapptest"
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	"github.com/Icewater1337/fridolin/internal/nodes"
+	prompttext "github.com/Icewater1337/fridolin/internal/prompt"
 	"github.com/Icewater1337/fridolin/internal/sched"
 	"github.com/Icewater1337/fridolin/internal/testutil"
 )
@@ -677,10 +678,16 @@ func TestStoppingALiveTurnWhileItsTokenIsMinted(t *testing.T) {
 	if got := h.Answer(inbound{JID: harnessDM, Text: "three"}); !strings.HasPrefix(got, "live") {
 		t.Errorf("the session after the stop: %q", got)
 	}
-	for _, m := range messagesOf(log()) {
+	msgs := messagesOf(log())
+	for _, m := range msgs {
 		if strings.Contains(m.Content, "two") {
 			t.Errorf("the stopped turn's message reached the session: %+v", m)
 		}
+	}
+	// The stopped turn did not count: the next is the session's first,
+	// told the chat's history (#1050).
+	if len(msgs) != 1 || msgs[0].Turn != "1" || !strings.Contains(msgs[0].Content, "<chat_history>") {
+		t.Errorf("the turn after the stopped one is not the session's first: %+v", msgs)
 	}
 }
 
@@ -774,7 +781,9 @@ func TestLiveSessionReady(t *testing.T) {
 // TestScheduledReportInTheSessionsChatEndsIt: a scheduled agent's run has
 // the JID schedule:<name>, not the chat it reports to; its result, or its
 // failure notice, sent into the chat a session serves ends the session, as
-// its later turns would never see it. A run that sends nothing does not.
+// its later turns would never see it. A run that sends nothing does not,
+// nor does one before the session's first turn, which is told the chat's
+// history anyway (#1051).
 func TestScheduledReportInTheSessionsChatEndsIt(t *testing.T) {
 	t.Parallel()
 	fakeRuns(t)
@@ -797,18 +806,28 @@ func TestScheduledReportInTheSessionsChatEndsIt(t *testing.T) {
 		}
 		return h.waitRunEnded("main", "inbox", n)
 	}
+	prime := func() {
+		if got := h.Answer(inbound{JID: harnessDM, Text: "hello"}); !strings.HasPrefix(got, "live") {
+			t.Fatalf("the session did not take the message: %q", got)
+		}
+	}
+	if r := run(1); !r.Sent || stopped() {
+		t.Fatalf("a result sent before the session's first turn: sent = %v, stopped = %v", r.Sent, stopped())
+	}
+	prime()
 	setenv(t, "FRIDOLIN_FAKE_RESULT", `{"type":"result","result":"NOTHING_TO_REPORT"}`)
-	if r := run(1); r.Sent || stopped() {
+	if r := run(2); r.Sent || stopped() {
 		t.Fatalf("a run with nothing to report ended the session: %+v", r)
 	}
 	setenv(t, "FRIDOLIN_FAKE_RESULT", "")
-	if r := run(2); !r.Sent || !stopped() {
+	if r := run(3); !r.Sent || !stopped() {
 		t.Fatalf("a result sent into the session's chat: sent = %v, stopped = %v", r.Sent, stopped())
 	}
 	h.Answer(inbound{JID: harnessDM, Text: "again"})
 	h.waitLive("main")
+	prime()
 	setenv(t, "FRIDOLIN_FAKE_RESULT", `{"type":"result","is_error":true,"result":"overloaded"}`)
-	if r := run(3); !r.Sent || !stopped() {
+	if r := run(4); !r.Sent || !stopped() {
 		t.Fatalf("a failure notice sent into the session's chat: sent = %v, stopped = %v", r.Sent, stopped())
 	}
 }
@@ -889,3 +908,120 @@ func TestLiveSessionMovesToItsNodeOnceItCanTakeIt(t *testing.T) {
 		}
 	})
 }
+
+// TestLiveTurnThatIsNotDeliveredKeepsTheStartPrompt: a turn whose message
+// never reaches the session does not count, so the next turn is still the
+// session's first, with the LiveStart prompt and the host rule (#1050).
+func TestLiveTurnThatIsNotDeliveredKeepsTheStartPrompt(t *testing.T) {
+	t.Parallel()
+	h := newLiveHost(&App{waits: defaultWaits()})
+	t.Cleanup(h.Stop)
+	r := &commandRunner{waits: defaultWaits()}
+	s := &liveSession{brain: "main", chat: harnessDM, hub: claudecli.NewLiveHub(), proc: &idleProcess{done: make(chan struct{})},
+		hostNote: "its node is away", ready: true, started: time.Now(), idleSince: time.Now()}
+	spec := brain.RunSpec{ID: "main", Settings: &brain.Settings{}, Message: chat.Inbound{JID: harnessDM},
+		LivePrompt: func(k prompttext.LiveTurn) string { return fmt.Sprintf("kind %d", k) }}
+	cb := claudecli.Callbacks{Started: func(int) func() { return nil }, Reaped: func() {}, Notice: func() {},
+		OpenStream: func(int, func(claudecli.Result)) (claudecli.StreamSink, func()) { return nopSink{}, func() {} }}
+	state := func() (int, bool) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return s.turns, s.primed
+	}
+
+	// Nobody reads the hub: its queue fills, and Deliver fails.
+	for range 4 {
+		if err := s.hub.Deliver(claudecli.LiveEvent{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if res := h.turn(context.Background(), r, s, spec, cb, nil); !errors.Is(res.Err, claudecli.ErrLiveFull) {
+		t.Fatalf("the undelivered turn: %+v", res)
+	}
+	if n, primed := state(); n != 0 || primed {
+		t.Fatalf("an undelivered turn counted: turns %d, primed %v", n, primed)
+	}
+	for range 4 {
+		s.hub.Next(context.Background(), time.Second)
+	}
+
+	answer := func(want prompttext.LiveTurn, rule bool) {
+		t.Helper()
+		got := make(chan claudecli.Result, 1)
+		go func() { got <- h.turn(context.Background(), r, s, spec, cb, nil) }()
+		ev, ok := s.hub.Next(context.Background(), 5*time.Second)
+		if !ok {
+			t.Fatal("no message reached the session")
+		}
+		if !strings.HasSuffix(ev.Content, fmt.Sprintf("kind %d", want)) || strings.Contains(ev.Content, "<host_rule>") != rule {
+			t.Errorf("turn %s was told %q, want kind %d, host rule %v", ev.Meta["turn"], ev.Content, want, rule)
+		}
+		s.hub.Ack(ev.Meta["turn"])
+		for !s.hub.End("ok") {
+			time.Sleep(time.Millisecond)
+		}
+		if res := <-got; res.Err != nil || res.Text != "ok" {
+			t.Fatalf("turn: %+v", res)
+		}
+	}
+	answer(prompttext.LiveStart, true)
+	answer(prompttext.LiveFollow, false)
+	if n, primed := state(); n != 2 || !primed {
+		t.Errorf("after two delivered turns: turns %d, primed %v", n, primed)
+	}
+}
+
+// TestLiveSessionStillStartingIsLeftAlone: a one-off run that answers in
+// the chat of a session still starting leaves it be, and a session stopped
+// on purpose while it starts is no failed start: no backoff, and the brain
+// page does not show it as failed (#1051). A start that really fails still
+// counts (TestLiveSessionFallsBackWhenChannelsAreOff).
+func TestLiveSessionStillStartingIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_LIVE_DEAF", "1") // it never answers its check: it stays starting
+	h, _ := liveHarness(t, manifest.LiveSessionOwnerDM, nil)
+	h.Answer(inbound{JID: harnessDM, Text: "one"})
+	var s *liveSession
+	h.WaitFor("the session's CLI to start", func() bool {
+		h.b.live.mu.Lock()
+		defer h.b.live.mu.Unlock()
+		s = h.b.live.sess["main"]
+		return s != nil && s.proc != nil
+	})
+	h.b.live.endIfAnswersInChat("main", harnessDM)
+	h.b.live.mu.Lock()
+	stopped := s.stopped
+	h.b.live.mu.Unlock()
+	if stopped {
+		t.Fatal("a one-off run's answer stopped a session that was still starting")
+	}
+
+	h.b.live.mu.Lock()
+	h.b.live.stopLocked(s)
+	h.b.live.mu.Unlock()
+	h.b.live.Stop() // waits for start() to record how it ended
+	h.b.live.mu.Lock()
+	f := h.b.live.fails["main"]
+	h.b.live.mu.Unlock()
+	if f.n != 0 || !f.until.IsZero() {
+		t.Errorf("a start stopped on purpose counted as a failure: %+v", f)
+	}
+	if v := h.b.live.view("main", manifest.LiveSessionOwnerDM, ""); v.State != brain.LiveDown {
+		t.Errorf("the brain page shows the stopped start as %+v", v)
+	}
+}
+
+// idleProcess is a live session's process that runs until the test ends.
+type idleProcess struct{ done chan struct{} }
+
+func (p *idleProcess) PID() int              { return 1 }
+func (p *idleProcess) Done() <-chan struct{} { return p.done }
+func (p *idleProcess) Kill()                 {}
+func (p *idleProcess) Screen() string        { return "" }
+
+// nopSink is a stream sink that keeps nothing.
+type nopSink struct{}
+
+func (nopSink) Log(string)              {}
+func (nopSink) Question(string) bool    { return false }
+func (nopSink) Result(claudecli.Result) {}
