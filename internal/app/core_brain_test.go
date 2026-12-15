@@ -93,7 +93,7 @@ func TestCoreDelegatesOnlyWhenGranted(t *testing.T) {
 	// Without a grant the core has no delegate tool, and calling it is
 	// calling a tool that does not exist.
 	reply := h.Answer(inbound{JID: harnessDM, Text: "What did the family talk about? #mcp"})
-	if !strings.Contains(reply, "[core:list] read_memory,ask_user,request_approval,check_approval") {
+	if !strings.Contains(reply, "[core:list] read_memory,remember_person,ask_user,request_approval,check_approval") {
 		t.Errorf("the core's tools without a grant:\n%s", reply)
 	}
 	if !strings.Contains(reply, "[core:delegate] error -32602 unknown tool: delegate") {
@@ -105,13 +105,13 @@ func TestCoreDelegatesOnlyWhenGranted(t *testing.T) {
 
 	// A sub-brain's own run: no delegate, no list_brains.
 	reply = h.Answer(inbound{JID: harnessGroup, Sender: "15551234567", Text: "@claude anything new? #mcp"})
-	if !strings.Contains(reply, "[family:list] read_memory,ask_user,request_approval,check_approval") || !strings.Contains(reply, "[family:delegate] error -32602 unknown tool: delegate") {
+	if !strings.Contains(reply, "[family:list] read_memory,remember_person,ask_user,request_approval,check_approval") || !strings.Contains(reply, "[family:delegate] error -32602 unknown tool: delegate") {
 		t.Errorf("family's tools in its own run:\n%s", reply)
 	}
 
 	h.grant(map[string][]string{"family": {"delegate", "read"}})
 	reply = h.Answer(inbound{JID: harnessDM, Text: "What did the family talk about? #mcp"})
-	if !strings.Contains(reply, "[core:list] delegate,list_brains,read_memory,ask_user,request_approval,check_approval") {
+	if !strings.Contains(reply, "[core:list] delegate,list_brains,read_memory,remember_person,ask_user,request_approval,check_approval") {
 		t.Errorf("the core's tools with the grant:\n%s", reply)
 	}
 	// family ran the task in its own folder, saw it come from core, and
@@ -119,7 +119,7 @@ func TestCoreDelegatesOnlyWhenGranted(t *testing.T) {
 	familyDir := filepath.Join(h.Home(), "family")
 	for _, want := range []string{
 		"[core:delegate] echo:" + familyDir + ":core says: Summarise last week's family chat. #mcp",
-		"[family:list] read_memory,ask_user,request_approval,check_approval",
+		"[family:list] read_memory,remember_person,ask_user,request_approval,check_approval",
 		"[family:delegate] error -32602 unknown tool: delegate",
 		"[core:read_memory] # ",
 	} {
@@ -158,7 +158,7 @@ func TestCoreDelegatesOnlyWhenGranted(t *testing.T) {
 	// Taking the grant away takes the tool away again.
 	h.grant(nil)
 	reply = h.Answer(inbound{JID: harnessDM, Text: "and now? #mcp"})
-	if !strings.Contains(reply, "[core:list] read_memory,ask_user,request_approval,check_approval") {
+	if !strings.Contains(reply, "[core:list] read_memory,remember_person,ask_user,request_approval,check_approval") {
 		t.Errorf("the core's tools after the grant was taken away:\n%s", reply)
 	}
 }

@@ -10,6 +10,18 @@ for compatibility.
 
 ### Added
 
+- **Who said each fact about a person.** Facts in `memories/people/` carry
+  their source (you in your own chat, the person themselves, someone else,
+  or the brain's guess), the WhatsApp ID that said it and the day, and a
+  less trusted source can no longer overwrite or remove what a more trusted
+  one said: both stay, marked as a conflict for you to settle. Brains get
+  the `remember_person` tool, which finds a person's file by WhatsApp ID,
+  never by a display name. After each run that does not answer you, the
+  bridge puts back what such a run removed or changed of a more trusted
+  source's facts and of the identity map's existing rows. Lines in people
+  files from before have no tag and count as yours. See docs/BRAINS.md,
+  "Facts about people".
+
 - **Instance work on a node's own FrIDE (`fride.instances.<name>.companion_nodes`).**
   When no instance host can take an instance's work (no room, offline, none
   set up), it may go to the own FrIDE of a node the instance lists, as a

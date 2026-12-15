@@ -294,6 +294,7 @@ what the model says:
 | `delegate(brain, task, timeout_seconds)` | the brains granted `delegate` | absent |
 | `list_brains()` | the brains with any grant, their names and grants | absent |
 | `read_memory(brain, path)` | its own, and the brains granted `read` | its own only |
+| `remember_person(person, key, value, forget, guess)` | writes or forgets a fact about a person in its own `memories/people/`, tagged with who said it, see [Facts about people](#facts-about-people) | the same |
 | `request_approval(action, details, risk, step)`, `ask_user(question, options)`, `check_approval(id)` | ask you in WhatsApp and wait for the answer, see [Skills, risk and approvals](#skills-risk-and-approvals) | the same, in the core run's chat; not in an observe-only run |
 | `node_update(node, force?)` | with nodes on: updates a node's fridolin to the core's version, a write action; `force` updates a busy node, only when the owner asked ([NODES.md](NODES.md#updates)) | absent |
 | `node_exec(argv, node, dir, timeout_seconds, approval_id, wait_seconds)`, `node_exec_rules(node)` | while a node whose `exec` you approved is online: runs one command its allowlist allows, a write action; a command whose rule has `approve` asks you in a poll each time ([NODES.md](NODES.md#the-core-brain-runs-commands)) | absent |
@@ -1131,6 +1132,55 @@ transcript, a URL or `web`. A comment before a note's first heading applies
 to the whole file. The starter prompt and `skills/memory-consolidation.md`
 tell the brain to write them, and the consolidation promotes durable facts
 from the daily notes into `memories/core.md` with their anchors.
+
+### Facts about people
+
+What a brain knows about a person goes into `memories/people/<name>.md`,
+one fact a line, each tagged with who said it, when and from which
+WhatsApp ID:
+
+```
+<!-- person: 15551234567 -->
+# Alex
+- birthday: 3 May <!-- fact: source=owner; by=15559876543; on=2026-12-13 -->
+- birthday: 4 May <!-- fact: source=other; by=15551234567; on=2026-12-14; conflict -->
+```
+
+| Source | Who |
+| --- | --- |
+| `owner` | You, in your own direct chat (the first of `allowed_numbers`, as for errands). |
+| `self` | The person the file is about, in their own messages. |
+| `other` | Anyone else: a group member, someone an errand wrote to. |
+| `inferred` | The brain's own guess, and runs with no person behind them (a schedule, a delegated task). |
+
+They rank in that order. A fact from a less trusted source never
+overwrites or removes one from a more trusted source: when the two
+disagree, both stay and the newer is marked `conflict`, for you to settle
+(tell the brain which is right; your word replaces both). The bridge, not
+the brain, decides the source, from the message the run answers.
+
+A file is found by WhatsApp ID, never by a display name: the
+`remember_person` tool takes the person's number or JID, looks their name
+up in the identity map for the file name (the number itself when the map
+has no name), and refuses a file whose `person` line names another ID, so
+someone who renames themselves, or is given another's name in the map,
+cannot write onto that person's file.
+
+The brain is told to use `remember_person`, but it can still edit the files
+itself. So after every run that does not answer you, the bridge compares
+`memories/people/` with how the run found it: a line of a more trusted
+source that the run removed or changed comes back (at the end of its
+file), a line the run added or changed is tagged with the run's source
+whatever tag it wrote (and marked `conflict` where a more trusted fact
+says otherwise), a file keeps the `person` line it had (a run may pin a
+new file, never repin one), and in the identity map the rows that were
+there stay as they were: a run adds rows only for numbers the map did not
+have. Your own runs change anything.
+
+A line written before tags existed has none, and counts as yours: what a
+brain knew before cannot be overwritten by a group member now, at the
+cost that something planted earlier stays until you correct it. Such a
+file has no `person` line until a run of yours writes a fact into it.
 
 ### Standing intents
 
