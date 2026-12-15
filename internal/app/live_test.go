@@ -678,16 +678,14 @@ func TestStoppingALiveTurnWhileItsTokenIsMinted(t *testing.T) {
 	if got := h.Answer(inbound{JID: harnessDM, Text: "three"}); !strings.HasPrefix(got, "live") {
 		t.Errorf("the session after the stop: %q", got)
 	}
+	// Only "three" reached the session, and as its first turn, told the
+	// chat's history: the stopped turn did not count (#1050).
 	msgs := messagesOf(log())
-	for _, m := range msgs {
-		if strings.Contains(m.Content, "two") {
-			t.Errorf("the stopped turn's message reached the session: %+v", m)
-		}
+	if len(msgs) != 1 || !strings.Contains(msgs[0].Content, "three") {
+		t.Fatalf("the stopped turn's message reached the session, or three did not: %+v", msgs)
 	}
-	// The stopped turn did not count: the next is the session's first,
-	// told the chat's history (#1050).
-	if len(msgs) != 1 || msgs[0].Turn != "1" || !strings.Contains(msgs[0].Content, "<chat_history>") {
-		t.Errorf("the turn after the stopped one is not the session's first: %+v", msgs)
+	if msgs[0].Turn != "1" || !strings.Contains(msgs[0].Content, "<chat_history>") {
+		t.Errorf("the turn after the stopped one is not the session's first: turn %s\n%s", msgs[0].Turn, msgs[0].Content)
 	}
 }
 
