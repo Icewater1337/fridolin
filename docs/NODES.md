@@ -1360,9 +1360,10 @@ task, every 15 seconds.
 
 **Briefs.** Every brief the core hands FrIDE (`fride_task`, a
 scheduled agent's work such as the bug fixer's, an instance's work) ends
-with the rule to commit each small, self-contained step and push it to
-the task branch as it goes, so that a node that goes away loses minutes
-of work. FrIDE's own guide for each task's agent and its orchestrator
+with the rule to work in small commits, one logical change each, and
+push the task branch after each one, never main or another base branch,
+so that a task that is moved or stopped, or a node that goes away, loses
+minutes of work. A moved task's brief carries it too. FrIDE's own guide for each task's agent and its orchestrator
 say the same.
 
 **Moving.** `!move <thread> <node>` in a direct chat, or `fride_move`:
