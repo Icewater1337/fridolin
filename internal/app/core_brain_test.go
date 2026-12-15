@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -9,8 +10,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Icewater1337/fridolin/internal/manifest"
+	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/testutil"
 )
 
@@ -348,4 +351,35 @@ func TestReadMemoryStaysInMemoriesAndSkills(t *testing.T) {
 			t.Errorf("%q: %q, %v; want an error saying %q", tc.path, got, err, tc.err)
 		}
 	}
+}
+
+// An ask_user question over the limit reaches the owner cut short, with a
+// pointer to its details, which keep the whole of it and what the run
+// gave as details.
+func TestAskUserKeepsTheQuestionShort(t *testing.T) {
+	t.Parallel()
+	h := coreHarness(t, nil)
+	tok, revoke := h.b.runTokens.mintRun(runInfo{Brain: "core", ID: "r1", Chat: harnessDM})
+	defer revoke()
+	long := strings.Repeat("I looked into it at length. ", 15) + "Should I go ahead?"
+	args, _ := json.Marshal(map[string]any{"name": "ask_user", "arguments": map[string]any{"question": long, "details": "the log", "wait_seconds": 1}})
+	w := h.Script("POST", "/brain/mcp/call", string(args), func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+tok)
+		r.Header.Set("X-Fridolin-Run", "r1")
+	})
+	if w.Code != 200 {
+		t.Fatalf("ask_user: %d %s", w.Code, w.Body.String())
+	}
+	pending, _, err := h.b.store.Approvals(context.Background(), 10)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending: %+v %v", pending, err)
+	}
+	a := pending[0]
+	if n := utf8.RuneCountInString(a.Action); n > outboundmsg.AskMaxRunes+2 || !strings.HasPrefix(long, strings.TrimSuffix(a.Action, " …")) {
+		t.Errorf("the question kept: %d runes %q", n, a.Action)
+	}
+	if !strings.HasPrefix(a.Details, long) || !strings.HasSuffix(a.Details, "the log") {
+		t.Errorf("the details: %q", a.Details)
+	}
+	h.WaitSent(harnessDM, "Details: in the app")
 }

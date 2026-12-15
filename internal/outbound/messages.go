@@ -427,6 +427,15 @@ func ApprovalQuestion(action string) string {
 // asks it without options.
 func AskQuestion(question string) string { return QuestionPrefix + textx.Truncate(question, 1000) }
 
+// AskQuestionWith is AskQuestion for a question with details, which it
+// points to: the chat gets the short question only.
+func AskQuestionWith(question, details string) string {
+	if strings.TrimSpace(details) == "" {
+		return AskQuestion(question)
+	}
+	return AskQuestion(question) + "\n\nDetails: in the app, or on the dashboard's Approvals page."
+}
+
 // ApprovalDraftReply answers a "Show me the draft" vote with what the run
 // gave as its draft.
 func ApprovalDraftReply(action, details string) string {

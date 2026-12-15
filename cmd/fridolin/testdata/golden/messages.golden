@@ -518,6 +518,10 @@ approvalQuestion
 	🔐 Approve? Submit the 2025 tax return through ELSTER
 askQuestion
 	❓ Which account should the refund go to?
+askQuestionWith
+	❓ Which account?
+
+	Details: in the app, or on the dashboard's Approvals page.
 approvalDraftReply("Send the email", "")
 	📝 There is no draft for “Send the email” beyond what the poll says.
 approvalDraftReply("Send the email", draft)
@@ -572,6 +576,24 @@ frideNewsMessage(long)
 	Option two
 	Option three
 	Option four
+
+	Answer here, and I'll pass it on.
+frideNewsMessage(report)
+	❓ *FrIDE #3* asks (on laptop):
+
+	Should I merge PR #12 now?
+	Yes / No
+
+	Details: the app's Questions tab, or the dashboard's FrIDE page.
+
+	Answer here, and I'll pass it on.
+frideNewsMessage(fields)
+	❓ *FrIDE #3* asks (on laptop):
+
+	Merge PR #12?
+	Merge / Wait
+
+	Details: the app's Questions tab, or the dashboard's FrIDE page.
 
 	Answer here, and I'll pass it on.
 frideFanoutMessage

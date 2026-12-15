@@ -192,7 +192,7 @@ func FrideAgentNews(n FrideNews, brief string) string {
 		b.WriteString(")")
 	}
 	if n.Kind == "question" {
-		fmt.Fprintf(&b, ". Answer it with fride_reply, thread %d", n.Thread)
+		fmt.Fprintf(&b, ". Answer it with fride_reply, thread %d, yourself when the answer follows from your task or the owner's instructions (open or merge a green PR, rerun a flaky job, merge main in, resume a stalled agent), and report what you decided; ask the owner only for what is irreversible, money, other people, secrets or a real matter of taste, in one or two short sentences", n.Thread)
 	}
 	b.WriteString(".\n")
 	if brief = strings.TrimSpace(brief); brief != "" {
