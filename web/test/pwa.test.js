@@ -79,7 +79,7 @@ test('the Questions tab shows each open ask with its controls, and sends the ans
     open: [
       { id: 'q1', kind: 'question', source: 'scheduled agent fix-bugs', text: 'Which repo first?', context: 'Two are red.', options: ['api', 'web'], status: 'pending', asked },
       { id: 'a1', kind: 'approval', source: 'scheduled agent fix-bugs', text: 'Close issue 4', options: [], risk: 'irreversible', status: 'pending', asked },
-      { id: 'fride:7', kind: 'fride', source: 'FrIDE #7', text: '<b>Which branch?</b>', options: [], status: 'pending', asked },
+      { id: 'fride:7', kind: 'fride', source: 'FrIDE #7', text: '<b>Which branch?</b>', details: 'The long report.', context: 'The long report.', options: [], status: 'pending', asked },
     ],
     answered: [{ id: 'q0', kind: 'question', source: 'brain main', text: 'Tea?', options: [], status: 'answered', answer: 'yes', asked }],
   };
@@ -97,7 +97,15 @@ test('the Questions tab shows each open ask with its controls, and sends the ans
   const cards = root.querySelectorAll('article.ask');
   assert.equal(cards.length, 3);
   assert.match(cards[0].textContent, /scheduled agent fix-bugs/);
-  assert.match(cards[0].textContent, /Two are red/, 'the context is there');
+  assert.match(cards[0].textContent, /Two are red/, 'the context of an older bridge is there');
+  for (const c of [cards[0], cards[2]]) {
+    const d = c.querySelector('details.ask-context');
+    assert.ok(d && !d.open, 'the details are there, collapsed');
+  }
+  assert.equal(cards[2].querySelectorAll('details.ask-context').length, 1, 'details and context show once');
+  const other = cards[0].querySelector('details.ask-other');
+  assert.ok(other && !other.open && other.querySelector('textarea'), 'with quick answers, a free one is collapsed');
+  assert.equal(cards[2].querySelectorAll('details.ask-other').length, 0, 'without them it is the answer');
   assert.match(cards[2].textContent, /<b>Which branch\?<\/b>/, 'text stays text');
   const label = (el, l) => el.querySelectorAll('button').find((b) => b.textContent === l);
   assert.ok(label(cards[1], 'Approve') && label(cards[1], 'Deny'), 'an approval has Approve and Deny');

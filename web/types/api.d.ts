@@ -1349,8 +1349,13 @@ export interface AppQuestion {
   kind: 'question' | 'approval' | 'fride';
   source: string;
   brain?: string;
+  /** The question: one or two short sentences. */
   text: string;
+  /** What else the run said, shown collapsed. */
+  details?: string;
+  /** details, for readers from before it. */
   context?: string;
+  /** The answers to tap: the run's, or Yes/No and A/B taken from the question. */
   options: string[];
   risk?: string;
   /** pending, answered, approved, denied or expired. */

@@ -229,6 +229,21 @@ func migrateV7(tx *sql.Tx) error {
 	return nil
 }
 
+// migrateV18 keeps a question's short form beside FrIDE's text: the
+// question, the answers to tap (a JSON array) and the details.
+func migrateV18(tx *sql.Tx) error {
+	for _, q := range []string{
+		`ALTER TABLE fride_news ADD COLUMN question TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE fride_news ADD COLUMN options TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE fride_news ADD COLUMN details TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // MaxFrideNews is how many pieces of news a thread keeps.
 const MaxFrideNews = 50
 
@@ -239,6 +254,11 @@ type FrideNewsItem struct {
 	Kind   string
 	Text   string
 	At     time.Time
+	// Question, Options and Details are a question's short form as FrIDE
+	// sent it; empty for news from a FrIDE that sends Text alone.
+	Question string
+	Options  []string
+	Details  string
 }
 
 // AddFrideNews records news of thread, and keeps the thread's latest
@@ -248,7 +268,16 @@ func (s *Store) AddFrideNews(ctx context.Context, n FrideNewsItem) error {
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO fride_news (thread, kind, text, at) VALUES (?, ?, ?, ?)`, n.Thread, n.Kind, n.Text, at); err != nil {
+	opts := ""
+	if len(n.Options) > 0 {
+		b, err := json.Marshal(n.Options)
+		if err != nil {
+			return err
+		}
+		opts = string(b)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO fride_news (thread, kind, text, at, question, options, details) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		n.Thread, n.Kind, n.Text, at, n.Question, opts, n.Details); err != nil {
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM fride_news WHERE thread = ? AND id NOT IN (SELECT id FROM fride_news WHERE thread = ? ORDER BY id DESC LIMIT ?)`, n.Thread, n.Thread, MaxFrideNews)
@@ -257,7 +286,7 @@ func (s *Store) AddFrideNews(ctx context.Context, n FrideNewsItem) error {
 
 // FrideNews lists thread's news, oldest first.
 func (s *Store) FrideNews(ctx context.Context, thread int64) ([]FrideNewsItem, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, thread, kind, text, at FROM fride_news WHERE thread = ? ORDER BY id`, thread)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, thread, kind, text, at, question, options, details FROM fride_news WHERE thread = ? ORDER BY id`, thread)
 	if err != nil {
 		return nil, err
 	}
@@ -265,8 +294,14 @@ func (s *Store) FrideNews(ctx context.Context, thread int64) ([]FrideNewsItem, e
 	var out []FrideNewsItem
 	for rows.Next() {
 		var n FrideNewsItem
-		if err := rows.Scan(&n.ID, &n.Thread, &n.Kind, &n.Text, &n.At); err != nil {
+		var opts string
+		if err := rows.Scan(&n.ID, &n.Thread, &n.Kind, &n.Text, &n.At, &n.Question, &opts, &n.Details); err != nil {
 			return nil, err
+		}
+		if opts != "" {
+			if err := json.Unmarshal([]byte(opts), &n.Options); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, n)
 	}

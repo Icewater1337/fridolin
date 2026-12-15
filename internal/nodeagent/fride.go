@@ -606,6 +606,11 @@ func (a *Agent) frideNews(w http.ResponseWriter, r *http.Request, instance strin
 		return
 	}
 	ev.Text = clean(ev.Text, 16<<10)
+	ev.Question, ev.Details = clean(ev.Question, 1<<10), clean(ev.Details, 16<<10)
+	ev.Options = slices.DeleteFunc(slices.Clone(ev.Options[:min(len(ev.Options), 12)]), func(o string) bool { return strings.TrimSpace(o) == "" })
+	for i, o := range ev.Options {
+		ev.Options[i] = clean(o, 100)
+	}
 	ev.Instance = instance
 	// News is FrIDE's to report only while the core lets this node serve
 	// it: what happens before the approval, or after it is withdrawn, is

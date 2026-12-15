@@ -427,6 +427,15 @@ func ApprovalQuestion(action string) string {
 // asks it without options.
 func AskQuestion(question string) string { return QuestionPrefix + textx.Truncate(question, 1000) }
 
+// AskQuestionWith is AskQuestion for a question with details, which it
+// points to: the chat gets the short question only.
+func AskQuestionWith(question, details string) string {
+	if strings.TrimSpace(details) == "" {
+		return AskQuestion(question)
+	}
+	return AskQuestion(question) + "\n\nDetails: in the app, or on the dashboard's Approvals page."
+}
+
 // ApprovalDraftReply answers a "Show me the draft" vote with what the run
 // gave as its draft.
 func ApprovalDraftReply(action, details string) string {
@@ -478,7 +487,7 @@ func FrideNewsMessage(n FrideNews) string {
 	var b strings.Builder
 	switch n.Kind {
 	case "question":
-		fmt.Fprintf(&b, "❓ %s asks (on %s):\n\n%s\n\nAnswer here, and I'll pass it on.", head, n.Node, body)
+		fmt.Fprintf(&b, "❓ %s asks (on %s):\n\n%s\n\nAnswer here, and I'll pass it on.", head, n.Node, n.Ask().askLines())
 		return b.String()
 	case "started":
 		fmt.Fprintf(&b, "🛠️ %s started on %s%s.", head, n.Node, work)
@@ -520,7 +529,9 @@ func FrideFanoutMessage(node, kind string, threads []int64, text string) string 
 		icon = "⚠️"
 	}
 	msg := fmt.Sprintf("%s *FrIDE on %s* (%s):", icon, node, strings.Join(ids, ", "))
-	if body := frideFor(kind, frideBody(text)); body != "" {
+	if kind == "question" {
+		msg += "\n" + ShortAsk("", nil, "", text).askLines()
+	} else if body := frideFor(kind, frideBody(text)); body != "" {
 		msg += "\n" + body
 	}
 	if kind == "question" {
