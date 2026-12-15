@@ -41,7 +41,8 @@ function pendingCard(a) {
       a.skill ? h('span.muted.small', `skill ${a.skill}${a.step ? `, step ${a.step}` : ''}`) : null,
       h('span.act-time', timeAgo(a.created_at))),
     h('p.approval-action', a.action),
-    a.details ? longText(a.details, { limit: 400, lines: 8 }) : null,
+    // The ask stays short; what else the run said is there when wanted.
+    a.details ? h('details.approval-details', h('summary', 'Details'), longText(a.details, { limit: 400, lines: 8 })) : null,
     question
       ? h('p.muted.small', a.options && a.options.length ? `Options: ${a.options.join(' · ')}. Answer in the chat.` : 'Answer in the chat: the next message from you there is the answer.')
       : h('div.actions',
