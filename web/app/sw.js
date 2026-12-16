@@ -3,11 +3,11 @@
 // pushes into a notification. The API is never cached: what it answers
 // is the bridge's live state.
 
-const CACHE = 'fridolin-app-v4';
+const CACHE = 'fridolin-app-v5';
 const SHELL = [
   '/app/', '/app/manifest.webmanifest', '/app/icon.svg', '/assets/pwa.css', '/assets/pwa-boot.js',
   '/assets/pwa/main.js', '/assets/pwa/model.js', '/assets/pwa/chat.js', '/assets/pwa/runs.js',
-  '/assets/pwa/questions.js', '/assets/pwa/push.js',
+  '/assets/pwa/questions.js', '/assets/pwa/updates.js', '/assets/pwa/push.js',
   '/assets/pwa/themes.js', '/assets/pwa/settings.js', '/assets/pwa/notepin.js',
   '/assets/app/api.js', '/assets/app/router.js', '/assets/app/poll.js', '/assets/app/resources.js',
   '/assets/components/markdown.js', '/assets/components/toast.js', '/assets/lib/dom.js', '/assets/lib/errors.js',
@@ -38,21 +38,22 @@ self.addEventListener('fetch', (e) => {
   }).catch(() => caches.match(e.request).then((hit) => hit || Response.error())));
 });
 
-// A push carries nothing: the question itself is fetched once the app opens.
+// A push carries nothing, so it cannot say whether a run asks something
+// or an alert came (docs/APP.md, "Updates"): the app shows which.
 self.addEventListener('push', (e) => {
-  e.waitUntil(self.registration.showNotification('Fridolin has a question', {
-    body: 'A run is waiting for your answer.',
+  e.waitUntil(self.registration.showNotification('Fridolin needs you', {
+    body: 'A question or an alert is waiting.',
     icon: '/app/icon-192.png',
     badge: '/app/icon-192.png',
-    tag: 'fridolin-question',
+    tag: 'fridolin-attention',
     renotify: true,
-    data: { url: '/app/#questions' },
+    data: { url: '/app/#updates' },
   }));
 });
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || '/app/#questions';
+  const url = (e.notification.data && e.notification.data.url) || '/app/#updates';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     for (const c of list) {
       if (new URL(c.url).pathname.startsWith('/app/')) return c.navigate(url).then((w) => (w || c).focus());

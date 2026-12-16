@@ -1376,6 +1376,27 @@ export interface AppChat {
   asks: AppQuestion[];
 }
 
+/** GET /api/app/updates: what runs and the bridge told the owner unasked, newest first. */
+export interface AppUpdates {
+  items: AppUpdate[];
+  unread: number;
+}
+
+export interface AppUpdate {
+  id: number;
+  /** What sent it: agent, fride, node-agent, housekeeping, brain or bridge. */
+  kind: string;
+  /** Its name: the agent, "FrIDE #12", the brain. */
+  source: string;
+  brain: string;
+  text: string;
+  /** The app's address of what it is about ("#runs"), "" for none. */
+  link: string;
+  alert: boolean;
+  read: boolean;
+  at: string;
+}
+
 /** GET /api/app/questions: what runs ask, newest first. */
 export interface AppQuestions {
   open: AppQuestion[];
@@ -3099,6 +3120,7 @@ export interface ApiGet {
   '/api/errands': Errands;
   '/api/app/chat': AppChat;
   '/api/app/questions': AppQuestions;
+  '/api/app/updates': AppUpdates;
   '/api/policy': PolicyStatus;
   '/api/backup/status': BackupStatus;
   '/api/vault/status': VaultStatus;

@@ -12,6 +12,7 @@ import { tabOf, TABS, NOTEPIN, inAndroidApp, PLAUD_LINK } from './model.js';
 import { chatView } from './chat.js';
 import { runsView, liveRuns } from './runs.js';
 import { questionsView, liveQuestions } from './questions.js';
+import { updatesView, followUnread } from './updates.js';
 import { pushButton } from './push.js';
 import { settingsView, updateBanner } from './settings.js';
 import { notepinView, notePinApp } from './notepin.js';
@@ -19,9 +20,9 @@ import { applyTheme, savedTheme } from './themes.js';
 
 /** @import { Tab } from './model.js' */
 
-const LABELS = { chat: 'Chat', runs: 'Runs', questions: 'Questions', settings: 'Settings', notepin: 'NotePin' };
-const ICONS = { chat: '💬', runs: '⏱', questions: '❓', settings: '⚙', notepin: '🎙' };
-const VIEWS = { chat: chatView, runs: runsView, questions: questionsView, settings: settingsView, notepin: notepinView };
+const LABELS = { chat: 'Chat', updates: 'Updates', runs: 'Runs', questions: 'Questions', settings: 'Settings', notepin: 'NotePin' };
+const ICONS = { chat: '💬', updates: '🔔', runs: '⏱', questions: '❓', settings: '⚙', notepin: '🎙' };
+const VIEWS = { chat: chatView, updates: updatesView, runs: runsView, questions: questionsView, settings: settingsView, notepin: notepinView };
 
 /** @type {readonly Tab[]} the tabs this page shows: NotePin too inside an Android app that has it */
 const tabs = notePinApp() ? [...TABS, NOTEPIN] : TABS;
@@ -30,8 +31,10 @@ applyTheme(savedTheme(), { save: false }); // the meta tags; pwa-boot.js set the
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 
-/** The open-question count each tab button shows. */
+/** The count each tab button shows: open questions, unread updates. */
 const badges = tabs.map(() => h('span.badge', { hidden: true }));
+/** What each badge counts, by tab. */
+const counts = { questions: 0, updates: 0 };
 
 /**
  * A tab's link, for the bottom bar or the side.
@@ -41,7 +44,7 @@ const badges = tabs.map(() => h('span.badge', { hidden: true }));
 function tabLink(tab, i) {
   return h('a.tab', { href: `#${tab}`, dataset: { tab } },
     h('span.tab-icon', { 'aria-hidden': 'true' }, ICONS[tab]), h('span.tab-label', LABELS[tab]),
-    tab === 'questions' ? badges[i] : null);
+    tab === 'questions' || tab === 'updates' ? badges[i] : null);
 }
 
 /** The native NotePin screen, for an Android app from before the NotePin tab. */
@@ -61,7 +64,8 @@ function shell() {
     h('h2.side-head', 'Conversations'),
     h('a.convo', { href: '#chat' }, h('span.convo-dot', { 'aria-hidden': 'true' }), h('span', 'Personal'), h('span.convo-sub', 'your DM')),
     pushButton());
-  const live = h('aside.pane-right', { 'aria-label': 'Live' }, h('h2.side-head', 'Live'), liveRuns(), liveQuestions(setBadge));
+  const live = h('aside.pane-right', { 'aria-label': 'Live' }, h('h2.side-head', 'Live'), liveRuns(), liveQuestions((n) => setBadge('questions', n)));
+  followUnread((n) => setBadge('updates', n));
   const bar = h('nav.tabbar', { 'aria-label': 'Tabs' }, tabs.map((t, i) => tabLink(t, i)), plaudLink());
   shellNodes = [updateBanner(), h('div.app', side, main, live), bar].filter((n) => n !== null);
   mount(root, ...shellNodes);
@@ -86,16 +90,20 @@ function shell() {
 }
 
 /**
- * Shows n open questions on the Questions tab and the app's icon.
+ * Shows n on tab's badge, and what waits in all on the app's icon.
+ * @param {'questions' | 'updates'} tab
  * @param {number} n
  */
-function setBadge(n) {
-  for (const b of badges) {
-    b.textContent = String(n);
-    b.hidden = n === 0;
-  }
+function setBadge(tab, n) {
+  counts[tab] = n;
+  tabs.forEach((t, i) => {
+    if (t !== tab) return;
+    badges[i].textContent = String(n);
+    badges[i].hidden = n === 0;
+  });
+  const all = counts.questions + counts.updates;
   try {
-    if (n) navigator.setAppBadge?.(n); else navigator.clearAppBadge?.();
+    if (all) navigator.setAppBadge?.(all); else navigator.clearAppBadge?.();
   } catch { /* not supported */ }
 }
 
