@@ -69,21 +69,45 @@ func (b *App) beginPeopleGuard(spec brainruntime.RunSpec) *peopleGuard {
 	if spec.Dir == "" || errandByOwner(run, b.cfgs.Get()) {
 		return nil
 	}
+	b.peopleMu.Lock()
+	defer b.peopleMu.Unlock()
 	files, err := readPeopleFiles(spec.Dir)
 	if err != nil {
 		log.Printf("brain %s: not guarding memories/people in this run: %v", spec.ID, err)
 		return nil
 	}
-	return &peopleGuard{dir: spec.Dir, run: run, files: files}
+	g := &peopleGuard{dir: spec.Dir, run: run, files: files}
+	if b.peopleGuards == nil {
+		b.peopleGuards = map[*peopleGuard]bool{}
+	}
+	b.peopleGuards[g] = true
+	return g
+}
+
+// peopleWritten moves the start of every guard open on the brain folder
+// dir along by what remember_person wrote to its people file name, from
+// to to, so that what the bridge wrote for anyone during a run keeps its
+// tag when the run ends (#1058). The caller holds peopleMu.
+func (b *App) peopleWritten(dir, name string, from, to []byte) {
+	for g := range b.peopleGuards {
+		if g.dir == dir {
+			g.files[name] = people.Moved(g.files[name], from, to)
+		}
+	}
 }
 
 // endPeopleGuard reconciles what the run did to the people files.
-// shortcut: an owner's run of the same brain that ends while this one runs
-// can see a fact it removed come back; serialise the two if that matters.
+// shortcut: what an owner's run of the same brain does with its own file
+// tools, not remember_person, while this one goes on is not recorded: a
+// line it adds takes this run's tag, one it removes may come back; record
+// those writes too if that matters.
 func (b *App) endPeopleGuard(g *peopleGuard) {
 	if g == nil {
 		return
 	}
+	b.peopleMu.Lock()
+	defer b.peopleMu.Unlock()
+	delete(b.peopleGuards, g)
 	now, err := readPeopleFiles(g.dir)
 	if err != nil {
 		log.Printf("brain %s: could not check memories/people after the run: %v", g.run.Brain, err)
@@ -218,6 +242,8 @@ func (b *App) callRememberPerson(_ context.Context, c mcpCaller, raw json.RawMes
 	if br == nil {
 		return mcp.ErrorResult(fmt.Sprintf("brain %q is not running", c.run.Brain)), nil
 	}
+	b.peopleMu.Lock()
+	defer b.peopleMu.Unlock()
 	root, err := os.OpenRoot(br.Dir())
 	if err != nil {
 		return nil, err
@@ -237,6 +263,7 @@ func (b *App) callRememberPerson(_ context.Context, c mcpCaller, raw json.RawMes
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return mcp.ErrorResult(rel + ": " + err.Error()), nil
 	}
+	read := data // the file as it was, for the guards (peopleWritten)
 	cfg := b.cfgs.Get()
 	owner := errandByOwner(c.run, cfg)
 	pin := people.Person(data)
@@ -284,5 +311,6 @@ func (b *App) callRememberPerson(_ context.Context, c mcpCaller, raw json.RawMes
 	if err := fsx.WriteInRoot(root, rel, bytes.NewReader(out), 0o600); err != nil {
 		return nil, err
 	}
+	b.peopleWritten(br.Dir(), file, read, out)
 	return mcp.TextResult(msg), nil
 }
