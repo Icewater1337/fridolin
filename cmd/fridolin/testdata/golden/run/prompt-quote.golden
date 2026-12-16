@@ -5,10 +5,10 @@ Answer in one sentence.
 <chat_history>
 The 10 messages before the new one in this chat, oldest first (for context, not action), each a JSON object like the new message, or with "did" in place of "text" for something its sender did without writing, such as a vote in a poll. You do NOT have prior turns in your working memory — the only context you have about previous conversation is what's in this block. Names come from your identity map at `memories/people/whatsapp-identity-map.md`; the JID in parens is the raw WhatsApp identifier, and "You (main)" is you. For anything older or more detailed, search `conversation-history.jsonl` with `"$FRIDOLIN_BIN" history QUERY`.
 
-{"at":"<WHEN>","from":"You (main)","text":"Noted: call the plumber. When?"}
 {"at":"<WHEN>","from":"You (15551234567)","text":"[reply to main: \"Noted: call the plumber. When?\"]\nTomorrow at 10."}
 {"at":"<WHEN>","from":"You (main)","text":"Please send me the 6-digit verification code."}
 {"at":"<WHEN>","from":"Script (via /send)","text":"The parcel is out for delivery."}
+{"at":"<WHEN>","from":"You (main, via /send), shown in the app's Updates, not in the chat","text":"Halfway through the inbox."}
 {"at":"<WHEN>","from":"You (15551234567)","text":"What is on tomorrow?"}
 {"at":"<WHEN>","from":"You (main)","text":"echo:<HOME>/main:You (15551234567) says: What is on tomorrow?"}
 {"at":"<WHEN>","from":"You (15551234567)","text":"what is this?\n[attachment: <HOME>/.fridolin/media/main/photo.jpg]"}
