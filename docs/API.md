@@ -102,6 +102,17 @@ Sends a WhatsApp message.
   number when WhatsApp has told the bridge which it is.
 - `text`: sent as it is, split into numbered parts when it is longer than
   `max_chunk_size`. A `[POLL]` block is not turned into a poll here.
+- `alert` (optional, default `false`): see below.
+
+**A brain writing to the owner.** A message a brain's run sends (its run
+token) to the owner's own direct chat is news nobody asked for: when that
+brain's `notifications` is `app`, the default, it goes to the Updates tab
+of the [Fridolin app](APP.md#updates) instead of WhatsApp, and the answer
+is `{"status": "sent", "updates": true}`. `"alert": true` marks something
+the owner must hear now: it is pushed to the app, and also sent to
+WhatsApp while no browser subscribed to the app's pushes. A message that
+asks for a one-time code, what the scripts token or no token sends, and
+anything for another chat go to WhatsApp as before.
 
 The message is appended to the history of the brain that owns the chat,
 under the chat's JID whatever form `jid` had, so the brain knows what went
@@ -114,7 +125,7 @@ brain that sent it, not as the brain's own words.
 
 | Status | Body | When |
 | --- | --- | --- |
-| `200` | `{"status": "sent"}` | Every part went out. A message that asks for a one-time code the OTP guard would catch (`otp_guard` on, one of `otp_markers` in `text`, a brain that answers the chat) also gets `"otp_request"`, an id that the [hand-off of the code](CONFIGURATION.md#otp_guard-and-otp_markers) repeats in its `request`. |
+| `200` | `{"status": "sent"}` | Every part went out (or, with `"updates": true`, it went to the app's Updates). A message that asks for a one-time code the OTP guard would catch (`otp_guard` on, one of `otp_markers` in `text`, a brain that answers the chat) also gets `"otp_request"`, an id that the [hand-off of the code](CONFIGURATION.md#otp_guard-and-otp_markers) repeats in its `request`. |
 | `400` | `{"error": …}` | The body is not JSON, `jid` or `text` is missing or blank, `jid` is not a chat, or it is a Status, broadcast list or channel (`…@broadcast`, `…@newsletter`), which the bridge never posts to. |
 | `401` | `{"error": …}` | No token while `script_api.tokenless_send` is off, or a token the bridge did not give out. |
 | `403` | `{"error": …}` | The caller may not send to that chat (see [Who may call](#who-may-call)). |
