@@ -562,6 +562,7 @@ func TestSchemaEnumsAreTheBridgesValues(t *testing.T) {
 		{"brain.json provider", "brain.schema.json#/properties/provider", manifest.ProviderValues(), `{"id": "a", "name": "A", "provider": %s}`},
 		{"brain.json observe", "brain.schema.json#/properties/observe", manifest.ObserveModes(), `{"id": "a", "name": "A", "observe": %s}`},
 		{"brain.json approvals", "brain.schema.json#/properties/approvals", manifest.ApprovalsModes(), `{"id": "a", "name": "A", "approvals": %s}`},
+		{"brain.json notifications", "brain.schema.json#/properties/notifications", manifest.NotificationsModes(), `{"id": "a", "name": "A", "notifications": %s}`},
 		{"brain.json live_session", "brain.schema.json#/properties/live_session", manifest.LiveSessionModes(), `{"id": "a", "name": "A", "live_session": %s}`},
 		{"brain.json role", "brain.schema.json#/properties/role", manifest.Roles(), `{"id": "a", "name": "A", "role": %s}`},
 		{"brain.json errands.calendar.mode", "brain.schema.json#/properties/errands/properties/calendar/properties/mode", manifest.ErrandCalendarModes(), `{"id": "a", "name": "A", "errands": {"owner_name": "Sam", "calendar": {"mode": %s}}}`},
