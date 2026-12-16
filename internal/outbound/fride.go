@@ -18,7 +18,15 @@ type FrideNews struct {
 	// Text is FrIDE's own summary, ready for a person.
 	Text                    string
 	Task, Branch, Rationale string
+	// Question, Options and Details are a question's short form, when
+	// FrIDE sent one (nodeproto.FrideEvent); ShortAsk fills in the rest.
+	Question string
+	Options  []string
+	Details  string
 }
+
+// Ask is n as a short question to the owner.
+func (n FrideNews) Ask() Ask { return ShortAsk(n.Question, n.Options, n.Details, n.Text) }
 
 // frideBody is FrIDE's summary without its first line when that only
 // names the inbox thread ("FrIDE inbox #7 · needs your reply"): this chat
@@ -184,7 +192,7 @@ func FrideAgentNews(n FrideNews, brief string) string {
 		b.WriteString(")")
 	}
 	if n.Kind == "question" {
-		fmt.Fprintf(&b, ". Answer it with fride_reply, thread %d", n.Thread)
+		fmt.Fprintf(&b, ". Answer it with fride_reply, thread %d, yourself when the answer follows from your task or the owner's instructions (open or merge a green PR, rerun a flaky job, merge main in, resume a stalled agent), and report what you decided; ask the owner only for what is irreversible, money, other people, secrets or a real matter of taste, in one or two short sentences", n.Thread)
 	}
 	b.WriteString(".\n")
 	if brief = strings.TrimSpace(brief); brief != "" {

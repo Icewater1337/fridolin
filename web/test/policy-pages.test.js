@@ -47,6 +47,8 @@ test('the Approvals page decides and unlocks', async (t) => {
   });
   assert.match(root.textContent, /Submit the 2025 tax return/);
   assert.match(root.textContent, /Refund: 312 EUR/);
+  const details = root.querySelector('details.approval-details');
+  assert.ok(details && !details.open, 'the details are collapsed');
   assert.match(root.textContent, /Lockdown/);
   button(root, 'Approve').click();
   await settle();

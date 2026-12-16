@@ -130,6 +130,7 @@ var appMigrations = []func(*sql.Tx) error{
 	migrateV15,
 	migrateV16,
 	migrateV17,
+	migrateV18,
 }
 
 // migrate brings the bridge's tables to the newest version, one

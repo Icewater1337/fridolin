@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Icewater1337/fridolin/internal/httpapi"
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	"github.com/Icewater1337/fridolin/internal/nodeagent"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
@@ -560,5 +561,49 @@ func TestFrideAppPushOnlyRealQuestions(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	if n := pushes.Load(); n != 1 {
 		t.Errorf("the app got %d pushes, want 1: the real question only", n)
+	}
+}
+
+// A question FrIDE asks at the end of a long report reaches the owner as
+// that question alone, with the answers to tap, the report behind the
+// details, and never the brief the owner wrote (FrIDE #377). A FrIDE that
+// sends the short form itself is taken at its word.
+func TestFrideQuestionIsShort(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	ff := testutil.StartFakeFride(t, "api")
+	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8768"}}`)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	h.fakeFrideNode("mini", addr, ff)
+	brief := "Fix issue 377: " + strings.Repeat("the brief goes on and on. ", 20)
+	if reply := h.coreSays("fix it", step("fride_task", `{"message":"`+brief+`","repos":["api"]}`)); !strings.Contains(reply, "as FrIDE #1") {
+		t.Fatalf("fride_task:\n%s", reply)
+	}
+	report := "FrIDE inbox #1 · needs your reply\nI fixed the bug. " + strings.Repeat("Every check ran and passed. ", 15) + "\n\nShould I merge PR #9 now?"
+	ff.Emit(map[string]any{"event": "question", "thread_id": 1, "text": report, "status": "needs_reply"})
+	h.WaitSent(harnessDM, "❓ *FrIDE #1* asks (on mini):\n\nShould I merge PR #9 now?\nYes / No\n\n"+outboundmsg.AskDetailsWhere+"\n\nAnswer here, and I'll pass it on.")
+
+	open := func() httpapi.AppQuestion {
+		t.Helper()
+		w := h.Do("GET", "/api/app/questions", nil)
+		var q httpapi.AppQuestions
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &q) != nil || len(q.Open) != 1 {
+			t.Fatalf("GET /api/app/questions: %d %s", w.Code, w.Body.String())
+		}
+		return q.Open[0]
+	}
+	q := open()
+	if q.Text != "Should I merge PR #9 now?" || !slices.Equal(q.Options, []string{"Yes", "No"}) ||
+		!strings.HasPrefix(q.Details, "I fixed the bug.") || q.Context != q.Details || strings.Contains(q.Details, "the brief goes on") {
+		t.Errorf("the long question in the app: %+v", q)
+	}
+
+	ff.Emit(map[string]any{"event": "question", "thread_id": 1, "text": report, "question": "Merge PR #9?", "options": []string{"Merge", "Wait"}, "details": "CI is green.", "status": "needs_reply"})
+	for deadline := time.Now().Add(10 * time.Second); open().Text != "Merge PR #9?" && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if q := open(); q.Text != "Merge PR #9?" || !slices.Equal(q.Options, []string{"Merge", "Wait"}) || q.Details != "CI is green." {
+		t.Errorf("FrIDE's short form in the app: %+v", q)
 	}
 }

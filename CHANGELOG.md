@@ -10,6 +10,18 @@ for compatibility.
 
 ### Added
 
+- **Short questions.** A question to you is one or two short sentences
+  (280 characters at most), with buttons for yes/no and A-or-B answers in
+  the app's Questions tab; what else the asker said sits behind a collapsed
+  "Details" there and on the dashboard's Approvals page. WhatsApp gets the
+  question and its answers, with a pointer to the details. A FrIDE question
+  no longer shows the task's brief as its context. Brains are told to ask
+  only when they truly need you (irreversible, money, other people,
+  secrets, taste) and to decide and report the rest; `ask_user` takes
+  `details`. FrIDE's new `question`, `options` and `details` fields are
+  used when it sends them; the API's `/api/app/questions` adds `details`
+  and keeps `context`.
+
 - **Who said each fact about a person.** Facts in `memories/people/` carry
   their source (you in your own chat, the person themselves, someone else,
   or the brain's guess), the WhatsApp ID that said it and the day, and a

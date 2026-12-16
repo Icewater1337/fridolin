@@ -105,8 +105,12 @@ type AppQuestion struct {
 	// Source says who asks: "scheduled agent morning-briefing", "FrIDE #12".
 	Source string `json:"source"`
 	Brain  string `json:"brain,omitempty"`
-	Text   string `json:"text"`
-	// Context is what else the run said about it.
+	// Text is the question, one or two short sentences
+	// (outbound.AskMaxRunes at most).
+	Text string `json:"text"`
+	// Details is what else the run said about it, which a card keeps
+	// collapsed; Context is the same, for readers from before details.
+	Details string   `json:"details,omitempty"`
 	Context string   `json:"context,omitempty"`
 	Options []string `json:"options"`
 	Risk    string   `json:"risk,omitempty"`

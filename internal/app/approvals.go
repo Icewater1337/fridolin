@@ -21,6 +21,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/mcp"
 	"github.com/Icewater1337/fridolin/internal/mcp/tools"
 	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
+	prompttext "github.com/Icewater1337/fridolin/internal/prompt"
 	"github.com/Icewater1337/fridolin/internal/skill"
 	"github.com/Icewater1337/fridolin/internal/store"
 	"github.com/Icewater1337/fridolin/internal/textx"
@@ -278,9 +279,10 @@ func (b *App) describeAskUser(mcpCaller) mcp.Tool {
 	return mcp.Tool{
 		Description: "Ask the person you work for a question in their WhatsApp chat and wait for the answer: with options, as a poll they tap; without, as a message whose reply is the answer. " +
 			fmt.Sprintf("Waits up to wait_seconds (default %d, at most %d); unanswered by then it answers pending with an id for check_approval, and a later answer comes to you as a new message. ", int(defaultApprovalWait/time.Second), int(maxApprovalWait/time.Second)) +
-			"Ask only what you cannot find out yourself.",
+			prompttext.AskRule,
 		InputSchema: tools.Schema(map[string]any{
-			"question":     tools.Str("The question."),
+			"question":     tools.Str(fmt.Sprintf("The question: one or two short sentences, at most %d characters, ideally yes/no or A or B. A longer one is cut, the rest moved to details.", outboundmsg.AskMaxRunes)),
+			"details":      tools.Str("What else the person may want to know before answering; shown collapsed, never in the chat."),
 			"options":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 2, "maxItems": outboundmsg.MaxPollOptions, "description": "The answers to choose from, for a poll; leave out for a free answer."},
 			"wait_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": int(maxApprovalWait / time.Second)},
 		}, "question"),
@@ -412,7 +414,8 @@ func (b *App) callAskUser(ctx context.Context, c mcpCaller, raw json.RawMessage)
 			return mcp.ErrorResult("an option is longer than 100 characters: keep them short"), nil
 		}
 	}
-	a, err := b.ask(ctx, c, store.Approval{Kind: questionKind, Action: args.Question, Options: opts})
+	short := outboundmsg.ShortAsk(args.Question, opts, args.Details, "")
+	a, err := b.ask(ctx, c, store.Approval{Kind: questionKind, Action: short.Question, Details: short.Details, Options: opts})
 	if err != nil {
 		return mcp.ErrorResult(err.Error()), nil
 	}
@@ -475,9 +478,9 @@ func (b *App) ask(ctx context.Context, c mcpCaller, a store.Approval) (store.App
 	case a.Kind == approvalKind:
 		err = b.outbox.Poll(ctx, target, outboundmsg.ApprovalQuestion(a.Action), []string{outboundmsg.ApprovalYes, outboundmsg.ApprovalNo, outboundmsg.ApprovalDraft}, approvalRefPrefix+a.ID)
 	case len(a.Options) > 0:
-		err = b.outbox.Poll(ctx, target, outboundmsg.AskQuestion(a.Action), a.Options, approvalRefPrefix+a.ID)
+		err = b.outbox.Poll(ctx, target, outboundmsg.AskQuestionWith(a.Action, a.Details), a.Options, approvalRefPrefix+a.ID)
 	default:
-		err = b.outbox.Question(ctx, a.Notify, target, outboundmsg.AskQuestion(a.Action), max)
+		err = b.outbox.Question(ctx, a.Notify, target, outboundmsg.AskQuestionWith(a.Action, a.Details), max)
 	}
 	if err != nil {
 		b.waiters.drop(a.ID)
