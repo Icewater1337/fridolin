@@ -476,7 +476,7 @@ func (a *agents) startBrainRun(br *brainruntime.Brain, ar *agentRun) error {
 		report = manifest.ReportWorth
 	}
 	msg := sched.Message(sched.Task{
-		Agent: s.Name, When: s.When, Trigger: ar.run.Trigger, Report: report, Chat: chatLabel(ar.chat),
+		Agent: s.Name, When: s.When, Trigger: ar.run.Trigger, Report: report, Chat: a.reportLabel(br.ID(), ar.chat),
 		Preapproved: s.Preapproved, Text: text, Fride: strings.Join(ar.fride, "\n\n"), GateData: ar.gateData,
 	})
 	id := ar.run.ID
@@ -504,6 +504,15 @@ func (a *agents) startBrainRun(br *brainruntime.Brain, ar *agentRun) error {
 		return fmt.Errorf("the brain did not take the run: %w", err)
 	}
 	return nil
+}
+
+// reportLabel names where brain's agent reporting to jid is heard, in
+// its run's message: the app's Updates when toUpdates takes it there.
+func (a *agents) reportLabel(brain, jid string) string {
+	if a.b.updatesFor(jid, brain) {
+		return "the owner's Updates tab in the Fridolin app"
+	}
+	return chatLabel(jid)
 }
 
 // chatLabel names a chat in a run's message.

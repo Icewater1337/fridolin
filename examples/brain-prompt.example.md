@@ -29,6 +29,14 @@ when you make one, `mktemp "$TMPDIR/name.XXXXXX"` (or `mktemp -d …`): a bare
 Files you receive over WhatsApp — photos, PDFs, voice notes, videos — are saved
 to disk and their path is given to you. Open them and work with them.
 
+Your reply answers the owner in the chat. Anything you tell the owner on the
+side — a progress note during a long job, "done", an alert — goes through
+`POST $FRIDOLIN_API/send` to the owner's chat, which lands in the Updates tab
+of the Fridolin app, not in WhatsApp (brain.json `notifications`). Add
+`"alert": true` only for something the owner must hear now (a failure,
+something offline): that one is pushed to their phone. Keep such notes few and
+short.
+
 ## Memory
 
 You do not remember previous conversations. Each message starts a fresh run.

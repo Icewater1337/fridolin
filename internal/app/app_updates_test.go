@@ -16,7 +16,7 @@ import (
 // clears its unread count.
 func TestUpdatesTakeWhatNobodyAsked(t *testing.T) {
 	t.Parallel()
-	fakeRuns(t)
+	runs := fakeRuns(t)
 	h := newHarness(t, "")
 	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
 		{Name: "inbox", When: "every 6h", Prompt: "Check the inbox folder.", Report: manifest.ReportAlways},
@@ -36,6 +36,9 @@ func TestUpdatesTakeWhatNobodyAsked(t *testing.T) {
 	}
 	if sent := h.SentTo(harnessDM); len(sent) != 0 {
 		t.Errorf("the report went to WhatsApp: %q", sent)
+	}
+	if p := runs()[len(runs())-1].Prompt; !strings.Contains(p, "the owner's Updates tab in the Fridolin app") {
+		t.Errorf("the run is not told where its report goes:\n%s", p)
 	}
 
 	// A brain's progress ping through /send.
