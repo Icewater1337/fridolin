@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/brain"
+	"github.com/Icewater1337/fridolin/internal/httpapi"
 	"github.com/Icewater1337/fridolin/internal/whatsapp"
 
 	"github.com/Icewater1337/fridolin/internal/registry"
@@ -500,6 +501,34 @@ func (h *harness) WaitSent(jid, substr string) string {
 		for _, text := range h.SentTo(jid) {
 			if strings.Contains(text, substr) {
 				got = text
+				return true
+			}
+		}
+		return false
+	})
+	return got
+}
+
+// Updates is what GET /api/app/updates answers: the app's Updates tab.
+func (h *harness) Updates() httpapi.AppUpdates {
+	h.t.Helper()
+	w := h.Do("GET", "/api/app/updates", nil)
+	var u httpapi.AppUpdates
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &u) != nil {
+		h.t.Fatalf("GET /api/app/updates: %d %s", w.Code, w.Body.String())
+	}
+	return u
+}
+
+// WaitUpdate waits for an update in the app's Updates tab containing
+// substr, and returns it.
+func (h *harness) WaitUpdate(substr string) httpapi.AppUpdate {
+	h.t.Helper()
+	var got httpapi.AppUpdate
+	h.WaitFor("an update containing "+substr, func() bool {
+		for _, u := range h.Updates().Items {
+			if strings.Contains(u.Text, substr) {
+				got = u
 				return true
 			}
 		}

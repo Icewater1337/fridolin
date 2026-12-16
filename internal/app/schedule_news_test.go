@@ -149,7 +149,7 @@ func TestScheduledAgentsHandWorkToFride(t *testing.T) {
 func TestScheduledAgentsKeepTheirSummary(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "")
-	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
 	if w := h.Do("PUT", "/api/schedules/main/digest", map[string]any{"when": "daily 18:00", "prompt": "Sum up.", "report": "always"}); w.Code != http.StatusOK {
 		t.Fatalf("PUT: %d %s", w.Code, w.Body.String())
 	}

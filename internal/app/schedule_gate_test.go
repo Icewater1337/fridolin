@@ -30,7 +30,7 @@ func TestScheduledAgentGates(t *testing.T) {
 	runs := fakeRuns(t)
 	h := newHarness(t, `{"selfheal":{"mode":"off"}}`)
 	gate := func(argv ...string) *manifest.ScheduleGate { return &manifest.ScheduleGate{Argv: argv} }
-	dir := h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
+	dir := h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
 		{Name: "inbox", When: "every 15m", Prompt: "Sort the new files.", Report: manifest.ReportAlways, Gate: gate("./gate.sh")},
 		{Name: "slow", When: "every 15m", Prompt: "Never.", Report: manifest.ReportSilent, Gate: &manifest.ScheduleGate{Argv: []string{"/bin/sh", "-c", "sleep 30; echo '{\"wake\": true}'"}, TimeoutSeconds: 1}},
 		{Name: "loud", When: "every 15m", Prompt: "Never.", Report: manifest.ReportSilent, Gate: gate("/bin/sh", "-c", "head -c 2000000 /dev/zero | tr '\\0' x")},

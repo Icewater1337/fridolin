@@ -23,9 +23,12 @@ type ScriptAPI struct {
 	MaySend       func(chat.Principal, string) error
 	TokenRequired error
 	SendExternal  func(context.Context, chat.Principal, string, string) (string, error)
-	IngestPolicy  func() IngestPolicy
-	Brain         func(string) *brain.Brain
-	IngestTarget  func(chat.Principal, *brain.Brain, []string, string, string, string) (string, error)
+	// ToUpdates takes a message for the owner's chat into the app's
+	// Updates tab instead, and reports whether it did; nil never does.
+	ToUpdates    func(ctx context.Context, who chat.Principal, jid, text string, alert bool) bool
+	IngestPolicy func() IngestPolicy
+	Brain        func(string) *brain.Brain
+	IngestTarget func(chat.Principal, *brain.Brain, []string, string, string, string) (string, error)
 	// TakeCode hands over, once, the caught code that answers the request
 	// id; ok is false when none is waiting for it.
 	TakeCode func(request string) (code OTPCodeResponse, ok bool, err error)
@@ -35,6 +38,9 @@ type ScriptAPI struct {
 type SendRequest struct {
 	JID  string `json:"jid"`
 	Text string `json:"text"`
+	// Alert marks news to the owner that should reach them now (a
+	// failure, something offline): in the app's Updates it is pushed.
+	Alert bool `json:"alert,omitempty"`
 }
 
 // IngestRequest is the JSON body expected by POST /ingest. Brain names the
@@ -92,6 +98,10 @@ func (a *ScriptAPI) Send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if a.ToUpdates != nil && a.ToUpdates(r.Context(), who, jid, req.Text, req.Alert) {
+		WriteJSON(w, http.StatusOK, SendResponse{Status: "sent", Updates: true})
+		return
+	}
 	request, err := a.SendExternal(r.Context(), who, jid, req.Text)
 	if err != nil {
 		WriteErr(w, sendErrStatus(err), "send failed: "+err.Error())

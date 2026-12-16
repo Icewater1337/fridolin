@@ -654,6 +654,11 @@ func (a *agents) deliver(ar *agentRun, brain, text string) {
 		return
 	}
 	a.sending(ar)
+	if a.b.toUpdates(context.Background(), ar.chat, store.Update{Brain: brain, Kind: updateAgent, Source: ar.agent.Name, Text: text, Link: updateRunsLink}) {
+		ar.run.Sent, ar.run.SentTo = true, sentToUpdates
+		ar.log.Line("Sent to " + sentToUpdates)
+		return
+	}
 	if err := a.b.pipeline.Reply(context.Background(), brain, ar.chat, text, a.b.cfgs.Get().MaxChunkSize); err != nil {
 		log.Printf("brain %s: scheduled agent %s: sending its result: %v", brain, ar.agent.Name, err)
 		ar.log.Line("The result could not be sent: " + err.Error())
@@ -704,7 +709,9 @@ func (a *agents) complete(ar *agentRun, status, result, why string, usage claude
 	r.CostUSD, r.InputTokens, r.OutputTokens = usage.CostUSD, usage.InputTokens, usage.OutputTokens
 	if notice != "" {
 		a.sending(ar)
-		if err := a.b.pipeline.Notice(context.Background(), ar.chat, notice); err != nil {
+		if a.b.toUpdates(context.Background(), ar.chat, store.Update{Brain: r.Brain, Kind: updateAgent, Source: r.Agent, Text: notice, Link: updateRunsLink, Alert: true}) {
+			r.Sent, r.SentTo = true, sentToUpdates
+		} else if err := a.b.pipeline.Notice(context.Background(), ar.chat, notice); err != nil {
 			log.Printf("brain %s: scheduled agent %s: telling the chat it failed: %v", r.Brain, r.Agent, err)
 		} else {
 			r.Sent, r.SentTo = true, ar.chat

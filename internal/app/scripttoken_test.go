@@ -239,7 +239,7 @@ func TestSendHistoryShowsWhoSentIt(t *testing.T) {
 	for _, line := range []string{
 		`"from":"Script (via /send)","text":"from a script"`,
 		`"from":"Script without a token (via /send)","text":"from nobody"`,
-		`"from":"You (a, via /send)","text":"from a itself"`,
+		`"from":"You (a, via /send), shown in the app's Updates, not in the chat","text":"from a itself"`,
 	} {
 		if !strings.Contains(preface, line) {
 			t.Errorf("preface lacks %q:\n%s", line, preface)

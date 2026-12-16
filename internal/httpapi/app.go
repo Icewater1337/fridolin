@@ -44,6 +44,34 @@ type AppAPI struct {
 	// apperr.Invalid for a subscription to no known push service.
 	PushKey   func(context.Context) (AppPush, error)
 	Subscribe func(context.Context, webpush.Subscription) error
+	// Updates is GET /api/app/updates: the newest limit updates.
+	Updates func(ctx context.Context, limit int) (AppUpdates, error)
+	// ReadUpdates is POST /api/app/updates/read: every update up to id is read.
+	ReadUpdates func(ctx context.Context, id int64) error
+}
+
+// AppUpdates is GET /api/app/updates: what runs and the bridge told the
+// owner unasked, newest first, and how many of them are unread.
+type AppUpdates struct {
+	Items  []AppUpdate `json:"items"`
+	Unread int         `json:"unread"`
+}
+
+// AppUpdate is one update.
+type AppUpdate struct {
+	ID int64 `json:"id"`
+	// Kind is what sent it: agent, fride, node-agent, errand,
+	// housekeeping, brain or bridge.
+	Kind string `json:"kind"`
+	// Source names it: the agent, "FrIDE #12", the brain.
+	Source string `json:"source"`
+	Brain  string `json:"brain"`
+	Text   string `json:"text"`
+	// Link is the app's address of what it is about ("#runs"), "" for none.
+	Link  string    `json:"link"`
+	Alert bool      `json:"alert"`
+	Read  bool      `json:"read"`
+	At    time.Time `json:"at"`
 }
 
 // AppPush is GET /api/app/push: the key a browser subscribes with, and
@@ -304,6 +332,32 @@ func (a *AppAPI) Register(mux *http.ServeMux) {
 			return
 		}
 		WriteJSON(w, http.StatusOK, OperationResponse{Status: "subscribed"})
+	})
+	mux.HandleFunc("GET /api/app/updates", func(w http.ResponseWriter, r *http.Request) {
+		limit := queryInt(r, "limit")
+		if limit <= 0 || limit > 500 {
+			limit = 100
+		}
+		out, err := a.Updates(r.Context(), limit)
+		if err != nil {
+			writeStatusErr(w, err)
+			return
+		}
+		WriteJSONIfChanged(w, r, out)
+	})
+	mux.HandleFunc("POST /api/app/updates/read", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Upto int64 `json:"upto"`
+		}
+		if err := DecodeJSON(r, &req); err != nil {
+			WriteErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := a.ReadUpdates(r.Context(), req.Upto); err != nil {
+			writeStatusErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, OperationResponse{Status: "read"})
 	})
 	mux.HandleFunc("POST /api/app/questions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
