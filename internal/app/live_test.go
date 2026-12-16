@@ -802,7 +802,15 @@ func TestScheduledReportInTheSessionsChatEndsIt(t *testing.T) {
 		if w := h.Do("POST", "/api/schedules/main/inbox/run", nil); w.Code != 200 {
 			t.Fatalf("run now: %d %s", w.Code, w.Body.String())
 		}
-		return h.waitRunEnded("main", "inbox", n)
+		r := h.waitRunEnded("main", "inbox", n)
+		// The run ends once its report is in the outbox, which sends it
+		// later: until it went out, it would be taken for the answer to
+		// the next message, and that message's run would still be going.
+		h.WaitFor("the outbox to empty", func() bool {
+			rows, err := h.b.store.PendingOutbox(context.Background())
+			return err == nil && len(rows) == 0
+		})
+		return r
 	}
 	prime := func() {
 		if got := h.Answer(inbound{JID: harnessDM, Text: "hello"}); !strings.HasPrefix(got, "live") {
