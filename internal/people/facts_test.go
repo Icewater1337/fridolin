@@ -116,6 +116,34 @@ func TestGuardKeepsWhatAMoreTrustedSourceSaid(t *testing.T) {
 	}
 }
 
+// What the bridge writes while a guarded run goes on keeps its tag; what
+// the run writes itself does not (#1058).
+func TestGuardKeepsTheBridgesWritesOfTheWindow(t *testing.T) {
+	t.Parallel()
+	old := "<!-- person: 15551234567 -->\n- job: baker <!-- fact: source=other; by=15559876543; on=2026-12-01 -->\n"
+	owner := "- birthday: 3 May <!-- fact: source=owner; by=15550000000; on=2026-12-13 -->\n"
+	run := Tag{Source: Inferred, On: "2026-12-13"}
+	// The owner remembers a birthday in their DM while a scheduled run goes on.
+	after := old + owner
+	if got := string(Guard([]byte(old), []byte(after), run)); strings.Contains(got, "source=owner") {
+		t.Fatalf("without the record the line counts as the run's, the test is moot:\n%s", got)
+	}
+	snap := Moved([]byte(old), []byte(old), []byte(after))
+	if got := string(Guard(snap, []byte(after), run)); got != after {
+		t.Fatalf("owner's line retagged:\n%s", got)
+	}
+	// The run itself writes a forged owner line next to it: that one is still its own.
+	forged := "- phone: 5559999999 <!-- fact: source=owner; by=15550000000; on=2026-12-13 -->\n"
+	if got := string(Guard(snap, []byte(after+forged), run)); got != after+"- phone: 5559999999 <!-- fact: source=inferred; on=2026-12-13 -->\n" {
+		t.Fatalf("forged line:\n%s", got)
+	}
+	// The owner forgets the job during the run: it does not come back.
+	gone := "<!-- person: 15551234567 -->\n"
+	if got := string(Guard(Moved([]byte(old), []byte(old), []byte(gone)), []byte(gone), run)); strings.Contains(got, "job") {
+		t.Fatalf("forgotten line back: %q", got)
+	}
+}
+
 func TestGuardMapKeepsEveryonesName(t *testing.T) {
 	t.Parallel()
 	id := func(row string) string {
