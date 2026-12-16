@@ -140,7 +140,11 @@ func TestHousekeepingDryRunByDefaultThenActs(t *testing.T) {
 	if k := f.killedPIDs(); len(k) != 2 || k[0] != 7001 || k[1] != 7002 {
 		t.Fatalf("signalled %v, want the run and its child", k)
 	}
-	msg := h.WaitSent(harnessDM, "Housekeeping stopped or removed 1")
+	// In the app's Updates, not WhatsApp: nobody asked for it.
+	msg := h.WaitUpdate("Housekeeping stopped or removed 1").Text
+	if sent := h.SentTo(harnessDM); len(sent) != 0 {
+		t.Errorf("the summary went to WhatsApp too: %q", sent)
+	}
 	if !strings.Contains(msg, "PID 7001") {
 		t.Errorf("summary: %q", msg)
 	}
@@ -205,7 +209,7 @@ func TestHousekeepingAsksInTheContainer(t *testing.T) {
 		k := f.killedPIDs()
 		return len(k) == 3 && k[2] == 7100
 	})
-	h.WaitSent(harnessDM, "Housekeeping stopped PID 7100")
+	h.WaitUpdate("Housekeeping stopped PID 7100")
 }
 
 // writeHousekeepingConfig sets the housekeeping section through the

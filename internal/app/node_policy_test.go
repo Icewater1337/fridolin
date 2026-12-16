@@ -192,7 +192,7 @@ func TestNodePolicyFride(t *testing.T) {
 	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
 	ff := testutil.StartFakeFride(t, "api", "blog")
 	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}}`)
-	dir := h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true},
+	dir := h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true},
 		NodePolicy: []manifest.NodeRule{{Folder: "work", Tasks: map[string][]string{manifest.TaskCoding: {"icebase"}}, Repos: []string{"api"}}}})
 	if err := os.MkdirAll(filepath.Join(dir, "work"), 0o700); err != nil {
 		t.Fatal(err)

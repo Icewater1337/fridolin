@@ -421,13 +421,14 @@ func (b *App) housekeepingDecided(a store.Approval) {
 	}
 	h.auditFinding(f)
 	if target := ownerChat(b.cfgs.Get()); target != "" {
-		if err := b.outbox.Text(ctx, target, outboundmsg.HousekeepingStopResult(what, failure), b.cfgs.Get().MaxChunkSize); err != nil {
+		u := store.Update{Kind: updateHousekeeping, Source: "housekeeping", Text: outboundmsg.HousekeepingStopResult(what, failure), Alert: failure != ""}
+		if err := b.notifyOwner(ctx, target, u); err != nil {
 			log.Printf("housekeeping: telling the owner: %v", err)
 		}
 	}
 }
 
-// tellOwner sends the WhatsApp summary of a run that stopped or removed
+// tellOwner sends the summary of a run that stopped or removed
 // something or found a problem it cannot fix. A dry run says nothing.
 func (h *housekeepingService) tellOwner(ctx context.Context, rep housekeeping.Report) {
 	if rep.DryRun || !rep.Acted() {
@@ -450,7 +451,8 @@ func (h *housekeepingService) tellOwner(ctx context.Context, rep housekeeping.Re
 	if target == "" {
 		return
 	}
-	if err := h.b.outbox.Text(ctx, target, outboundmsg.HousekeepingSummary(done, problems), cfg.MaxChunkSize); err != nil {
+	u := store.Update{Kind: updateHousekeeping, Source: "housekeeping", Text: outboundmsg.HousekeepingSummary(done, problems), Alert: len(problems) > 0}
+	if err := h.b.notifyOwner(ctx, target, u); err != nil {
 		log.Printf("housekeeping: sending its summary: %v", err)
 	}
 }

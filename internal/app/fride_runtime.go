@@ -263,18 +263,45 @@ const frideInstanceLoginFix = "renew the Claude login of that node's FrIDE insta
 // brain that started the work, as FrIDE's: the core brain sees FrIDE's
 // question there when the answer comes. A scheduled agent's thread only
 // records it: its chat is no WhatsApp chat.
-func (f *frideRuntime) say(t store.FrideThread, text string) {
+// Unless it asks the owner something, it goes to the app's Updates
+// instead of the owner's chat (toUpdates), as an alert when alert.
+func (f *frideRuntime) say(t store.FrideThread, text string) { f.tell(t, text, frideToUpdates) }
+
+// How a piece of FrIDE's news reaches the owner.
+const (
+	frideToUpdates = iota // the app's Updates
+	frideAlert            // the app's Updates, pushed
+	frideAsk              // the chat: it waits for the owner's answer
+)
+
+// tell is say, with how.
+func (f *frideRuntime) tell(t store.FrideThread, text string, how int) {
+	update := false
 	if !chat.IsInternalChat(t.Chat) {
 		ctx, cancel := context.WithTimeout(f.ctx, 30*time.Second)
 		defer cancel()
-		if err := f.b.wa.SendChunked(ctx, t.Chat, text); err != nil {
-			log.Printf("fride: telling %s about FrIDE #%d: %v", t.Chat, t.ID, err)
-			return
+		update = how != frideAsk && f.b.toUpdates(ctx, t.Chat, store.Update{Brain: t.Brain, Kind: updateFride, Source: fmt.Sprintf("FrIDE #%d", t.ID), Text: text, Alert: how == frideAlert})
+		if !update {
+			if err := f.b.wa.SendChunked(ctx, t.Chat, text); err != nil {
+				log.Printf("fride: telling %s about FrIDE #%d: %v", t.Chat, t.ID, err)
+				return
+			}
 		}
 	}
 	if br := f.b.brainMgr.Get(t.Brain); br != nil {
-		br.AppendEntry(history.Entry{From: "fride", Chat: t.Chat, Text: text, Type: history.Out, Via: "fride"})
+		br.AppendEntry(history.Entry{From: "fride", Chat: t.Chat, Text: text, Type: history.Out, Via: "fride", Update: update})
 	}
+}
+
+// frideHow is how news of kind reaches the owner.
+func frideHow(kind string) int {
+	switch kind {
+	case nodeproto.FrideQuestion:
+		return frideAsk
+	case nodeproto.FrideFailed:
+		return frideAlert
+	}
+	return frideToUpdates
 }
 
 // sayLoginFailure tells of a failure for want of a Claude login. A scheduled
@@ -285,7 +312,7 @@ func (f *frideRuntime) sayLoginFailure(t store.FrideThread, node, notice string)
 		f.toAgent(t, outboundmsg.FrideNews{Thread: t.ID, Node: f.where(node, t.Instance), Kind: nodeproto.FrideFailed, Text: notice, Task: t.TaskID, Branch: t.Branch})
 		return
 	}
-	f.say(t, notice)
+	f.tell(t, notice, frideAlert)
 }
 
 // fridePost is a piece of FrIDE's news that relay decided a chat gets.
@@ -517,7 +544,7 @@ func (f *frideRuntime) post(posts []fridePost) {
 		}
 		f.sent[k] = now
 		if len(g) == 1 {
-			f.say(g[0].t, outboundmsg.FrideNewsMessage(g[0].news))
+			f.tell(g[0].t, outboundmsg.FrideNewsMessage(g[0].news), frideHow(g[0].kind))
 			continue
 		}
 		var ids []int64
@@ -526,7 +553,7 @@ func (f *frideRuntime) post(posts []fridePost) {
 				ids = append(ids, p.t.ID)
 			}
 		}
-		f.say(g[0].t, outboundmsg.FrideFanoutMessage(g[0].news.Node, g[0].kind, ids, g[0].news.Text))
+		f.tell(g[0].t, outboundmsg.FrideFanoutMessage(g[0].news.Node, g[0].kind, ids, g[0].news.Text), frideHow(g[0].kind))
 	}
 }
 
