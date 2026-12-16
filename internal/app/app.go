@@ -73,6 +73,13 @@ type App struct {
 	logs     *logx.Ring
 	activity *activity.Feed
 	token    *httpapi.Token
+
+	// peopleMu holds the people files of every brain for a read and the
+	// write after it, never for a whole run (people_facts.go);
+	// peopleGuards are the guards of the runs that go on.
+	peopleMu     sync.Mutex
+	peopleGuards map[*peopleGuard]bool
+
 	// tokenAtStart is dashboard.require_token as the bridge started.
 	tokenAtStart bool
 	sessions     *httpapi.DashboardSessions
