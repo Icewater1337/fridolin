@@ -12,6 +12,7 @@
     "text": {"type": "string", "description": "What was said, with a quote and attachments as lines of their own; for an event, what happened, after the name in from; empty for a reset."},
     "type": {"enum": ["in", "out", "event", "reset"], "description": "in: a message to the brain. out: one it sent, or that was sent for it. event: something that happened in the chat without a message, such as a vote. reset: where !reset started the chat afresh, which a run reads only after."},
     "via": {"enum": ["brain", "script", "api"], "description": "How an out line came in through /send: a brain's run token, the scripts token, or no token. A brain's own replies have none."},
+    "update": {"type": "boolean", "description": "On an out line the owner got in the Fridolin app's Updates tab instead of the chat (brain.json notifications app): runs see it, the app's chat does not show it."},
     "id": {"type": "string", "description": "The WhatsApp message's id, for a message from WhatsApp, which an edit or deletion names."},
     "otp_request": {"type": "string", "description": "On the out line of a /send that asked for a one-time code: the id the answer of /send gave it, which the hand-off of the code repeats."}
   }

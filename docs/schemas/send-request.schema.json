@@ -6,6 +6,7 @@
   "required": ["jid", "text"],
   "properties": {
     "jid": {"type": "string", "minLength": 1, "description": "The chat: …@s.whatsapp.net, …@lid or …@g.us, or a phone number with the country code for the direct chat with it."},
-    "text": {"type": "string", "pattern": "\\S", "description": "Sent as it is, split into numbered parts when it is longer than max_chunk_size."}
+    "text": {"type": "string", "pattern": "\\S", "description": "Sent as it is, split into numbered parts when it is longer than max_chunk_size."},
+    "alert": {"type": "boolean", "description": "From a brain's run to the owner's chat, when the brain's notifications setting is app: the message lands in the Fridolin app's Updates tab, and alert true pushes it to the app (and sends it to WhatsApp too while no browser subscribed to the app's pushes). Ignored otherwise."}
   }
 }
