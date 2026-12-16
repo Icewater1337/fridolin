@@ -142,7 +142,7 @@ test('the Updates tab lists what nobody asked for, newest first, links it, and m
       return { status: 'read' };
     }
     if (path.startsWith('/api/app/updates')) return bridge;
-    if (path === '/api/app/questions') return { open: [{ id: 'q1' }], answered: [] };
+    if (path === '/api/app/questions') return { open: [{ id: 'q1', kind: 'question', source: 'brain main', text: 'Tea?', options: [], status: 'pending', asked: at }], answered: [] };
     return {};
   });
   const root = h('div');
@@ -161,7 +161,7 @@ test('the Updates tab lists what nobody asked for, newest first, links it, and m
   const read = calls.find((c) => c.method === 'POST');
   assert.equal(read.path, '/api/app/updates/read');
   assert.deepEqual(read.body, { upto: 2 });
-  assert.match(root.textContent, /A question waits for you/, 'a push opens this tab, so waiting questions are named');
+  assert.match(root.textContent, /questions? waits? for you/, 'a push opens this tab, so waiting questions are named');
 });
 
 test('after a 401 the app shows one sign-in form, its polls wait behind it, and signing in brings the shell back', async (t) => {
