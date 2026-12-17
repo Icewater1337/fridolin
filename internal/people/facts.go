@@ -298,35 +298,6 @@ func Forget(data []byte, key string, t Tag) (out []byte, removed, kept int) {
 	return join(lines), removed, kept
 }
 
-// Moved is the start snapshot of a guarded run moved along by a write the
-// bridge itself made to the file while the run went on (remember_person,
-// for the run or for anyone else): the lines it removed from the file, from
-// to to, leave the snapshot and those it added join it, so Guard leaves
-// them as the bridge wrote them, tag and all.
-func Moved(snapshot, from, to []byte) []byte {
-	gone := map[string]int{}
-	for _, l := range parse(from) {
-		gone[l.text]++
-	}
-	var added []line
-	for _, l := range parse(to) {
-		if gone[l.text] > 0 {
-			gone[l.text]--
-		} else {
-			added = append(added, l)
-		}
-	}
-	var out []line
-	for _, l := range parse(snapshot) {
-		if gone[l.text] > 0 {
-			gone[l.text]--
-			continue
-		}
-		out = append(out, l)
-	}
-	return join(append(out, added...))
-}
-
 // Guard reconciles what a run did to a people file directly, with its own
 // file tools, by the trust order, given the file before the run and after
 // it (nil for none) and the tag of the run's source: the facts it removed

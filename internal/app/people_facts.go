@@ -84,14 +84,15 @@ func (b *App) beginPeopleGuard(spec brainruntime.RunSpec) *peopleGuard {
 	return g
 }
 
-// peopleWritten moves the start of every guard open on the brain folder
-// dir along by what remember_person wrote to its people file name, from
-// to to, so that what the bridge wrote for anyone during a run keeps its
-// tag when the run ends (#1058). The caller holds peopleMu.
-func (b *App) peopleWritten(dir, name string, from, to []byte) {
+// peopleWritten replays what remember_person did to the people file name
+// of the brain folder dir on the start of every guard open on it, so that
+// what the bridge wrote for anyone during a run keeps its tag when the run
+// ends (#1058), and what it replaced or forgot stays gone even where the
+// run had already changed that line (#1067). The caller holds peopleMu.
+func (b *App) peopleWritten(dir, name string, replay func([]byte) []byte) {
 	for g := range b.peopleGuards {
 		if g.dir == dir {
-			g.files[name] = people.Moved(g.files[name], from, to)
+			g.files[name] = replay(g.files[name])
 		}
 	}
 }
@@ -263,16 +264,21 @@ func (b *App) callRememberPerson(_ context.Context, c mcpCaller, raw json.RawMes
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return mcp.ErrorResult(rel + ": " + err.Error()), nil
 	}
-	read := data // the file as it was, for the guards (peopleWritten)
 	cfg := b.cfgs.Get()
 	owner := errandByOwner(c.run, cfg)
 	pin := people.Person(data)
 	switch {
 	case pin != "" && pin != id:
 		return mcp.ErrorResult(fmt.Sprintf("%s is about another WhatsApp ID; give %s a name of their own in the identity map first", rel, id)), nil
-	case pin == "" && len(data) > 0 && owner:
-		data = append([]byte(people.PersonLine(id)+"\n"), data...) // the owner pins a file written before tags
 	}
+	// pinned is a file as the owner pins it when it was written before tags.
+	pinned := func(data []byte) []byte {
+		if people.Person(data) == "" && len(data) > 0 && owner {
+			return append([]byte(people.PersonLine(id)+"\n"), data...)
+		}
+		return data
+	}
+	data = pinned(data)
 	subject := id
 	if pin == "" && len(data) > 0 && !owner {
 		subject = "" // a file nobody pinned yet: nobody speaks for themselves in it
@@ -283,6 +289,8 @@ func (b *App) callRememberPerson(_ context.Context, c mcpCaller, raw json.RawMes
 	}
 	var out []byte
 	var msg string
+	var replay func([]byte) []byte // the same write on a guard's start
+	changed := true
 	if args.Forget {
 		var removed, kept int
 		out, removed, kept = people.Forget(data, args.Key, t)
@@ -290,27 +298,41 @@ func (b *App) callRememberPerson(_ context.Context, c mcpCaller, raw json.RawMes
 		if kept > 0 {
 			msg += fmt.Sprintf(" Kept %d that a more trusted source said: only they or the owner can change those.", kept)
 		}
-		if removed == 0 {
-			return mcp.TextResult(msg), nil
+		changed = removed > 0
+		replay = func(snap []byte) []byte {
+			snap, _, _ = people.Forget(pinned(snap), args.Key, t)
+			return snap
 		}
 	} else {
+		f := people.Fact{Key: args.Key, Value: args.Value, Tag: t}
 		var o people.Outcome
-		out, o, err = people.Remember(data, id, people.Fact{Key: args.Key, Value: args.Value, Tag: t})
+		out, o, err = people.Remember(data, id, f)
 		if err != nil {
 			return mcp.ErrorResult(err.Error()), nil
 		}
 		msg = fmt.Sprintf("%s: %s, as said by %s.", rel, o, t.Source)
 		switch o {
 		case people.Unchanged:
-			return mcp.TextResult(msg), nil
+			changed = false
 		case people.Conflict:
 			msg += " A more trusted source says otherwise: both are kept and marked; tell the owner, who settles it."
 		case people.Added, people.Replaced:
 		}
+		replay = func(snap []byte) []byte {
+			moved, _, err := people.Remember(pinned(snap), id, f)
+			if err != nil { // f passed Check above: cannot happen
+				return snap
+			}
+			return moved
+		}
 	}
-	if err := fsx.WriteInRoot(root, rel, bytes.NewReader(out), 0o600); err != nil {
-		return nil, err
+	if changed {
+		if err := fsx.WriteInRoot(root, rel, bytes.NewReader(out), 0o600); err != nil {
+			return nil, err
+		}
 	}
-	b.peopleWritten(br.Dir(), file, read, out)
+	// Also when the file had nothing to change: a guarded run may have
+	// removed the line already, and must not bring it back at its end (#1067).
+	b.peopleWritten(br.Dir(), file, replay)
 	return mcp.TextResult(msg), nil
 }

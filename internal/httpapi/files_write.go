@@ -463,6 +463,13 @@ func (a *FilesAPI) upload(w http.ResponseWriter, r *http.Request, s files.Scope)
 		for _, p := range handed {
 			_ = files.RemoveIn(a.Inbox(root.Brain), path.Base(p))
 		}
+		// An upload is all or nothing: the files it put in the folder go too.
+		// shortcut: a node's folder keeps them, as the node protocol has no delete.
+		if to == files.UploadFolder && root.Kind != files.KindNode {
+			for _, f := range got {
+				_ = root.RemoveUpload(f.Path, f.Size)
+			}
+		}
 	}
 	for {
 		part, err := mr.NextPart()
@@ -483,9 +490,7 @@ func (a *FilesAPI) upload(w http.ResponseWriter, r *http.Request, s files.Scope)
 		}
 		if err != nil {
 			a.audited(s, root, FileChange{Action: "upload", Path: dir}, err)
-			if to == files.UploadBrain {
-				undo()
-			}
+			undo()
 			writeChangeErr(w, err)
 			return
 		}

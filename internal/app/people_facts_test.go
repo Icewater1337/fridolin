@@ -125,3 +125,33 @@ func TestPeopleGuardKeepsTheOwnersFactsOfTheWindow(t *testing.T) {
 		t.Errorf("the forged line kept its tag:\n%s", got)
 	}
 }
+
+// The owner replaces or forgets a fact through remember_person after a
+// group run already deleted that line: it stays as the owner left it when
+// the run ends (#1067).
+func TestPeopleGuardKeepsTheOwnersReplaceAndForgetOfALineTheRunRemoved(t *testing.T) {
+	t.Parallel()
+	for _, forget := range []bool{false, true} {
+		tb, br := newMainBridge(t, "")
+		writeBrainFile(t, br, "memories/people/whatsapp-identity-map.md", []byte("| WhatsApp Number | Person | Notes |\n| --- | --- | --- |\n| 15551234567 | Robin | owner |\n"))
+		const file = "memories/people/robin.md"
+		writeBrainFile(t, br, file, []byte("<!-- person: 15551234567 -->\n- birthday: 3 May <!-- fact: source=owner; by=15551234567; on=2026-12-01 -->\n"))
+		g := tb.beginPeopleGuard(brainruntime.RunSpec{ID: br.ID(), Dir: br.Dir(), Message: groupRun().Message})
+		if g == nil {
+			t.Fatal("a group run is not guarded")
+		}
+		writeBrainFile(t, br, file, []byte("<!-- person: 15551234567 -->\n"))
+		args := map[string]any{"person": "15551234567", "key": "birthday", "value": "5 May"}
+		if forget {
+			args = map[string]any{"person": "15551234567", "key": "birthday", "forget": true}
+		}
+		if text, isErr := rememberPerson(t, tb, br, dmRun(), args); isErr {
+			t.Fatalf("owner: %s", text)
+		}
+		tb.endPeopleGuard(g)
+		got := readBrainFile(t, br, file)
+		if strings.Contains(got, "3 May") || forget == strings.Contains(got, "5 May") {
+			t.Errorf("forget=%v:\n%s", forget, got)
+		}
+	}
+}
