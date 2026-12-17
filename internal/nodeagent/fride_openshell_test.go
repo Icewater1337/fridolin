@@ -257,6 +257,10 @@ func TestOpenshellTokens(t *testing.T) {
 			}
 		}
 	}
+	st.Identities = []FrideInstanceIdentity{{ID: "gh", Host: "github.com"}}
+	if err := d.removeProviders(context.Background(), st); err != nil || openshellCalled(openshellCalls(t, fake), "provider", "delete", "fride-a-github-com") == nil {
+		t.Errorf("removing the instance leaves its provider: %v", err)
+	}
 	helper := openshellCalled(calls, "sandbox", "exec", "-n", "fride-a")
 	if helper == nil || !slices.Contains(helper.args, "openshell:resolve:env:FRIDOLIN_GIT_GITHUB_COM") || !slices.Contains(helper.args, "x-access-token") {
 		t.Errorf("git's credential helper: %+v", helper)

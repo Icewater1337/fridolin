@@ -199,6 +199,11 @@ func (o instanceOps) remove(ctx context.Context, name string, skipHistory bool) 
 		}
 		o.say("Removed the sandbox %s.", st.Sandbox)
 	}
+	if d, ok := o.d.(openshellDriver); ok {
+		if err := d.removeProviders(ctx, st); err != nil {
+			return fmt.Errorf("%w; the instance's files stay, rm again", err)
+		}
+	}
 	return removeInstanceFiles(o.dir, name)
 }
 

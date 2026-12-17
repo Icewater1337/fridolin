@@ -402,14 +402,33 @@ func (o instanceOps) openshellTokens(ctx context.Context, d openshellDriver, st 
 			continue
 		}
 		_, _, _ = d.cli(ctx, nil, nil, "sandbox", "provider", "detach", st.Sandbox, openshellProvider(st.Sandbox, host))
-		if _, stderr, err := d.cli(ctx, nil, nil, "provider", "delete", openshellProvider(st.Sandbox, host)); err != nil && !openshellMissing(stderr) {
-			return nil, fmt.Errorf("taking openshell's provider for %s: %w", host, sbxError(err, stderr))
+		if err := d.removeProvider(ctx, st.Sandbox, host); err != nil {
+			return nil, err
 		}
 		if err := o.exec(ctx, st.Sandbox, nil, frideInstanceUncredential, "https://"+host); err != nil {
 			return nil, fmt.Errorf("taking the credential helper for %s: %w", host, err)
 		}
 	}
 	return phs, nil
+}
+
+// removeProvider deletes the provider of sandbox's token for host from
+// the gateway, which keeps the token.
+func (d openshellDriver) removeProvider(ctx context.Context, sandbox, host string) error {
+	if _, stderr, err := d.cli(ctx, nil, nil, "provider", "delete", openshellProvider(sandbox, host)); err != nil && !openshellMissing(stderr) {
+		return fmt.Errorf("taking openshell's provider for %s: %w", host, sbxError(err, stderr))
+	}
+	return nil
+}
+
+// removeProviders deletes the providers of the instance's identities,
+// once its sandbox is gone.
+func (d openshellDriver) removeProviders(ctx context.Context, st *FrideInstanceState) error {
+	var errs []error
+	for _, id := range st.Identities {
+		errs = append(errs, d.removeProvider(ctx, st.Sandbox, strings.ToLower(id.Host)))
+	}
+	return errors.Join(errs...)
 }
 
 // openshellExists and openshellMissing read OpenShell's answer that
