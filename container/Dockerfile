@@ -14,7 +14,7 @@
 # against the SHA-256 their release publishes.
 
 ARG GO_IMAGE=golang:1.26.10-bookworm
-ARG NODE_IMAGE=node:26.14.0-bookworm-slim
+ARG NODE_IMAGE=node:26.15.0-bookworm-slim
 ARG RUNTIME_IMAGE=debian:bookworm-20261123-slim
 
 # ── the bridge ────────────────────────────────────────────────────────────
@@ -55,9 +55,9 @@ ARG TARGETARCH
 # renovate: datasource=github-releases depName=restic/restic
 ARG RESTIC_VERSION=0.20.0
 # renovate: datasource=github-releases depName=rclone/rclone
-ARG RCLONE_VERSION=1.76.0
+ARG RCLONE_VERSION=1.76.1
 # renovate: datasource=github-releases depName=benbjohnson/litestream
-ARG LITESTREAM_VERSION=0.5.19
+ARG LITESTREAM_VERSION=0.5.20
 # What brains' skills run besides: GitHub's CLI and Cloudflare's tunnel
 # (quick tunnels to a dev server).
 # renovate: datasource=github-releases depName=cli/cli
