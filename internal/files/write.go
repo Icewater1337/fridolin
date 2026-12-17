@@ -389,6 +389,26 @@ func (r Root) Create(dir, name string, body io.Reader, max int64, s Scope) (stri
 	return rel, size, nil
 }
 
+// RemoveUpload removes the file rel that Create wrote, size bytes, when
+// the rest of its upload failed. It leaves rel alone unless it is still a
+// regular file of that size: a file put there since is not the upload's.
+func (r Root) RemoveUpload(rel string, size int64) error {
+	root, err := r.open()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	defer lockRoot(r.Path)()
+	fi, err := root.Lstat(rel)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() != size {
+		return ErrChanged
+	}
+	return root.Remove(rel)
+}
+
 // removeIfSame removes rel only while it is still own: the name may have
 // been renamed away and taken by another file since the upload began. A
 // half file that was renamed stays, under its new name.
