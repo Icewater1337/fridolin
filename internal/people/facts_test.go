@@ -128,7 +128,7 @@ func TestGuardKeepsTheBridgesWritesOfTheWindow(t *testing.T) {
 	if got := string(Guard([]byte(old), []byte(after), run)); strings.Contains(got, "source=owner") {
 		t.Fatalf("without the record the line counts as the run's, the test is moot:\n%s", got)
 	}
-	snap := Moved([]byte(old), []byte(old), []byte(after))
+	snap := []byte(after) // the owner's Remember replayed on the start
 	if got := string(Guard(snap, []byte(after), run)); got != after {
 		t.Fatalf("owner's line retagged:\n%s", got)
 	}
@@ -139,8 +139,37 @@ func TestGuardKeepsTheBridgesWritesOfTheWindow(t *testing.T) {
 	}
 	// The owner forgets the job during the run: it does not come back.
 	gone := "<!-- person: 15551234567 -->\n"
-	if got := string(Guard(Moved([]byte(old), []byte(old), []byte(gone)), []byte(gone), run)); strings.Contains(got, "job") {
+	forgot, _, _ := Forget([]byte(old), "job", tag(Owner, "5550000000"))
+	if got := string(Guard(forgot, []byte(gone), run)); strings.Contains(got, "job") {
 		t.Fatalf("forgotten line back: %q", got)
+	}
+}
+
+// The owner replaces or forgets a fact that a guarded run had already
+// removed: the snapshot's old line does not come back at the run's end (#1067).
+func TestGuardKeepsTheOwnersReplaceAndForgetOfALineTheRunRemoved(t *testing.T) {
+	t.Parallel()
+	snap := "<!-- person: 15551234567 -->\n- birthday: 3 May <!-- fact: source=owner; by=5550000000; on=2026-12-01 -->\n"
+	cur := "<!-- person: 15551234567 -->\n" // the run deleted the line
+	run := tag(Other, sam)
+	// Replace: the owner says 5 May.
+	f := Fact{Key: "birthday", Value: "5 May", Tag: tag(Owner, owner)}
+	after, _, err := Remember([]byte(cur), alex, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, _, _ := Remember([]byte(snap), alex, f)
+	if got := string(Guard(moved, after, run)); got != string(after) {
+		t.Fatalf("replace:\n%s", got)
+	}
+	// Forget: the file has nothing left to remove, the snapshot does.
+	gone, removed, _ := Forget([]byte(cur), "birthday", tag(Owner, owner))
+	if removed != 0 {
+		t.Fatalf("removed %d", removed)
+	}
+	moved, _, _ = Forget([]byte(snap), "birthday", tag(Owner, owner))
+	if got := string(Guard(moved, gone, run)); strings.Contains(got, "birthday") {
+		t.Fatalf("forget:\n%s", got)
 	}
 }
 

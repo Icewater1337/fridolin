@@ -14,7 +14,7 @@
 # against the SHA-256 their release publishes.
 
 ARG GO_IMAGE=golang:1.26.10-bookworm
-ARG NODE_IMAGE=node:26.14.0-bookworm-slim
+ARG NODE_IMAGE=node:26.15.0-bookworm-slim
 ARG RUNTIME_IMAGE=debian:bookworm-20261123-slim
 
 # ── the bridge ────────────────────────────────────────────────────────────
@@ -55,9 +55,9 @@ ARG TARGETARCH
 # renovate: datasource=github-releases depName=restic/restic
 ARG RESTIC_VERSION=0.20.0
 # renovate: datasource=github-releases depName=rclone/rclone
-ARG RCLONE_VERSION=1.76.0
+ARG RCLONE_VERSION=1.76.1
 # renovate: datasource=github-releases depName=benbjohnson/litestream
-ARG LITESTREAM_VERSION=0.5.19
+ARG LITESTREAM_VERSION=0.5.20
 # What brains' skills run besides: GitHub's CLI and Cloudflare's tunnel
 # (quick tunnels to a dev server).
 # renovate: datasource=github-releases depName=cli/cli
@@ -83,15 +83,15 @@ RUN set -eu; \
     fetch() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 30 -o "$1" "$2"; }; \
     case "${TARGETARCH}" in \
       amd64) restic_sha=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7; \
-             rclone_sha=b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7; \
-             ls_arch=x86_64; ls_sha=35d6df14ea5462e442a56f819318a6fd305ae7d9f8a5d9b71b27662124c2ec87; \
+             rclone_sha=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31; \
+             ls_arch=x86_64; ls_sha=4e1688865b0b3e064de9ca3c6b4145389c4835b05c416e584f034b9c3bf424f6; \
              gh_sha=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d; \
              cf_sha=55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef; \
              agy_path=linux-x64/cli_linux_x64; \
              agy_sha=83311d3f354567612dc16c1ae2ea9b503d6f6833aa4e138d39aa229da3f3bb99b0e4d7cca0bce4796b0060d6a51d8113eb7449ed5dc0e7900bf217107ea5bff9 ;; \
       arm64) restic_sha=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef; \
-             rclone_sha=ee169016675e23a69d77240565133ff7dbc9b33d16fa8f7053d4af39f1eaeb78; \
-             ls_arch=arm64; ls_sha=031b0929c903a52b3a90177f16c168b837bd01978027237806fdca88bbd970f9; \
+             rclone_sha=3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698; \
+             ls_arch=arm64; ls_sha=3d6161620c67fbaa040e17a3cc829216199ecb6b0e0773d77ea93b0c75230328; \
              gh_sha=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024; \
              cf_sha=113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373; \
              agy_path=linux-arm/cli_linux_arm64; \
