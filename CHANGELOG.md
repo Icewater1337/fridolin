@@ -194,6 +194,12 @@ for compatibility.
 
 ### Fixed
 
+- **A failed upload to a node's folder leaves nothing on the node.** An
+  upload of several files that failed on a later one (too many, one over
+  16 MiB, a hidden name, the request cut off) kept the earlier files on
+  the node. The whole upload is now checked on the core before the first
+  file is written; a node that goes offline midway keeps what landed,
+  each file audited and named in the error.
 - **The Fridolin app signs in from a shared link, also after the session
   ended, and no longer shows the sign-in form again for a used link.**
   "Try again" on the offline page reloads the app, and opening the app

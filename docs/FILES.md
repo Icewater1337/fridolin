@@ -176,7 +176,10 @@ is in it:
   to 200 MiB each, 20 at once; a node's folder takes 16 MiB a file. A
   name that is taken gets " (2)", " (3)"…: an upload never replaces a
   file. A name Fridolin hides (a secret, what the backup leaves out)
-  cannot be uploaded; a leading dot is dropped.
+  cannot be uploaded; a leading dot is dropped. An upload that fails
+  leaves none of its files behind. A node's folder is checked whole
+  before the first file goes to the node; only a node that goes offline
+  midway keeps the files already written, which the error names.
 - **Rename or move** a file or folder within its folder (*Rename*, or ✎
   in the list): give its new path; the folder it goes to must be there,
   and nothing may be there by that name.
