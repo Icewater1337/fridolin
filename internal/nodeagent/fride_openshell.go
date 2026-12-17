@@ -60,12 +60,7 @@ func openshellEnv(base []string) []string {
 
 // cmd is the call of openshell with args.
 func (d openshellDriver) cmd(ctx context.Context, stdin io.Reader, env []string, args []string) *exec.Cmd {
-	var c *exec.Cmd
-	if ctx == nil {
-		c = exec.Command(d.path, args...)
-	} else {
-		c = exec.CommandContext(ctx, d.path, args...)
-	}
+	c := exec.CommandContext(ctx, d.path, args...)
 	c.Env = slices.Concat(openshellEnv(c.Environ()), d.env, env)
 	if stdin == nil {
 		stdin = strings.NewReader("")
@@ -149,7 +144,7 @@ func (d openshellDriver) start(stdin io.Reader, stdout, stderr io.Writer, env []
 		}
 	}
 	// A run ends by itself or through sandbox.stop, never by a context.
-	c := d.cmd(nil, stdin, env, d.execArgs(sandbox, argv))
+	c := d.cmd(context.Background(), stdin, env, d.execArgs(sandbox, argv))
 	c.Stdout, c.Stderr = stdout, stderr
 	return c, c.Start()
 }
