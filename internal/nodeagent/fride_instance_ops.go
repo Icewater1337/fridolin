@@ -244,8 +244,9 @@ func NativeNode(dir string) bool {
 }
 
 func (o FrideInstanceOptions) ops() instanceOps {
-	if h, _ := LoadFrideHost(o.Dir); h != nil && h.Native {
-		return instanceOps{dir: o.Dir, d: nativeDriver{dir: o.Dir, fride: h.FrideBin}, out: o.Out}
+	h, _ := LoadFrideHost(o.Dir)
+	if d := h.driver(o.Dir, o.env); d != nil {
+		return instanceOps{dir: o.Dir, d: d, out: o.Out}
 	}
 	return instanceOps{dir: o.Dir, d: sbxCLI{path: o.Sbx, env: o.env}, out: o.Out}
 }

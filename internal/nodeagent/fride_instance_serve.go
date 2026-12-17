@@ -163,10 +163,14 @@ func (f *frideInstances) syncServe(ctx context.Context) {
 	}
 }
 
-// nativeHost reports whether this node runs its instances with no VM.
+// nativeHost reports whether this node runs its instances with no VM:
+// natively or in OpenShell.
 func (a *Agent) nativeHost() bool {
-	_, ok := a.sbx().(nativeDriver)
-	return ok
+	switch a.sbx().(type) {
+	case nativeDriver, openshellDriver:
+		return true
+	}
+	return false
 }
 
 // instanceOps are the agent's instanceOps.

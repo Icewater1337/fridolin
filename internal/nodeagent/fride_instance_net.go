@@ -91,7 +91,12 @@ func frideInstanceRules(webhookPort int, ids []nodeproto.FrideIdentity, egress [
 
 // applyRules brings the sandbox's network rules from st.Rules to want:
 // it allows what is new in one call and removes what went.
-func (o instanceOps) applyRules(ctx context.Context, st *FrideInstanceState, want []string) error {
+//
+// In OpenShell it sets the whole policy instead, with git push for repos.
+func (o instanceOps) applyRules(ctx context.Context, st *FrideInstanceState, want, repos []string) error {
+	if d, ok := o.d.(openshellDriver); ok {
+		return o.openshellRules(ctx, d, st, want, repos)
+	}
 	if _, native := o.d.(nativeDriver); native {
 		// Nothing can enforce a list without the VM: say so, once per start.
 		o.say("Note: %s runs natively with no network allowlist: it reaches whatever this machine does.", st.Name)
