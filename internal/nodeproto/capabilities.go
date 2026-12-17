@@ -602,6 +602,8 @@ func (c Capabilities) Summary() string {
 		switch {
 		case h.Native && !h.Ready:
 			parts = append(parts, "fride-host native (not ready)")
+		case h.Native && h.OpenShell:
+			parts = append(parts, fmt.Sprintf("fride-host native in OpenShell, no VM (%d instances)", len(h.Instances)))
 		case h.Native:
 			parts = append(parts, fmt.Sprintf("fride-host native, no VM (%d instances)", len(h.Instances)))
 		case !h.Ready:
