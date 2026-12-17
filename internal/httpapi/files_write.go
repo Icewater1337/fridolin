@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -459,12 +460,22 @@ func (a *FilesAPI) upload(w http.ResponseWriter, r *http.Request, s files.Scope)
 	}
 	var got []FileUploaded
 	var handed []string
+	// A node's folder has no delete, so its files are checked whole, spooled
+	// on the core's disk, before the first is written to the node.
+	var spool *os.File
+	if to == files.UploadFolder && root.Kind == files.KindNode {
+		if spool, err = os.CreateTemp("", "fridolin-upload-*"); err != nil {
+			WriteErr(w, http.StatusInternalServerError, "cannot hold the upload: "+err.Error())
+			return
+		}
+		defer func() { spool.Close(); os.Remove(spool.Name()) }()
+	}
 	undo := func() {
 		for _, p := range handed {
 			_ = files.RemoveIn(a.Inbox(root.Brain), path.Base(p))
 		}
 		// An upload is all or nothing: the files it put in the folder go too.
-		// shortcut: a node's folder keeps them, as the node protocol has no delete.
+		// A node's folder holds none yet: its files are written after every check.
 		if to == files.UploadFolder && root.Kind != files.KindNode {
 			for _, f := range got {
 				_ = root.RemoveUpload(f.Path, f.Size)
@@ -484,8 +495,11 @@ func (a *FilesAPI) upload(w http.ResponseWriter, r *http.Request, s files.Scope)
 			continue
 		}
 		var up FileUploaded
-		if err == nil {
-			up, err = a.takePart(r.Context(), root, dir, to, part.FileName(), part, s)
+		if err == nil && spool != nil {
+			up, err = stagePart(spool, root, dir, part.FileName(), part, s)
+			part.Close()
+		} else if err == nil {
+			up, err = a.takePart(root, dir, to, part.FileName(), part, s)
 			part.Close()
 		}
 		if err != nil {
@@ -503,6 +517,28 @@ func (a *FilesAPI) upload(w http.ResponseWriter, r *http.Request, s files.Scope)
 	if len(got) == 0 {
 		WriteErr(w, http.StatusBadRequest, "no files in the upload")
 		return
+	}
+	if spool != nil {
+		var off int64
+		for i, f := range got {
+			up, err := a.nodeUpload(r.Context(), root, dir, f.Name, io.NewSectionReader(spool, off, f.Size), s)
+			off += f.Size
+			if err != nil {
+				// The node went away midway: what landed stays, audited and named.
+				landed := make([]string, i)
+				for j, l := range got[:i] {
+					landed[j] = l.Path
+					a.audited(s, root, FileChange{Action: "upload", Path: l.Path, Outcome: "ok; the rest of the upload failed"}, nil)
+				}
+				if i > 0 {
+					err = fmt.Errorf("%w; already written to the node: %s", err, strings.Join(landed, ", "))
+				}
+				a.audited(s, root, FileChange{Action: "upload", Path: dir}, err)
+				writeChangeErr(w, err)
+				return
+			}
+			got[i] = up
+		}
 	}
 	out := FilesUploadResponse{To: to, Files: got}
 	if to == files.UploadBrain {
@@ -534,7 +570,7 @@ func (a *FilesAPI) upload(w http.ResponseWriter, r *http.Request, s files.Scope)
 }
 
 // takePart writes one uploaded file where to says.
-func (a *FilesAPI) takePart(ctx context.Context, root files.Root, dir, to, name string, part io.Reader, s files.Scope) (FileUploaded, error) {
+func (a *FilesAPI) takePart(root files.Root, dir, to, name string, part io.Reader, s files.Scope) (FileUploaded, error) {
 	name = files.SafeName(name)
 	switch {
 	case to == files.UploadBrain:
@@ -543,11 +579,25 @@ func (a *FilesAPI) takePart(ctx context.Context, root files.Root, dir, to, name 
 		}
 		p, n, err := files.CreateIn(a.Inbox(root.Brain), name, part, maxUploadFile)
 		return FileUploaded{Name: path.Base(p), Path: p, Size: n}, err
-	case root.Kind == files.KindNode:
-		return a.nodeUpload(ctx, root, dir, name, part, s)
 	}
 	p, n, err := root.Create(dir, name, part, maxUploadFile, s)
 	return FileUploaded{Name: path.Base(p), Path: p, Size: n}, err
+}
+
+// stagePart checks one file for a node's folder and appends it to spool.
+func stagePart(spool *os.File, root files.Root, dir, name string, part io.Reader, s files.Scope) (FileUploaded, error) {
+	name = files.SafeName(name)
+	if err := root.CanWrite(path.Join(dir, name), s); err != nil {
+		return FileUploaded{}, err
+	}
+	n, err := io.Copy(spool, io.LimitReader(part, maxNodeFileOpen+1))
+	if err != nil {
+		return FileUploaded{}, err
+	}
+	if n > maxNodeFileOpen {
+		return FileUploaded{}, errTooLarge
+	}
+	return FileUploaded{Name: name, Size: n}, nil
 }
 
 // nodeUpload writes a new file into a node's folder: a name not taken.
