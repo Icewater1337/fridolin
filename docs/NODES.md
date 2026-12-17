@@ -2294,6 +2294,10 @@ used to count room (no limit), and an agent runs any command as the
 instance's user, which can read what that user's permissions allow on the
 machine. Use a machine with nothing else on it that matters.
 
+Where OpenShell is installed and ready, the same setup runs each
+instance in an OpenShell sandbox instead, with an enforced network
+allowlist and a memory limit: [FrIDE instances in OpenShell](#fride-instances-in-openshell).
+
 **Never on by default; three keys, all yours.**
 
 1. On the node, once: `fridolin node fride host setup --native --fride-bin
@@ -2340,6 +2344,122 @@ instance's `native_nodes` lacks a native node it would use.
 `fridolin node fride host status` says `Mode: native`. To go back,
 remove the instances (`fridolin node fride instance rm NAME`), then set the
 node up again without `--native`.
+
+### FrIDE instances in OpenShell
+
+On a node set up for [FrIDE instances without a VM](#fride-instances-without-a-vm),
+an instance runs in an [OpenShell](https://github.com/ai-openshell/openshell)
+sandbox instead of as a native FrIDE when OpenShell is installed and
+ready there. It is still no VM: the sandbox is a container under
+OpenShell's supervisor (its `docker` driver). But unlike a native
+instance it gets an **enforced** network allowlist, a memory limit,
+Landlock filesystem rules and git tokens that never enter it. This is a
+pilot (fridolin#1061): Docker Sandboxes stays what macOS and Linux with
+KVM use, and brain runs stay on bwrap and sandbox-exec.
+
+**Requirements.** Linux 6.2 or later (Landlock ABI 3), Docker Engine 28
+or later (or Podman 5), cgroups v2, and OpenShell itself: the `openshell`
+CLI and its gateway running as a systemd user service, at the version
+fridolin was written against, **0.1.13**
+(`nodeagent.TestedOpenShellVersion`; another version is a note in setup
+and `host status`). From 0.1.13 on, OpenShell's own releases no longer
+ship Linux packages or the docker driver: they come from
+<https://github.com/ai-openshell/packages> (`openshell_<version>_<arch>.deb`
+or `.rpm`), which installs the CLI, the gateway and its `openshelld`
+user unit. Then, as the user the node runs as:
+
+```bash
+sudo apt install ./openshell_<version>_amd64.deb     # or dnf, for the .rpm
+systemctl --user edit openshelld                     # add, under [Service]:
+#   Environment=OPENSHELL_TELEMETRY_ENABLED=false
+systemctl --user enable --now openshelld
+sudo loginctl enable-linger "$USER"                  # keep it running without a login
+openshell gateway add https://127.0.0.1:17670 --local --name openshell
+openshell status                                     # status: connected
+```
+
+Telemetry is off everywhere fridolin starts OpenShell: the node runs the
+CLI with `OPENSHELL_TELEMETRY_ENABLED=false`, and the unit above passes it
+to the gateway, which passes it to the sandboxes' supervisors.
+
+**Setup.** The same line as for native instances:
+`fridolin node fride host setup --native --fride-bin PATH --companion FILE`.
+It looks for `openshell` on the PATH; when the gateway answers
+`connected` and the kernel and cgroups qualify, it records OpenShell in
+`fride-host.json` and says so. Otherwise it says why and sets the node up
+natively. `--no-openshell` keeps native instances where OpenShell is ready.
+The choice holds until setup runs again. A start never falls back: an
+instance set up for OpenShell runs sandboxed or does not start (its
+problem names the fix), so a stopped gateway can never put an agent
+outside the sandbox unnoticed. Switching a node between native and
+OpenShell needs its instances removed first, as their homes differ.
+
+The core sees the node as before: `fride_host` with `native` (and now
+`openshell`), so the same approval and `native_nodes` gate it. The
+request reads "in OpenShell sandboxes … with NO VM", the Nodes page
+"OpenShell 0.1.13, no VM", `fridolin node fride host status` says
+`Mode: OpenShell`. Like a sandbox host that built no template, it needs
+the core's published FrIDE template (`fridolin-fride-sandbox`), which the
+gateway pulls with Docker.
+
+**What an instance gets.**
+
+- **Its sandbox**: `openshell sandbox create` from the core's template,
+  with the instance's size as its memory limit (small 3 GB, medium 6 GB,
+  large 12 GB). The image runs as its own user `agent`, with Claude Code
+  pinned and not updating itself; no host folder goes in (no shared
+  caches, no Docker disk, no Docker inside).
+- **Its policy** (`fride-instances/NAME/openshell-policy.yaml` in the
+  state dir, written as JSON): every endpoint has `enforcement: enforce`.
+  OpenShell's default, `audit`, only logs, and a test holds every rule to
+  `enforce`. The hosts are the same list as a microVM instance's (see [What an instance
+  gets](#what-an-instance-gets)): Anthropic's API (full), Go's proxy,
+  npm, Docker Hub and GitHub's download hosts (read-only), the egress the
+  core gives (full), the hosts of its identities. **Push is a grant of
+  the policy**: on `github.com`, git may fetch any repository but
+  `git-receive-pack` only for the instance's own `repos`. On
+  `api.github.com`, everything may be read, but REST writes (issues, pull
+  requests) go only to `/repos/OWNER/REPO/` of those repos. GraphQL
+  (`/graphql`) stays open for `gh`'s pull requests. Every rule applies to
+  any program in the sandbox (`/**`); OpenShell would pin each by hash,
+  which the image's self-contained tools make brittle for now. Each start
+  sets the whole policy again (`openshell policy set --wait`), which
+  OpenShell reloads live; the filesystem part (read-write only
+  the image user's home and `/tmp`, Landlock `hard_requirement`) is fixed when the
+  sandbox is made.
+- **Its tokens as placeholders**: each identity's token becomes an
+  OpenShell provider (`fride-NAME-HOST`, with a profile of fridolin's per
+  host, `fridolin-git-HOST`), made or updated at each start and attached
+  to the sandbox. The token reaches the CLI only in its environment, and
+  the gateway keeps it; the node keeps no copy. Inside, FrIDE and git's
+  credential helper get the placeholder `openshell:resolve:env:FRIDOLIN_GIT_HOST`,
+  which OpenShell's proxy replaces with the token only towards that host
+  (and `api.github.com`; for GitHub also as `GITHUB_TOKEN`/`GH_TOKEN`, so
+  `gh` finds it). The profile allows reading and fetching; pushing is the
+  policy's. Removing the instance deletes its providers.
+- **Its ports**: FrIDE listens on the sandbox's loopback; the serve
+  exec first runs `openshell forward start 127.0.0.1:PORT`, so the node
+  reaches it where it reaches a microVM's. FrIDE's webhook goes to
+  `host.openshell.internal:WEBHOOK`, which the policy allows for that
+  port only.
+- **The Claude login** is in the sandbox, as with Docker Sandboxes ([The
+  Claude login](#the-claude-login)). OpenShell's Claude provider takes
+  an API key only; the subscription token stays visible inside, the
+  owner's accepted trade-off.
+
+**Not yet** (the pilot's open points): the policy advisor's denied
+requests are not yet approval polls; GraphQL writes and the programs are
+not scoped; Codex's ChatGPT login is not offered (no sbx secret store).
+Untested before the first node runs it: whether the gateway's
+`host.openshell.internal` reaches the node's loopback, whether the
+published template's entry point suits OpenShell's supervisor, and the
+wording OpenShell uses for a provider that exists already.
+
+**Rollback.** `fridolin node fride instance rm NAME` for each instance
+(its history is saved as usual), then `fridolin node fride host setup
+--native --no-openshell …` for native instances, or without `--native`
+on a machine with KVM. `systemctl --user disable --now openshelld`
+stops the gateway.
 
 ### Instance work on a node's own FrIDE
 
