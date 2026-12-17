@@ -105,8 +105,8 @@ func TestWorkstationThroughNodes(t *testing.T) {
 	skipWithoutSh(t)
 	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
 	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8767"}}`)
-	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
-	h.AddBrain(manifest.Manifest{ID: "family", Name: "Family", Routing: manifest.Routing{Groups: []string{harnessGroup}}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "family", Name: "Family", Routing: manifest.Routing{Groups: []string{harnessGroup}}})
 	addr := h.StartNodes()
 	folder, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

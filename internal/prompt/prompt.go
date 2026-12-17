@@ -399,6 +399,11 @@ func (in Input) name(sender string) string {
 // sent itself through /send, are "You": a line a script or another brain
 // sent through /send must not read as the brain's own words.
 func OutboundSender(id string, entry history.Entry) string {
+	if entry.Update {
+		e := entry
+		e.Update = false
+		return OutboundSender(id, e) + ", shown in the app's Updates, not in the chat"
+	}
 	switch {
 	case entry.Via == "":
 		return fmt.Sprintf("You (%s)", id)

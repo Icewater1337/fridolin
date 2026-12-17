@@ -10,6 +10,21 @@ for compatibility.
 
 ### Added
 
+- **Updates tab in the app, off WhatsApp.** What runs tell you without
+  being asked no longer goes to your WhatsApp chat but to the app's new
+  **Updates** tab (unread badge, source, time, links to runs and pull
+  requests): scheduled agents' reports and failures, FrIDE's news and
+  "done", node agents' ends, what brains send you through `/send`
+  (progress notes), housekeeping's summaries and the bridge's alerts.
+  Only failures and alerts are pushed, and they also reach WhatsApp while
+  no browser subscribed to the app's pushes (the Android app has none
+  yet). Replies to your messages and questions waiting for your answer
+  stay in the chat. brain.json's new `notifications` (`app`, the default,
+  or `whatsapp`) rolls it back per brain. `/send` takes `alert` and
+  answers `updates: true`; history lines that went to Updates carry
+  `update: true`. A push's notification now reads "Fridolin needs you"
+  and opens Updates.
+
 - **Short questions.** A question to you is one or two short sentences
   (280 characters at most), with buttons for yes/no and A-or-B answers in
   the app's Questions tab; what else the asker said sits behind a collapsed

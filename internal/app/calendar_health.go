@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"github.com/Icewater1337/fridolin/internal/store"
 	"log"
 	"strings"
 	"time"
@@ -54,7 +55,7 @@ func (b *App) calendarGrantBroken(brainID, state string) {
 		return
 	}
 	text := outboundmsg.CalendarGrantBrokenAlert(name, state == google.GrantRevoked)
-	if err := b.outbox.Text(context.Background(), target, text, cfg.MaxChunkSize); err != nil {
+	if err := b.notifyOwner(context.Background(), target, store.Update{Brain: brainID, Kind: updateBridge, Source: "calendar", Text: text, Alert: true}); err != nil {
 		log.Printf("brain %s: telling the owner that its calendar stopped working: %v", brainID, err)
 	}
 }
@@ -75,7 +76,7 @@ func (b *App) hostFileReplaced(paths []string) {
 	for i, p := range paths {
 		files[i] = fsx.Tilde(p, home)
 	}
-	if err := b.outbox.Text(context.Background(), target, outboundmsg.HostFileReplacedAlert(files), cfg.MaxChunkSize); err != nil {
+	if err := b.notifyOwner(context.Background(), target, store.Update{Kind: updateBridge, Source: "core", Text: outboundmsg.HostFileReplacedAlert(files), Alert: true}); err != nil {
 		log.Printf("telling the owner that %s changed on the core's host: %v", strings.Join(files, ", "), err)
 	}
 }

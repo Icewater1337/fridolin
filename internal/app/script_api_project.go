@@ -19,6 +19,7 @@ func (b *App) newScriptAPI() *httpapi.ScriptAPI {
 		SendExternal: func(ctx context.Context, who chat.Principal, jid, text string) (string, error) {
 			return b.pipeline.SendExternal(ctx, who, jid, text)
 		},
+		ToUpdates: b.sendToUpdates,
 		IngestPolicy: func() httpapi.IngestPolicy {
 			cfg := b.cfgs.Get()
 			return httpapi.IngestPolicy{Enabled: cfg.Ingest.Enabled, OwnerChat: ownerChat(cfg)}

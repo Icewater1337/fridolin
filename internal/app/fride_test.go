@@ -95,8 +95,8 @@ func TestFrideThroughNodes(t *testing.T) {
 	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
 	laptopFride, miniFride := testutil.StartFakeFride(t, "api"), testutil.StartFakeFride(t, "api")
 	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"news": "all"}}`)
-	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
-	h.AddBrain(manifest.Manifest{ID: "family", Name: "Family", Routing: manifest.Routing{Groups: []string{harnessGroup}}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "family", Name: "Family", Routing: manifest.Routing{Groups: []string{harnessGroup}}})
 	addr := h.StartNodes()
 	miniFride.SetCanStart(false)
 	h.fakeFrideNode("laptop", addr, laptopFride)
@@ -431,7 +431,7 @@ func TestFrideNewsQuiet(t *testing.T) {
 	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
 	ff := testutil.StartFakeFride(t, "api")
 	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}}`)
-	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
 	addr := h.StartNodes()
 	h.fakeFrideNode("mini", addr, ff)
 
@@ -495,7 +495,7 @@ func TestFrideStallNoticeOnce(t *testing.T) {
 	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
 	ff := testutil.StartFakeFride(t, "api")
 	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"news": "all"}}`)
-	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
 	addr := h.StartNodes()
 	h.fakeFrideNode("mini", addr, ff)
 	if reply := h.coreSays("fix it", step("fride_task", `{"message":"Fix issue","repos":["api"]}`)); !strings.Contains(reply, "as FrIDE #1") {

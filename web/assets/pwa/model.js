@@ -44,7 +44,7 @@ export function runLinks(text) {
 }
 
 /** The app's tabs, in the order the bar shows them; the Android app adds NOTEPIN after them. */
-export const TABS = /** @type {const} */ (['chat', 'runs', 'questions', 'settings']);
+export const TABS = /** @type {const} */ (['chat', 'updates', 'runs', 'questions', 'settings']);
 
 /** The NotePin tab, only inside the Android app (notepin.js). */
 export const NOTEPIN = 'notepin';

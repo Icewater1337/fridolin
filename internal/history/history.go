@@ -201,6 +201,10 @@ type Entry struct {
 	// the brain that sent it), "script" (the scripts token) or "api" (no
 	// token). A brain's own replies have none.
 	Via string `json:"via,omitempty"`
+	// Update marks an "out" line the owner got in the app's Updates tab
+	// instead of the chat (docs/APP.md, "Updates"): the brain's runs see
+	// it, the app's chat does not show it.
+	Update bool `json:"update,omitempty"`
 	// ID is the WhatsApp message's ID for a message from WhatsApp, which an
 	// edit or a deletion of it names (see recordChange).
 	ID string `json:"id,omitempty"`

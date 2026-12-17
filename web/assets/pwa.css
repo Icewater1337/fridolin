@@ -212,6 +212,15 @@ button:disabled { opacity: 0.5; cursor: default; }
 .settled { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-s); background: var(--card); font-size: 14px; }
 .settled-text { flex: 1; min-width: 120px; }
 
+/* Updates */
+.update { display: flex; flex-direction: column; gap: 8px; }
+.update.unread { border-color: color-mix(in srgb, var(--violet) 50%, transparent); }
+.update.alert { border-color: var(--bad); }
+.update-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-links { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; font-size: 14px; }
+.asks-waiting { display: block; font-weight: 600; text-decoration: none; color: inherit; }
+.asks-waiting[hidden] { display: none; }
+
 /* Runs */
 .agent { padding: 0; }
 .agent-head { list-style: none; cursor: pointer; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }

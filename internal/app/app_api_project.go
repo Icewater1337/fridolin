@@ -30,7 +30,7 @@ import (
 // from WhatsApp, and the questions runs ask.
 
 func (b *App) newAppAPI() *httpapi.AppAPI {
-	return &httpapi.AppAPI{Chat: b.appChat, Say: b.appSay, Voice: b.appVoice, Attach: b.appAttach, SayFiles: b.appSayFiles, Media: b.appMedia, Questions: b.appQuestions, Answer: b.appAnswer, PushKey: b.appPushKey, Subscribe: b.appSubscribe}
+	return &httpapi.AppAPI{Chat: b.appChat, Say: b.appSay, Voice: b.appVoice, Attach: b.appAttach, SayFiles: b.appSayFiles, Media: b.appMedia, Questions: b.appQuestions, Answer: b.appAnswer, PushKey: b.appPushKey, Subscribe: b.appSubscribe, Updates: b.appUpdates, ReadUpdates: b.appReadUpdates}
 }
 
 // frideAskPrefix starts the id of a FrIDE thread's question in the app.
@@ -84,6 +84,8 @@ func (b *App) appLine(e history.Entry) (httpapi.AppChatLine, bool) {
 	text, files := appText(e.Text)
 	l := httpapi.AppChatLine{At: e.TS, Text: text, Files: files}
 	switch {
+	case e.Update:
+		return l, false // the Updates tab has it
 	case e.Type == history.In && b.isOwner(e.From):
 		l.Who = "owner"
 	case e.Type == history.Out && e.Via == "":

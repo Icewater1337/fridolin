@@ -25,6 +25,7 @@
   "approvals": "auto",
   "live_session": "owner_dm",
   "presence": false,
+  "notifications": "whatsapp",
   "backup": {
     "enabled": true,
     "exclude": [

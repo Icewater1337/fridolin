@@ -38,7 +38,7 @@ Sign the browser in as for the dashboard (`!dashboard` in WhatsApp, or
 `fridolin open --tailnet`), then open `/app/` on the same address; the
 app shares the dashboard's session. `/app/#login=CODE` signs in directly
 with a code. On a phone, "Add to home screen" installs it; "Notify me of
-questions" in the side panel (wide screens) turns on push.
+questions and alerts" in the side panel (wide screens) turns on push.
 
 The app never stays on its "Fridolin" boot screen: `assets/pwa-boot.js`,
 a classic script that runs before the modules, watches the boot. A module
@@ -64,6 +64,8 @@ polling survives the phone sleeping and Tailscale reconnecting. All under
 | `GET /api/app/questions` | yes | The questions inbox (below). |
 | `POST /api/app/questions/{id}` | yes | `{answer}`: answers a question or decides an approval; the answer goes back to the run that asked. |
 | `GET /api/schedules`, `…/{brain}/{name}/runs`, `…/runs/{run}/log` | existing | The Runs tab. |
+| `GET /api/app/updates?limit=` | yes | The Updates tab (below): the newest updates (100 by default, 500 at most), newest first, and how many are unread. |
+| `POST /api/app/updates/read` | yes | `{upto}`: every update up to that id is read. |
 | `GET /api/app/push`, `POST /api/app/push` | yes | The VAPID public key; stores the browser's push subscription. |
 
 **Same conversation as WhatsApp.** A brain run is `claude -p` with a prompt
@@ -107,13 +109,58 @@ they do today, and the app shows them too; an answer in either place
 settles the ask once (`decide` refuses a second). A setting to stop
 mirroring comes once the app has push; the owner decides its default.
 
+## Updates
+
+What runs and the bridge tell the owner without being asked goes to the
+**Updates** tab (#1062), not into the chat: the chat is the direct
+back-and-forth only. Each update names its source (the scheduled agent,
+`FrIDE #N`, the node agent session, the brain, housekeeping), when it
+came, its text, and links: the Runs tab for a scheduled agent, and the
+pull requests and issues its text names. The tab's badge counts the
+unread ones; opening the tab reads them. They are kept in bridge.db's
+`updates` table, the newest 500.
+
+| What | Where it goes |
+| --- | --- |
+| A brain's reply to what the owner wrote (WhatsApp DM, the app's chat, Plaud voice) | the chat, as before |
+| Questions and approvals waiting for the owner (`ask_user`, `request_approval`, FrIDE's questions, node agents' questions and approval polls, errands' drafts and notices, a `/send` that asks for a one-time code) | the chat or the Questions tab, as before; answers route back as before |
+| A scheduled agent's report | Updates |
+| A scheduled agent's failure | Updates, as an alert |
+| FrIDE's news about a thread (started, merged, "done", queued, moved) | Updates |
+| FrIDE's failures, a FrIDE node without its Claude login | Updates, as an alert |
+| A node agent session's end | Updates (as an alert when it failed) |
+| What a brain's run sends the owner's chat through `/send` (progress notes, "closed 3 FrIDE threads") | Updates; as an alert with `"alert": true` ("icebase offline") |
+| Housekeeping's summary and stop results | Updates (as an alert when something is left it cannot fix) |
+| A brain's calendar that stopped working, files replaced on the core's host | Updates, as an alert |
+| What a script sends through `/send` (scripts token or none), anything for a group or another person | WhatsApp, as before |
+
+An alert is pushed (below); a routine update is not. While no browser
+subscribed to the app's pushes (`core/app-push.json` has none, as in the
+Android app, which has no Web Push), an alert also goes to WhatsApp, so
+that a failure is never heard of nowhere.
+
+**The switch.** brain.json's `notifications` decides per brain: `app`
+(the default, also when unset) or `whatsapp`, which sends it all to the
+owner's WhatsApp chat as before. The bridge's own news follows the brain
+that takes the owner's DMs. Only news for the owner's own direct chat is
+rerouted; a brain whose news goes to a group is not affected.
+
+**What runs see.** An update a brain's work produced is still recorded in
+that brain's history, marked `"update": true`, so its next run knows what
+the owner was told (as "…, shown in the app's Updates, not in the
+chat"); the app's chat leaves such lines out. A scheduled run's message
+says its report goes to the owner's Updates tab.
+
 ## Notifications
 
 **Web Push** (RFC 8030) with VAPID keys kept in the data dir, and no
 payload. The core sends an empty push to the browser's push service (FCM
 for Chrome on Android, Apple's for an installed iPhone app, Mozilla's for
-Firefox); the service worker then shows "Fridolin has a new question" and
-opens the Questions tab, which loads the question over the tailnet.
+Firefox) when a run asks something or an alert lands in Updates; the
+service worker then shows "Fridolin needs you" and opens the Updates tab,
+which names the questions waiting on top and loads everything over the
+tailnet. An empty push cannot say which of the two it is, and the service
+worker cannot read the session's binding to ask, so one text serves both.
 
 Why this, and not ntfy or FCM directly:
 

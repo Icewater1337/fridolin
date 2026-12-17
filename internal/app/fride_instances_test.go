@@ -377,7 +377,7 @@ func TestFrideInstanceWaits(t *testing.T) {
 	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
 	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"instances": {
 		"work": {"memory_mb": 8192}, "site": {"nodes": ["mini"]}}}}`)
-	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
 	addr := h.StartNodes()
 	mini := h.fakeHostNode("mini", addr, 16384, 10144, 6144)
 	mini.mu.Lock()
@@ -499,7 +499,7 @@ func TestFrideInstanceTemplate(t *testing.T) {
 	optionsOf(t).waits.frideRetry = 100 * time.Millisecond
 	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
 	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"instances": {"work": {"nodes": ["mini"]}}}}`)
-	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
 	addr := h.StartNodes()
 	mini := h.fakeHostNode("mini", addr, 32768, 16000, 6144)
 	mini.mu.Lock()
@@ -557,7 +557,7 @@ func TestFrideInstanceNoClaudeLogin(t *testing.T) {
 	optionsOf(t).waits.frideRetry = 100 * time.Millisecond
 	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
 	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8766"}, "fride": {"instances": {"site": {}, "docs": {}}}}`)
-	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
 	addr := h.StartNodes()
 	const why = "no Claude token is stored for FrIDE's agents; there: fridolin node secrets set claude.oauth.token, with the token claude setup-token prints"
 	ice := h.fakeHostNode("ice", addr, 65536, 40000, 6144)
@@ -966,7 +966,7 @@ func TestFrideInstanceCompanionFallback(t *testing.T) {
 		"fridolin": {"repos": ["https://github.com/example/fridolin.git"], "companion_nodes": ["netcup"]},
 		"small": {"repos": ["https://github.com/example/fridolin.git"], "companion_nodes": ["netcup"], "memory_mb": 2048},
 		"strict": {"repos": ["https://github.com/example/fridolin.git"]}}}}`)
-	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
 	addr := h.StartNodes()
 	// 2048 MB beyond its reserve: room for small only.
 	mini := h.fakeHostNode("mini", addr, 16384, 8192, 6144)

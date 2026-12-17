@@ -78,6 +78,12 @@ type Manifest struct {
 	// takes as read there; nil or true leaves it to whatsapp.presence.
 	Presence *bool `json:"presence,omitempty"`
 
+	// Notifications is where what the brain's runs tell the owner unasked
+	// goes (docs/APP.md, "Updates"): NotificationsApp, the default, to the
+	// app's Updates tab; NotificationsWhatsApp to the owner's WhatsApp
+	// chat, as before. Replies to what the owner wrote stay in the chat.
+	Notifications string `json:"notifications,omitempty"`
+
 	Backup Backup `json:"backup"`
 
 	// Calendar is the Google account this brain signed in with and the
@@ -629,6 +635,9 @@ func (m *Manifest) Validate() error {
 	if !ValidApprovals(m.Approvals) {
 		return fmt.Errorf("brain %q: approvals %q must be %q or %q", m.ID, m.Approvals, ApprovalsAsk, ApprovalsAuto)
 	}
+	if !ValidNotifications(m.Notifications) {
+		return fmt.Errorf("brain %q: notifications %q must be %q or %q", m.ID, m.Notifications, NotificationsApp, NotificationsWhatsApp)
+	}
 	if !ValidLiveSession(m.LiveSession) {
 		return fmt.Errorf("brain %q: live_session %q must be %q or %q", m.ID, m.LiveSession, LiveSessionOff, LiveSessionOwnerDM)
 	}
@@ -1073,6 +1082,27 @@ const (
 
 // validApprovals are the values brain.json may give approvals.
 var validApprovals = map[string]bool{"": true, ApprovalsAsk: true, ApprovalsAuto: true}
+
+// Where a brain's unasked news goes: Manifest.Notifications.
+const (
+	// NotificationsApp, the default, puts it in the app's Updates tab.
+	NotificationsApp = "app"
+	// NotificationsWhatsApp sends it to the owner's WhatsApp chat.
+	NotificationsWhatsApp = "whatsapp"
+)
+
+// validNotifications are the values brain.json may give notifications.
+var validNotifications = map[string]bool{"": true, NotificationsApp: true, NotificationsWhatsApp: true}
+
+// ValidNotifications reports whether mode is a supported notifications setting.
+func ValidNotifications(mode string) bool { return validNotifications[mode] }
+
+// NotificationsModes returns the accepted settings, including the unset value.
+func NotificationsModes() []string { return slices.Sorted(maps.Keys(validNotifications)) }
+
+// NotifiesInApp reports whether the brain's unasked news goes to the
+// app's Updates tab rather than WhatsApp.
+func (m Manifest) NotifiesInApp() bool { return m.Notifications != NotificationsWhatsApp }
 
 // Whether a brain keeps a live Claude Code session: Manifest.LiveSession.
 const (

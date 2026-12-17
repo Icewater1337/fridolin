@@ -10,6 +10,7 @@ import { runTone, runLinks, tabOf, recordingType, inAndroidApp, PLAUD_LINK, TABS
 import { keyBytes, pushButton } from '../assets/pwa/push.js';
 import { THEMES, themeId, DEFAULT_THEME } from '../assets/pwa/themes.js';
 import { questionsView } from '../assets/pwa/questions.js';
+import { updatesView } from '../assets/pwa/updates.js';
 import { chatView } from '../assets/pwa/chat.js';
 import { notepinView } from '../assets/pwa/notepin.js';
 import { settingsView, updateBanner, UPDATES_HASH } from '../assets/pwa/settings.js';
@@ -123,6 +124,46 @@ test('the Questions tab shows each open ask with its controls, and sends the ans
   assert.deepEqual(calls.filter((c) => c.method === 'POST').at(-1), { ...calls.filter((c) => c.method === 'POST').at(-1), path: '/api/app/questions/a1', body: { answer: 'deny' } });
 });
 
+test('the Updates tab lists what nobody asked for, newest first, links it, and marks it read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  installDom();
+  noConsoleErrors(t);
+  const at = '2026-12-09T09:00:00Z';
+  let bridge = {
+    unread: 2,
+    items: [
+      { id: 2, kind: 'fride', source: 'FrIDE #7', brain: 'core', text: 'Done: https://github.com/you/fridolin/pull/12', link: '', alert: false, read: false, at },
+      { id: 1, kind: 'agent', source: 'fix-bugs', brain: 'core', text: '<b>failed</b>', link: '#runs', alert: true, read: false, at },
+    ],
+  };
+  const calls = serve(t, (path, init) => {
+    if (init.method === 'POST') {
+      bridge = { unread: 0, items: bridge.items.map((x) => ({ ...x, read: true })) };
+      return { status: 'read' };
+    }
+    if (path.startsWith('/api/app/updates')) return bridge;
+    if (path === '/api/app/questions') return { open: [{ id: 'q1', kind: 'question', source: 'brain main', text: 'Tea?', options: [], status: 'pending', asked: at }], answered: [] };
+    return {};
+  });
+  const root = h('div');
+  document.body.append(root);
+  const stop = updatesView(root);
+  t.after(stop);
+  await settle();
+
+  const cards = root.querySelectorAll('article.update');
+  assert.equal(cards.length, 2);
+  assert.match(cards[0].textContent, /FrIDE #7/);
+  assert.ok(cards[0].querySelectorAll('a').some((a) => a.getAttribute('href') === 'https://github.com/you/fridolin/pull/12'), 'the PR is linked');
+  assert.ok(cards[1].classList.contains('alert'), 'an alert stands out');
+  assert.ok(cards[1].querySelectorAll('a').some((a) => a.getAttribute('href') === '#runs'), 'a run links to Runs');
+  assert.match(cards[1].textContent, /<b>failed<\/b>/, 'text stays text');
+  const read = calls.find((c) => c.method === 'POST');
+  assert.equal(read.path, '/api/app/updates/read');
+  assert.deepEqual(read.body, { upto: 2 });
+  assert.match(root.textContent, /questions? waits? for you/, 'a push opens this tab, so waiting questions are named');
+});
+
 test('after a 401 the app shows one sign-in form, its polls wait behind it, and signing in brings the shell back', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const document = installDom();
@@ -142,6 +183,7 @@ test('after a 401 the app shows one sign-in form, its polls wait behind it, and 
     if (path === '/api/login') { signedIn = true; return { binding: 'b' }; }
     if (!signedIn) return { status: 401, body: { error: 'unauthorized' } };
     if (path === '/api/app/questions') return { open: [], answered: [] };
+    if (path.startsWith('/api/app/updates')) return { items: [], unread: 0 };
     return path.startsWith('/api/app/chat') ? { lines: [] } : { agents: [] };
   });
   await import('../assets/pwa/main.js');

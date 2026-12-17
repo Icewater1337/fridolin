@@ -203,7 +203,7 @@ func TestSchedulerFires(t *testing.T) {
 	// Three days ahead, so the intent's tick two hours on never reaches it,
 	// whatever day and hour the test runs.
 	when := "weekly " + strings.ToLower(now.AddDate(0, 0, 3).Weekday().String()[:3]) + " 18:00"
-	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true, Groups: []string{harnessGroup}}, Memory: &manifest.Memory{Consolidate: when}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true, Groups: []string{harnessGroup}}, Memory: &manifest.Memory{Consolidate: when}})
 	b := h.b
 	in, err := intent.Compile(intent.Request{Text: "Remind the owner to call the dentist", When: now.Add(time.Hour).Format("2006-01-02T15:04")}, harnessDM, "15551234567", now, time.Local)
 	if err != nil {

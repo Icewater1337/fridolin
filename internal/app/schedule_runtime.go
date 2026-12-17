@@ -476,7 +476,7 @@ func (a *agents) startBrainRun(br *brainruntime.Brain, ar *agentRun) error {
 		report = manifest.ReportWorth
 	}
 	msg := sched.Message(sched.Task{
-		Agent: s.Name, When: s.When, Trigger: ar.run.Trigger, Report: report, Chat: chatLabel(ar.chat),
+		Agent: s.Name, When: s.When, Trigger: ar.run.Trigger, Report: report, Chat: a.reportLabel(br.ID(), ar.chat),
 		Preapproved: s.Preapproved, Text: text, Fride: strings.Join(ar.fride, "\n\n"), GateData: ar.gateData,
 	})
 	id := ar.run.ID
@@ -504,6 +504,15 @@ func (a *agents) startBrainRun(br *brainruntime.Brain, ar *agentRun) error {
 		return fmt.Errorf("the brain did not take the run: %w", err)
 	}
 	return nil
+}
+
+// reportLabel names where brain's agent reporting to jid is heard, in
+// its run's message: the app's Updates when toUpdates takes it there.
+func (a *agents) reportLabel(brain, jid string) string {
+	if a.b.updatesFor(jid, brain) {
+		return "the owner's Updates tab in the Fridolin app"
+	}
+	return chatLabel(jid)
 }
 
 // chatLabel names a chat in a run's message.
@@ -654,6 +663,11 @@ func (a *agents) deliver(ar *agentRun, brain, text string) {
 		return
 	}
 	a.sending(ar)
+	if a.b.toUpdates(context.Background(), ar.chat, store.Update{Brain: brain, Kind: updateAgent, Source: ar.agent.Name, Text: text, Link: updateRunsLink}) {
+		ar.run.Sent, ar.run.SentTo = true, sentToUpdates
+		ar.log.Line("Sent to " + sentToUpdates)
+		return
+	}
 	if err := a.b.pipeline.Reply(context.Background(), brain, ar.chat, text, a.b.cfgs.Get().MaxChunkSize); err != nil {
 		log.Printf("brain %s: scheduled agent %s: sending its result: %v", brain, ar.agent.Name, err)
 		ar.log.Line("The result could not be sent: " + err.Error())
@@ -704,7 +718,9 @@ func (a *agents) complete(ar *agentRun, status, result, why string, usage claude
 	r.CostUSD, r.InputTokens, r.OutputTokens = usage.CostUSD, usage.InputTokens, usage.OutputTokens
 	if notice != "" {
 		a.sending(ar)
-		if err := a.b.pipeline.Notice(context.Background(), ar.chat, notice); err != nil {
+		if a.b.toUpdates(context.Background(), ar.chat, store.Update{Brain: r.Brain, Kind: updateAgent, Source: r.Agent, Text: notice, Link: updateRunsLink, Alert: true}) {
+			r.Sent, r.SentTo = true, sentToUpdates
+		} else if err := a.b.pipeline.Notice(context.Background(), ar.chat, notice); err != nil {
 			log.Printf("brain %s: scheduled agent %s: telling the chat it failed: %v", r.Brain, r.Agent, err)
 		} else {
 			r.Sent, r.SentTo = true, ar.chat

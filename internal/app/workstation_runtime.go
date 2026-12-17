@@ -291,23 +291,28 @@ func (w *workRuntime) relay(a *workAgent, s nodeproto.AgentSession) {
 	default:
 		return
 	}
-	w.say(a, outboundmsg.NodeAgentNewsMessage(news))
+	w.say(a, outboundmsg.NodeAgentNewsMessage(news), s.Finished(), s.State == nodeproto.AgentFailed)
 }
 
 // say sends text to the session's chat and records it in its brain's
-// history, so its next run sees what the session asked or did.
-func (w *workRuntime) say(a *workAgent, text string) {
+// history, so its next run sees what the session asked or did. The end
+// of a session (ended) goes to the app's Updates instead (toUpdates),
+// pushed when it failed; a question stays in the chat, which answers it.
+func (w *workRuntime) say(a *workAgent, text string, ended, failed bool) {
 	if a.Chat == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := w.b.wa.SendChunked(ctx, a.Chat, text); err != nil {
-		log.Printf("workstation: telling %s about Agent #%d: %v", a.Chat, a.N, err)
-		return
+	update := ended && w.b.toUpdates(ctx, a.Chat, store.Update{Brain: a.Brain, Kind: updateNodeAgent, Source: fmt.Sprintf("Agent #%d on %s", a.N, w.nodeName(a.Node)), Text: text, Alert: failed})
+	if !update {
+		if err := w.b.wa.SendChunked(ctx, a.Chat, text); err != nil {
+			log.Printf("workstation: telling %s about Agent #%d: %v", a.Chat, a.N, err)
+			return
+		}
 	}
 	if br := w.b.brainMgr.Get(a.Brain); br != nil {
-		br.AppendEntry(history.Entry{From: "node-agent", Chat: a.Chat, Text: text, Type: history.Out, Via: "node-agent"})
+		br.AppendEntry(history.Entry{From: "node-agent", Chat: a.Chat, Text: text, Type: history.Out, Via: "node-agent", Update: update})
 	}
 }
 

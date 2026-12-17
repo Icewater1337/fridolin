@@ -785,7 +785,7 @@ func TestLiveSessionReady(t *testing.T) {
 func TestScheduledReportInTheSessionsChatEndsIt(t *testing.T) {
 	t.Parallel()
 	fakeRuns(t)
-	h, _ := liveHarness(t, manifest.LiveSessionOwnerDM, nil)
+	h, _ := liveHarnessOf(t, manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, LiveSession: manifest.LiveSessionOwnerDM, Notifications: manifest.NotificationsWhatsApp}, nil)
 	if w := h.Do("PUT", "/api/schedules/main/inbox", map[string]any{"when": "every 6h", "prompt": "Check the inbox folder.", "report": "worth"}); w.Code != 200 {
 		t.Fatalf("PUT: %d", w.Code)
 	}

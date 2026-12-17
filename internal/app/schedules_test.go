@@ -111,7 +111,7 @@ func TestScheduledAgentsThroughTheAPI(t *testing.T) {
 	t.Parallel()
 	runs := fakeRuns(t)
 	h := newHarness(t, "")
-	dir := h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
+	dir := h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
 
 	put := func(name string, s any) *int {
 		w := h.Do("PUT", "/api/schedules/main/"+name, s)
@@ -433,7 +433,7 @@ func TestScheduledAgentSecretsAndFailures(t *testing.T) {
 	setenv(t, "FRIDOLIN_GITHUB_TOKEN", "tok-for-tests")
 	setenv(t, "FRIDOLIN_FAKE_ENV", "GH_CONFIG_DIR")
 	h := newHarness(t, "")
-	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
 		{Name: "review", When: "daily 03:00", Template: "code-review-bugs", Vars: map[string]string{"repos": "you/fridolin"}, GitHub: &chat.GitHubGrant{Repos: []string{"you/fridolin"}, Permissions: map[string]string{"issues": "write", "contents": "read"}}, Report: manifest.ReportAlways, Risk: "irreversible", Preapproved: []string{"file issues on you/fridolin"}},
 		{Name: "scrape", When: "daily 21:00", Command: &manifest.ScheduleCommand{Node: "laptop", Argv: []string{"/Users/you/bin/scrape.sh"}}},
 	}})
@@ -630,7 +630,7 @@ func TestScheduledAgentsOwnEffortAndTimeout(t *testing.T) {
 func TestDashboardReportAgents(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, `{"selfheal":{"mode":"off"}}`)
-	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
+	h.AddBrain(manifest.Manifest{Notifications: manifest.NotificationsWhatsApp, ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
 	if w := h.Do("PUT", "/api/schedules/main/scout", map[string]any{"when": "every 6h", "prompt": "Scout the repos.", "report": "dashboard"}); w.Code != http.StatusOK {
 		t.Fatalf("PUT: %d %s", w.Code, w.Body.String())
 	}

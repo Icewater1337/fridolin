@@ -10,7 +10,8 @@
       "required": ["status"],
       "properties": {
         "status": {"const": "sent"},
-        "otp_request": {"type": "string", "minLength": 1, "description": "For a message that asks for a one-time code the OTP guard would catch: an id, which the hand-off of the code repeats."}
+        "otp_request": {"type": "string", "minLength": 1, "description": "For a message that asks for a one-time code the OTP guard would catch: an id, which the hand-off of the code repeats."},
+        "updates": {"const": true, "description": "The message went to the Fridolin app's Updates tab instead of the owner's WhatsApp chat (a brain's run writing to the owner, whose brain.json notifications is app)."}
       }
     },
     "error": {
