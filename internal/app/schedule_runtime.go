@@ -665,6 +665,7 @@ func (a *agents) deliver(ar *agentRun, brain, text string) {
 	a.sending(ar)
 	if a.b.toUpdates(context.Background(), ar.chat, store.Update{Brain: brain, Kind: updateAgent, Source: ar.agent.Name, Text: text, Link: updateRunsLink}) {
 		ar.run.Sent, ar.run.SentTo = true, sentToUpdates
+		a.toldInUpdates(brain, ar.chat, text)
 		ar.log.Line("Sent to " + sentToUpdates)
 		return
 	}
@@ -676,6 +677,16 @@ func (a *agents) deliver(ar *agentRun, brain, text string) {
 	ar.run.Sent, ar.run.SentTo = true, ar.chat
 	a.b.live.endIfAnswersInChat(brain, ar.chat)
 	ar.log.Line("Sent to " + ar.chat)
+}
+
+// toldInUpdates records text, which went to the app's Updates for chat,
+// in brain's history, as the outbox does for what reaches the chat: its
+// next run, and a live session in that chat, know what the owner was told.
+func (a *agents) toldInUpdates(brain, chat, text string) {
+	if br := a.b.brainMgr.Get(brain); br != nil {
+		br.AppendEntry(history.Entry{From: brain, Chat: chat, Text: text, Type: history.Out, Update: true})
+	}
+	a.b.live.endIfAnswersInChat(brain, chat)
 }
 
 // sending records, before ar's result or failure goes to its chat, that
@@ -720,6 +731,7 @@ func (a *agents) complete(ar *agentRun, status, result, why string, usage claude
 		a.sending(ar)
 		if a.b.toUpdates(context.Background(), ar.chat, store.Update{Brain: r.Brain, Kind: updateAgent, Source: r.Agent, Text: notice, Link: updateRunsLink, Alert: true}) {
 			r.Sent, r.SentTo = true, sentToUpdates
+			a.toldInUpdates(r.Brain, ar.chat, notice)
 		} else if err := a.b.pipeline.Notice(context.Background(), ar.chat, notice); err != nil {
 			log.Printf("brain %s: scheduled agent %s: telling the chat it failed: %v", r.Brain, r.Agent, err)
 		} else {
