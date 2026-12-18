@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"encoding/json"
@@ -139,7 +140,7 @@ func (b *App) notifyApp() {
 	defer cancel()
 	kept := f.Subscriptions[:0:0]
 	for _, s := range f.Subscriptions {
-		err := webpush.Send(ctx, appPushClient, k, s, appPushSubject, appPushTTL, time.Now())
+		err := webpush.Send(ctx, cmp.Or(b.hooks.appPush, appPushClient), k, s, appPushSubject, appPushTTL, time.Now())
 		if errors.Is(err, webpush.ErrGone) {
 			continue
 		}
