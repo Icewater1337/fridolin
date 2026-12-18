@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Icewater1337/fridolin/internal/history"
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	"github.com/Icewater1337/fridolin/internal/sched"
 )
@@ -36,6 +37,10 @@ func TestUpdatesTakeWhatNobodyAsked(t *testing.T) {
 	}
 	if sent := h.SentTo(harnessDM); len(sent) != 0 {
 		t.Errorf("the report went to WhatsApp: %q", sent)
+	}
+	// Its brain's history records it once, as an update (#1082).
+	if told := h.toldInUpdates("main", u.Text); told != 1 {
+		t.Errorf("the brain's history has the report %d times as an update, want once", told)
 	}
 	if p := runs()[len(runs())-1].Prompt; !strings.Contains(p, "the owner's Updates tab in the Fridolin app") {
 		t.Errorf("the run is not told where its report goes:\n%s", p)
@@ -83,6 +88,54 @@ func TestUpdatesTakeWhatNobodyAsked(t *testing.T) {
 	if after := h.Updates(); after.Unread != 0 || !after.Items[2].Read {
 		t.Errorf("after reading: %+v", after)
 	}
+}
+
+// A failure notice that goes to Updates alone, as a browser subscribed
+// to the app's pushes, is recorded in the brain's history once, as an
+// update (#1082).
+func TestUpdatesFailureNoticeInHistory(t *testing.T) {
+	t.Parallel()
+	optionsOf(t).hooks.appPush = &http.Client{Transport: pushAccepted{}}
+	h := newHarness(t, "")
+	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
+		{Name: "scrape", When: "daily 21:00", Command: &manifest.ScheduleCommand{Node: "laptop", Argv: []string{"/Users/you/bin/scrape.sh"}}},
+	}})
+	sub := map[string]any{"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": map[string]string{"p256dh": "x", "auth": "y"}}
+	if w := h.Do("POST", "/api/app/push", sub); w.Code != http.StatusOK {
+		t.Fatalf("subscribe: %d %s", w.Code, w.Body.String())
+	}
+	if w := h.Do("POST", "/api/schedules/main/scrape/run", nil); w.Code != http.StatusOK {
+		t.Fatalf("run: %d %s", w.Code, w.Body.String())
+	}
+	if r := h.waitRunEnded("main", "scrape", 1); !r.Sent || r.SentTo != sentToUpdates {
+		t.Errorf("the run: %+v", r)
+	}
+	u := h.WaitUpdate("Scheduled agent *scrape* (brain main) failed")
+	if sent := h.SentTo(harnessDM); len(sent) != 0 {
+		t.Errorf("the notice went to WhatsApp: %q", sent)
+	}
+	if told := h.toldInUpdates("main", u.Text); told != 1 {
+		t.Errorf("the brain's history has the notice %d times as an update, want once", told)
+	}
+}
+
+// toldInUpdates is how often brain's history of the harness's DM has
+// text, as an update sent to the owner.
+func (h *harness) toldInUpdates(brain, text string) int {
+	n := 0
+	for _, e := range h.b.brainMgr.Get(brain).Backlog(harnessDM, 100) {
+		if e.Text == text && e.Type == history.Out && e.Update {
+			n++
+		}
+	}
+	return n
+}
+
+// pushAccepted is a push service that takes every push.
+type pushAccepted struct{}
+
+func (pushAccepted) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody}, nil
 }
 
 // notifications "whatsapp" rolls it back: the brain's news goes to the
