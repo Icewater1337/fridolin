@@ -182,6 +182,9 @@ type testHooks struct {
 	// gitlab is the client the GitLab check goes out with: tests hand in
 	// one that trusts their fake GitLab's certificate.
 	gitlab *http.Client
+	// appPush is the client the app's pushes go out with: tests hand in
+	// one that reaches no push service.
+	appPush *http.Client
 	// errandRun answers an errand's run in place of the model: tests
 	// hand in what it says.
 	errandRun func(errand.Errand) (string, error)
