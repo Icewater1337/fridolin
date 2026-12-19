@@ -298,18 +298,40 @@ func (r *Registry) saveLocked() error {
 	return nil
 }
 
-// update runs fn on the registry as on disk now and saves it when fn
-// returns nil.
+// update runs fn on a copy of the registry as on disk now and, when fn
+// returns nil, saves it; only a successful save puts the copy in effect,
+// so a failed one leaves memory as it was (#1089).
 func (r *Registry) update(fn func(f *registryFile) error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.load(); err != nil {
 		return err
 	}
-	if err := fn(&r.file); err != nil {
+	f, err := r.file.clone()
+	if err != nil {
 		return err
 	}
-	return r.saveLocked()
+	if err := fn(&f); err != nil {
+		return err
+	}
+	old := r.file
+	r.file = f
+	if err := r.saveLocked(); err != nil {
+		r.file = old
+		return err
+	}
+	return nil
+}
+
+// clone deep-copies f through JSON, as on disk: fn on it cannot reach the
+// live nodes through shared pointers, maps or slices.
+func (f *registryFile) clone() (registryFile, error) {
+	var c registryFile
+	data, err := json.Marshal(f)
+	if err == nil {
+		err = json.Unmarshal(data, &c)
+	}
+	return c, err
 }
 
 func (f *registryFile) find(id string) *Node {

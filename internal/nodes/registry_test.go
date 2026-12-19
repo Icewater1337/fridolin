@@ -505,3 +505,80 @@ func TestResolveIn(t *testing.T) {
 		}
 	}
 }
+
+// A failed save leaves the registry as it was (#1089): the change is not
+// in effect in memory, and a later save does not write it after all.
+func TestFailedSaveLeavesRegistryUnchanged(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only folder")
+	}
+	dir := t.TempDir()
+	r, err := OpenRegistry(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := r.NewJoinCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := r.Hello(hello(t, code, nodeproto.Capabilities{Host: true}), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err = r.NewJoinCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := r.Hello(hello(t, code, nodeproto.Capabilities{}), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ApproveDevice(approved.ID); err != nil {
+		t.Fatal(err)
+	}
+	code, _, err = r.NewJoinCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if _, err := r.ApproveDevice(pending.ID); err == nil {
+		t.Fatal("approving in a read-only folder saved")
+	}
+	if _, err := r.Revoke(approved.ID); err == nil {
+		t.Fatal("revoking in a read-only folder saved")
+	}
+	if _, err := r.Hello(hello(t, code, nodeproto.Capabilities{}), "a"); err == nil {
+		t.Fatal("a hello in a read-only folder saved")
+	}
+	check := func(when string) {
+		t.Helper()
+		if n, err := r.Get(pending.ID); err != nil || n.Device != nodeproto.DevicePending {
+			t.Fatalf("%s: the pending node is %+v, %v", when, n, err)
+		}
+		if n, err := r.Get(approved.ID); err != nil || n.Device != nodeproto.DeviceApproved {
+			t.Fatalf("%s: the approved node is %+v, %v", when, n, err)
+		}
+		if ok, err := r.JoinCodeValid(code); err != nil || !ok {
+			t.Fatalf("%s: the join code is spent: %v %v", when, ok, err)
+		}
+	}
+	check("after the failed saves")
+
+	// Write access back: a heartbeat save writes none of it.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Seen(pending.ID, nodeproto.HostStats{}, true); err != nil {
+		t.Fatal(err)
+	}
+	r2, err := OpenRegistry(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = r2
+	check("on disk after a heartbeat")
+}
