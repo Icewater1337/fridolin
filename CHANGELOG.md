@@ -10,6 +10,17 @@ for compatibility.
 
 ### Added
 
+- **FrIDE instances in OpenShell (pilot).** On a Linux node without
+  virtualization, `fridolin node fride host setup --native` now runs each
+  FrIDE instance in an OpenShell sandbox when OpenShell 0.1.13 is
+  installed and its gateway is connected (Linux 6.2+, Docker 28+, cgroups
+  v2): an enforced network allowlist, git push only to the instance's own
+  repositories, its size as a memory limit and git tokens as
+  placeholders, where a native instance had none of these. Without
+  OpenShell, or with `--no-openshell`, instances run natively as before.
+  The core still asks for the native approval and `native_nodes`
+  (docs/NODES.md, "FrIDE instances in OpenShell").
+
 - **Updates tab in the app, off WhatsApp.** What runs tell you without
   being asked no longer goes to your WhatsApp chat but to the app's new
   **Updates** tab (unread badge, source, time, links to runs and pull

@@ -20,8 +20,9 @@ func (a *Agent) sbx() sbxDriver {
 		return a.SandboxDriver
 	}
 	if a.Dir != "" {
-		if h, _ := LoadFrideHost(a.Dir); h != nil && h.Native {
-			return nativeDriver{dir: a.Dir, fride: h.FrideBin}
+		h, _ := LoadFrideHost(a.Dir)
+		if d := h.driver(a.Dir, nil); d != nil {
+			return d
 		}
 	}
 	if a.SandboxSbx == "" && !sbxInSession() {
