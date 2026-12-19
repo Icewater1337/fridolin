@@ -838,8 +838,22 @@ func (i *frideInstances) stop(ctx context.Context, name, by, why string, force b
 		if len(where) == 0 {
 			return fmt.Sprintf("Stopped no copy of the FrIDE instance %s: each holds open threads, on %s. To stop one, name its node, with force=true.", name, strings.Join(left, "; ")), nil
 		}
-	} else if ts := held(where[0]); len(ts) > 0 && !force {
-		return "", apperr.New(apperr.Conflict, fmt.Sprintf("the FrIDE instance %s has open threads (%s): close them first (fride_close), or stop it anyway, which interrupts their work", name, threadList(ts)))
+	} else if !force {
+		// Every copy the node keeps (names may collide, #1090): any one
+		// holding threads refuses the whole stop.
+		var busy []string
+		for _, w := range where {
+			if ts := held(w); len(ts) == 0 {
+				continue
+			} else if len(where) == 1 {
+				busy = append(busy, threadList(ts))
+			} else {
+				busy = append(busy, threadList(ts)+" on "+w.v.Name)
+			}
+		}
+		if len(busy) > 0 {
+			return "", apperr.New(apperr.Conflict, fmt.Sprintf("the FrIDE instance %s has open threads (%s): close them first (fride_close), or stop it anyway, which interrupts their work", name, strings.Join(busy, "; ")))
+		}
 	}
 	var on []string
 	for _, w := range where {
