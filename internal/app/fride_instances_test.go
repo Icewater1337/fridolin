@@ -760,13 +760,19 @@ func TestFrideInstanceCoreLogin(t *testing.T) {
 // FrIDE #1 on the copy that locate does not name: its task is there.
 func twoCopies(t *testing.T) (h *harness, held, other *fakeHost) {
 	t.Helper()
+	return twoCopiesOn(t, "alpha", "bravo")
+}
+
+// twoCopiesOn is twoCopies on nodes with these names.
+func twoCopiesOn(t *testing.T, nameA, nameB string) (h *harness, held, other *fakeHost) {
+	t.Helper()
 	optionsOf(t).waits.frideRetry = time.Hour
 	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
 	h = newServedHarness(t, frideInstancesConfig)
 	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
 	addr := h.StartNodes()
-	a := h.fakeHostNode("alpha", addr, 32768, 16000, 6144)
-	b := h.fakeHostNode("bravo", addr, 32768, 16000, 6144)
+	a := h.fakeHostNode(nameA, addr, 32768, 16000, 6144)
+	b := h.fakeHostNode(nameB, addr, 32768, 16000, 6144)
 	a.setNoLogin("", map[string]string{"fridolin": ""})
 	b.setNoLogin("", map[string]string{"fridolin": ""})
 	h.WaitFor("both copies running", func() bool {
@@ -832,6 +838,22 @@ func TestFrideInstanceTwoCopies(t *testing.T) {
 	}
 	if _, err := h.b.fride.inst.stop(ctx, "fridolin", "test", "test", true, held.name); err != nil {
 		t.Errorf("stop with node and force: %v", err)
+	}
+}
+
+// #1090: a node name two nodes share keeps both copies; a stop without
+// force refuses when either holds open threads, and stops neither.
+func TestFrideStopSharedNameChecksEveryCopy(t *testing.T) {
+	t.Parallel()
+	h, held, other := twoCopiesOn(t, "mini", "mini")
+	_, err := h.b.fride.inst.stop(context.Background(), "fridolin", "test", "test", false, "mini")
+	if err == nil || !strings.Contains(err.Error(), "#1 on mini") {
+		t.Fatalf("stop: %v", err)
+	}
+	for _, n := range []*fakeHost{held, other} {
+		if in, _ := n.Instance("fridolin"); in.State != nodeproto.FrideInstanceRunning {
+			t.Errorf("a copy is %s", in.State)
+		}
 	}
 }
 
