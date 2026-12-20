@@ -243,6 +243,9 @@ func Remember(data []byte, id string, f Fact) ([]byte, Outcome, error) {
 	}
 	nl := f.line()
 	first, last, top := -1, -1, -1
+	// on: the value is already on file as trusted as nl; below: a line
+	// with another value that nl may replace.
+	on, below := false, false
 	for i, l := range lines {
 		if !l.content || l.key != nl.key {
 			continue
@@ -252,11 +255,15 @@ func Remember(data []byte, id string, f Fact) ([]byte, Outcome, error) {
 		}
 		last = i
 		top = max(top, l.rank())
-		if strings.EqualFold(l.value, nl.value) && l.rank() >= nl.rank() {
-			return data, Unchanged, nil
+		if strings.EqualFold(l.value, nl.value) {
+			on = on || l.rank() >= nl.rank()
+		} else {
+			below = below || l.rank() <= nl.rank()
 		}
 	}
 	switch {
+	case on && (!below || nl.rank() < top):
+		return data, Unchanged, nil
 	case first < 0:
 		return join(append(lines, nl)), Added, nil
 	case nl.rank() >= top:

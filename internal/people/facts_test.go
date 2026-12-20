@@ -43,6 +43,20 @@ func TestRememberFollowsTheTrustOrder(t *testing.T) {
 	if o != Replaced || strings.Count(h, "birthday") != 1 || strings.Contains(h, "conflict") || !strings.Contains(h, "4 May <!-- fact: source=owner") {
 		t.Fatalf("owner settles: %s %q", o, h)
 	}
+	// The owner confirms the value on file: the conflict goes (#1098).
+	if h, o := remember(t, g, "birthday", "3 may", tag(Owner, owner)); o != Replaced || h != "<!-- person: 15551234567 -->\n- birthday: 3 may <!-- fact: source=owner; by=5550000000; on=2026-12-13 -->\n" {
+		t.Fatalf("owner confirms: %s %q", o, h)
+	}
+	// Agreeing from below the owner still changes nothing, conflict or not.
+	if _, o := remember(t, g, "birthday", "3 May", tag(Self, alex)); o != Unchanged {
+		t.Fatalf("self agreeing over a conflict: %s", o)
+	}
+	// One rank down: a person re-confirms their own fact over another's.
+	s, _ := remember(t, "", "job", "baker", tag(Self, alex))
+	s, _ = remember(t, s, "job", "teacher", tag(Other, sam))
+	if s, o := remember(t, s, "job", "baker", tag(Self, alex)); o != Replaced || strings.Contains(s, "teacher") || strings.Count(s, "baker") != 1 {
+		t.Fatalf("self confirms over other: %s %q", o, s)
+	}
 	// Self over other replaces.
 	i, _ := remember(t, "", "job", "baker", tag(Other, sam))
 	j, o := remember(t, i, "job", "teacher", tag(Self, alex))
