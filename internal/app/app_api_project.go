@@ -306,8 +306,10 @@ func (b *App) appQuestions(ctx context.Context) (httpapi.AppQuestions, error) {
 		if err != nil {
 			return out, err
 		}
+		// FrIDE's latest message is the question, also when relay kept it
+		// as progress (no "?" in it): the placeholder only without one.
 		for _, n := range news {
-			if n.Kind == nodeproto.FrideQuestion {
+			if (n.Kind == nodeproto.FrideQuestion || n.Kind == nodeproto.FrideUpdate && !outboundmsg.FrideStalled(n.Text)) && strings.TrimSpace(n.Question+n.Text) != "" {
 				ask := outboundmsg.ShortAsk(n.Question, n.Options, n.Details, n.Text)
 				q.Text, q.Options, q.Details, q.Context, q.Asked = ask.Question, ask.Options, ask.Details, ask.Details, n.At
 			}

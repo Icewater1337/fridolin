@@ -607,3 +607,31 @@ func TestFrideQuestionIsShort(t *testing.T) {
 		t.Errorf("FrIDE's short form in the app: %+v", q)
 	}
 }
+
+// A FrIDE thread that waits for a reply shows FrIDE's latest message in the
+// app's Questions tab, also when that message asks with no question mark and
+// relay kept it as progress: never the placeholder alone.
+func TestFrideNeedsReplyCardShowsTheMessage(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	ff := testutil.StartFakeFride(t, "api")
+	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8769"}}`)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	h.fakeFrideNode("mini", addr, ff)
+	if reply := h.coreSays("build it", step("fride_task", `{"message":"Build the pilot","repos":["api"]}`)); !strings.Contains(reply, "as FrIDE #1") {
+		t.Fatalf("fride_task:\n%s", reply)
+	}
+	msg := "The pilot is built: draft PR #9 is open. Decide whether to merge it and how to handle the packaging risk."
+	ff.Emit(map[string]any{"event": "question", "thread_id": 1, "text": "FrIDE inbox #1 · needs your reply\n" + msg, "status": "needs_reply"})
+	var q httpapi.AppQuestions
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		w := h.Do("GET", "/api/app/questions", nil)
+		if q = (httpapi.AppQuestions{}); w.Code == 200 && json.Unmarshal(w.Body.Bytes(), &q) == nil && len(q.Open) == 1 && q.Open[0].Text != "FrIDE waits for your reply." {
+			break
+		}
+	}
+	if len(q.Open) != 1 || !strings.HasPrefix(q.Open[0].Text, "The pilot is built") || !strings.Contains(q.Open[0].Text+q.Open[0].Details, "packaging risk") {
+		t.Fatalf("the card of a thread that needs a reply: %+v", q.Open)
+	}
+}
