@@ -838,6 +838,40 @@ func TestScheduledReportInTheSessionsChatEndsIt(t *testing.T) {
 	}
 }
 
+// TestScheduledReportDuringATurnEndsTheSessionAfterIt: a one-off run that
+// answers in the session's chat while a turn runs leaves the turn be, but
+// the next turn starts a fresh session, told the chat's history (#1105).
+func TestScheduledReportDuringATurnEndsTheSessionAfterIt(t *testing.T) {
+	t.Parallel()
+	h := newLiveHost(&App{waits: defaultWaits()})
+	t.Cleanup(h.Stop)
+	r := &commandRunner{}
+	spec := brain.RunSpec{ID: "main", Dir: t.TempDir(), Settings: &brain.Settings{Model: "opus"}, Message: chat.Inbound{JID: harnessDM}}
+	s := &liveSession{brain: "main", chat: harnessDM, fingerprint: liveFingerprint(r, spec), hub: claudecli.NewLiveHub(),
+		ready: true, primed: true, busy: true, started: time.Now(), idleSince: time.Now()}
+	h.mu.Lock()
+	h.sess["main"] = s
+	h.fails["main"] = liveFailure{until: time.Now().Add(time.Hour)} // no new session starts here
+	h.mu.Unlock()
+
+	h.endIfAnswersInChat("main", harnessDM)
+	h.mu.Lock()
+	stopped := s.stopped
+	s.busy, s.idleSince = false, time.Now() // the turn ends
+	h.mu.Unlock()
+	if stopped {
+		t.Fatal("the report stopped the session in its turn")
+	}
+	if got := h.ready(r, spec); got == s {
+		t.Fatal("the next turn ran in the session that never saw the report")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !s.stopped {
+		t.Error("the stale session was not ended")
+	}
+}
+
 // TestLiveSessionMovesToItsNodeOnceItCanTakeIt: a session that fell back
 // here because the start on its node failed keeps serving, untouched, while
 // the node keeps failing, and moves to the node once a start there
