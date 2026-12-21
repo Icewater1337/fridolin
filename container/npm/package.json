@@ -5,6 +5,6 @@
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.346",
     "@openai/codex": "0.177.4",
-    "@plaud-ai/cli": "0.3.19"
+    "@plaud-ai/cli": "0.3.20"
   }
 }
