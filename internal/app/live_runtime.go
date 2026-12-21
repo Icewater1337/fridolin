@@ -109,6 +109,9 @@ type liveSession struct {
 	// process dying: a start it cuts short is no failed start.
 	halted bool
 	busy   bool // a turn is under way
+	// stale says a one-off run answered in its chat during a turn: ready
+	// ends it before its next turn, which then gets the chat's history.
+	stale bool
 	// primed says a turn's message, with the LiveStart prompt, reached
 	// it; until then each turn is given LiveStart. turns counts only the
 	// turns whose message reached it.
@@ -281,10 +284,17 @@ func (h *liveHost) endIfAnswersInChat(brainID, jid string) {
 	defer h.mu.Unlock()
 	// One still starting, or not yet given its first turn, is left alone:
 	// its LiveStart prompt carries the chat's history, this exchange too.
-	if s := h.sess[brainID]; s != nil && s.ready && s.primed && !s.stopped && !s.busy && s.chat == jid {
-		log.Printf("brain %s: ending the live session, as a one-off run answers in its chat", brainID)
-		h.stopLocked(s)
+	s := h.sess[brainID]
+	if s == nil || !s.ready || !s.primed || s.stopped || s.chat != jid {
+		return
 	}
+	if s.busy {
+		// Its turn runs on (#1105): ready ends it before the next one.
+		s.stale = true
+		return
+	}
+	log.Printf("brain %s: ending the live session, as a one-off run answers in its chat", brainID)
+	h.stopLocked(s)
 }
 
 // ready is the brain's session if it is ready for a turn of spec's
@@ -307,6 +317,8 @@ func (h *liveHost) ready(r *commandRunner, spec brain.RunSpec) *liveSession {
 			return nil // still starting
 		case s.chat != chat:
 			return nil // another of the owner's chats'
+		case s.stale:
+			why = "a one-off run answered in its chat"
 		case s.next != nil && !s.next.stopped && s.next.fingerprint == fingerprint:
 			// Its node took it: the session there serves from now on.
 			next := s.next
