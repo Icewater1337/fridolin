@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -541,10 +542,20 @@ func TestFailedSaveLeavesRegistryUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Windows ignores a folder's read-only bit (#1108) but refuses to
+	// rename onto a read-only file; Unix refuses through the folder.
+	file := filepath.Join(dir, RegistryFile)
+	writable := func() {
+		_ = os.Chmod(dir, 0o700)
+		_ = os.Chmod(file, 0o600)
+	}
+	if err := os.Chmod(file, 0o400); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(writable)
 	if _, err := r.ApproveDevice(pending.ID); err == nil {
 		t.Fatal("approving in a read-only folder saved")
 	}
@@ -569,9 +580,7 @@ func TestFailedSaveLeavesRegistryUnchanged(t *testing.T) {
 	check("after the failed saves")
 
 	// Write access back: a heartbeat save writes none of it.
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writable()
 	if err := r.Seen(pending.ID, nodeproto.HostStats{}, true); err != nil {
 		t.Fatal(err)
 	}
