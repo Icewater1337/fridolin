@@ -199,6 +199,14 @@ gets it the same way, in its settings on GitHub and then accepted on the
 installation. Without it, GitHub answers "Resource not accessible by
 integration".
 
+The core itself uses the app to see when FrIDE's work merged: every few
+minutes it mints a token that may only read the pull requests of an open
+task's repositories (`<owner>/<repo>`, the app's owner and FrIDE's
+repository name), lists those from the task's branch, revokes the token,
+and closes the task once they merged ([NODES.md](NODES.md), "Merged work
+closes by itself"). That needs *Pull requests* read, which *Let FrIDE
+open pull requests* gives; without it the task waits for `fride_close`.
+
 The GitHub card's optional commit name and email are what FrIDE commits
 with in a GitHub workspace.
 

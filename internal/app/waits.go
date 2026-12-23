@@ -35,6 +35,9 @@ type waits struct {
 	// frideRetry is how often waiting work is offered to the nodes again,
 	// besides whenever a node's FrIDE comes up.
 	frideRetry time.Duration
+	// frideMergeCheck is how often the core asks GitHub whether open FrIDE
+	// work merged, to close it (fride_merged.go).
+	frideMergeCheck time.Duration
 	// frideFailoverUnit is what one of fride.failover_minutes is.
 	frideFailoverUnit time.Duration
 	// frideFailoverGrace is how long a core that just started gives its
@@ -125,6 +128,7 @@ func defaultWaits() waits {
 		runWaitDelay:        5 * time.Second,
 		runTimeoutUnit:      time.Minute,
 		frideRetry:          30 * time.Second,
+		frideMergeCheck:     3 * time.Minute,
 		frideFailoverUnit:   time.Minute,
 		frideFailoverGrace:  5 * time.Minute,
 		frideGather:         3 * time.Second,

@@ -10,6 +10,16 @@ for compatibility.
 
 ### Added
 
+- **Merged FrIDE work closes by itself.** When every pull request of a
+  task fridolin handed to FrIDE (`fride_task`) is merged (or merged and
+  the rest closed) and its agent is idle, the core closes it within a few
+  minutes, as `fride_close` does: workspace archived into the vault,
+  checked, then removed from the machine, and the chat told. A pull
+  request closed without merging never closes it; a failed archive keeps
+  the workspace and the thread, and says so. It needs the GitHub app
+  with *Let FrIDE open pull requests* (docs/NODES.md, "Merged work closes
+  by itself"); `fride_close` and the schedules still close as before.
+
 - **Updates tab in the app, off WhatsApp.** What runs tell you without
   being asked no longer goes to your WhatsApp chat but to the app's new
   **Updates** tab (unread badge, source, time, links to runs and pull
