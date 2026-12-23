@@ -792,6 +792,8 @@ export interface FrideHostCap {
   needs_template?: boolean;
   /** Instances run as native FrIDEs with no VM and no network allowlist (the owner's explicit choice; docs/NODES.md). */
   native?: boolean;
+  /** With native: the instances run in OpenShell sandboxes (an enforced network allowlist, still no VM). */
+  openshell?: boolean;
   /** Why its instances' agents cannot log in to Claude, with the fix; absent when they can. */
   no_login?: string;
   instances?: FrideInstance[];

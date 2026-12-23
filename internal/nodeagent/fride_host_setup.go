@@ -14,6 +14,7 @@ import (
 
 	"github.com/Icewater1337/fridolin/internal/hostsecrets"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
+	"github.com/Icewater1337/fridolin/internal/platform"
 )
 
 // FrideHostSetupOptions are what `fridolin node fride host setup` works
@@ -47,6 +48,11 @@ type FrideHostSetupOptions struct {
 	// Docker, Git, Repo, Caches and DockerDisk are unused.
 	Native              bool
 	FrideBin, Companion string
+	// With Native, instances run in OpenShell (fride_openshell.go) when
+	// the openshell CLI (OpenShell, "" for the one on PATH) is ready;
+	// NoOpenShell keeps them native.
+	OpenShell   string
+	NoOpenShell bool
 	// Out gets what is done, for the person who runs it.
 	Out io.Writer
 	// env is added to each program's environment (tests: the fakes').
@@ -69,7 +75,7 @@ func FrideHostSetup(ctx context.Context, o FrideHostSetupOptions) error {
 		return errors.New("a node in a box runs no FrIDE instances: set them up on a native node")
 	}
 	if o.Native {
-		return o.setupNative(cfg)
+		return o.setupNative(ctx, cfg)
 	}
 	if old, _ := LoadFrideHost(o.Dir); old != nil && old.Native && len(listFrideInstances(o.Dir)) > 0 {
 		return errors.New("this node runs native instances: remove them (fridolin node fride instance rm) before setting it up for sandboxes")
@@ -223,12 +229,13 @@ func FrideHostStatus(ctx context.Context, dir, sbx string, secrets hostsecrets.S
 	return r, nil
 }
 
-// setupNative records that this node runs instances natively. It is the
+// setupNative records that this node runs instances natively, or in
+// OpenShell when it is ready here (openShell). It is the
 // owner's explicit choice for a machine that cannot run microVMs: the
 // core still places an instance here only when its config lists the node
 // in native_nodes, and only once the owner approves fride_host with
 // native on the core.
-func (o FrideHostSetupOptions) setupNative(cfg Config) error {
+func (o FrideHostSetupOptions) setupNative(ctx context.Context, cfg Config) error {
 	if why := (nativeDriver{}).unavailable(); why != "" {
 		return errors.New(why)
 	}
@@ -239,14 +246,18 @@ func (o FrideHostSetupOptions) setupNative(cfg Config) error {
 	if err != nil || !json.Valid(companion) {
 		return fmt.Errorf("--companion takes the FrIDE config a new instance starts from (container/fride/companion.json in a fridolin checkout): %v", orUnknownErr("", err))
 	}
-	if old, _ := LoadFrideHost(o.Dir); old != nil && !old.Native && len(listFrideInstances(o.Dir)) > 0 {
+	old, _ := LoadFrideHost(o.Dir)
+	if old != nil && !old.Native && len(listFrideInstances(o.Dir)) > 0 {
 		return errors.New("this node has sandbox instances: remove them (fridolin node fride instance rm) before setting it up for native ones")
 	}
-	n := nativeDriver{dir: o.Dir, fride: o.FrideBin}
-	if problem := nativeProblem(n); problem != "" {
+	state := FrideHostState{Native: true, FrideBin: o.FrideBin, Companion: companion, SetUp: time.Now().UTC().Truncate(time.Second)}
+	state.OpenShell = o.openShell(ctx)
+	if old != nil && old.Native && (old.OpenShell == "") != (state.OpenShell == "") && len(listFrideInstances(o.Dir)) > 0 {
+		return errors.New("this node has instances of the other kind (native or OpenShell): remove them (fridolin node fride instance rm) before switching")
+	}
+	if problem := nativeProblem(nativeDriver{dir: o.Dir, fride: o.FrideBin}); problem != "" && state.OpenShell == "" {
 		return errors.New(problem)
 	}
-	state := FrideHostState{Native: true, FrideBin: o.FrideBin, Companion: companion, SetUp: time.Now().UTC().Truncate(time.Second)}
 	if err := saveFrideHost(o.Dir, state); err != nil {
 		return err
 	}
@@ -255,6 +266,13 @@ func (o FrideHostSetupOptions) setupNative(cfg Config) error {
 		if err := SaveConfig(o.Dir, cfg); err != nil {
 			return err
 		}
+	}
+	if state.OpenShell != "" {
+		fmt.Fprintf(o.Out, "Set up FrIDE instances in OpenShell on this machine (%s): no VM, but an enforced network allowlist, a memory limit and git tokens as placeholders.\n", state.OpenShell)
+		fmt.Fprintln(o.Out, "Each instance's sandbox is made from the core's FrIDE template. Should OpenShell stop working, its instances do not start; they never fall back to native. To run them natively instead: setup --native --no-openshell.")
+		fmt.Fprintln(o.Out, "The node's agent offers fride_host with native and openshell to the core within a minute. On the core, approve it (!approve, the Nodes page, or fridolin nodes approve ID --commands),")
+		fmt.Fprintln(o.Out, "and list this node in fride.instances.<name>.native_nodes for each instance that may run here: without that, none does.")
+		return nil
 	}
 	who := "as the user this node runs as"
 	if os.Geteuid() == 0 {
@@ -265,4 +283,34 @@ func (o FrideHostSetupOptions) setupNative(cfg Config) error {
 	fmt.Fprintln(o.Out, "The node's agent offers fride_host with native to the core within a minute. On the core, approve it (!approve, the Nodes page, or fridolin nodes approve ID --commands),")
 	fmt.Fprintln(o.Out, "and list this node in fride.instances.<name>.native_nodes for each instance that may run here: without that, none does.")
 	return nil
+}
+
+// openShell is the openshell CLI a native node's instances run in, ""
+// for none: with NoOpenShell, without the CLI, or while it is not ready
+// (said, with why). Another version than the tested one is a note.
+func (o FrideHostSetupOptions) openShell(ctx context.Context) string {
+	if o.NoOpenShell {
+		return ""
+	}
+	path := o.OpenShell
+	if path == "" {
+		p, err := platform.LookPath("openshell")
+		if err != nil {
+			fmt.Fprintln(o.Out, "OpenShell is not installed (docs/NODES.md, \"FrIDE instances in OpenShell\"): instances run natively.")
+			return ""
+		}
+		path = p
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	problem, version := openshellProblem(ctx, openshellDriver{path: path, dir: o.Dir, env: o.env})
+	if problem != "" {
+		fmt.Fprintf(o.Out, "OpenShell is not ready (%s): instances run natively. Fix it and run setup again to use it.\n", problem)
+		return ""
+	}
+	if version != TestedOpenShellVersion {
+		fmt.Fprintf(o.Out, "Note: OpenShell is %s; fridolin is tested with %s.\n", orUnknown(version), TestedOpenShellVersion)
+	}
+	return path
 }

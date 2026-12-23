@@ -48,6 +48,11 @@ type FrideHostCap struct {
 	// the owner's approval like fride_host itself, and the core places
 	// only instances whose config lists the node in native_nodes there.
 	Native bool `json:"native,omitempty"`
+	// OpenShell says a Native node runs its instances in OpenShell
+	// sandboxes (docs/NODES.md, "FrIDE instances in OpenShell"): no VM,
+	// but an enforced network policy, a memory limit and git tokens as
+	// placeholders. The approval and native_nodes stay Native's.
+	OpenShell bool `json:"openshell,omitempty"`
 	// Instances are the instances the node has, running or not.
 	Instances []FrideInstance `json:"instances,omitempty"`
 }

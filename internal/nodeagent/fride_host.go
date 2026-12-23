@@ -119,7 +119,7 @@ func (a *Agent) frideHostRead(ctx context.Context) *nodeproto.FrideHostCap {
 	if cfg, err := LoadConfig(a.Dir); err == nil {
 		reserve = cfg.reserveMB()
 	}
-	c := &nodeproto.FrideHostCap{ReserveMB: reserve, NeedsTemplate: host != nil && host.Template == "" && !host.Native}
+	c := &nodeproto.FrideHostCap{ReserveMB: reserve, NeedsTemplate: host.needsTemplate()}
 	memory := a.inst.memory
 	if memory == nil {
 		memory = hostMemory
@@ -146,6 +146,19 @@ func (a *Agent) frideHostRead(ctx context.Context) *nodeproto.FrideHostCap {
 		statuses = map[string]string{}
 		for _, sb := range list {
 			statuses[sb.Name] = sb.Status
+		}
+	} else if od, ok := d.(openshellDriver); ok {
+		c.Native, c.OpenShell = true, true
+		problem, version := openshellProblem(ctx, od)
+		c.Version = version
+		if problem != "" {
+			problems = append(problems, problem)
+		} else if out, _, err := od.run(ctx, nil, nil, "ls"); err == nil {
+			list, _ := parseSbxList(out)
+			statuses = map[string]string{}
+			for _, sb := range list {
+				statuses[sb.Name] = orUnknown(sb.Status)
+			}
 		}
 	} else if d == nil {
 		problems = append(problems, sbxNotInstalled())

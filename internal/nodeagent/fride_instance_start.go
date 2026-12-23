@@ -99,6 +99,14 @@ func (a *Agent) frideHostReady(ctx context.Context) (instanceOps, *FrideHostStat
 		}
 		return o, host, nil
 	}
+	if od, ok := o.d.(openshellDriver); ok {
+		// Never the native fallback: an instance set up for OpenShell
+		// runs sandboxed or not at all.
+		if problem, _ := openshellProblem(ctx, od); problem != "" {
+			return o, nil, nodeproto.Errorf(nodeproto.CodeUnavailable, "%s", problem)
+		}
+		return o, host, nil
+	}
 	if why := o.d.unavailable(); why != "" {
 		return o, nil, nodeproto.Errorf(nodeproto.CodeUnavailable, "%s", why)
 	}
@@ -230,7 +238,7 @@ func (a *Agent) readyInstance(ctx context.Context, o instanceOps, st *FrideInsta
 	if err != nil {
 		return nodeproto.FrideInstance{}, err
 	}
-	if err := o.applyRules(ctx, st, rules); err != nil {
+	if err := o.applyRules(ctx, st, rules, p.Repos); err != nil {
 		return nodeproto.FrideInstance{}, err
 	}
 	phs, err := o.instanceTokens(ctx, st, p.Identities)
@@ -333,6 +341,9 @@ func problemSuffix(p string) string {
 // returns each identity's placeholder by id. The tokens stay in the
 // instance's folder on the host; the VM never sees one.
 func (o instanceOps) instanceTokens(ctx context.Context, st *FrideInstanceState, ids []nodeproto.FrideIdentity) (map[string]string, error) {
+	if d, ok := o.d.(openshellDriver); ok {
+		return o.openshellTokens(ctx, d, st, ids)
+	}
 	if _, native := o.d.(nativeDriver); native {
 		return o.nativeTokens(ctx, st, ids)
 	}

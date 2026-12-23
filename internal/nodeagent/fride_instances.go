@@ -259,6 +259,12 @@ type FrideHostState struct {
 	// lists the node in native_nodes.
 	Native   bool   `json:"native,omitempty"`
 	FrideBin string `json:"fride_bin,omitempty"`
+	// OpenShell, on a native node, is the openshell CLI its instances
+	// run in instead (fride_openshell.go): setup --native found OpenShell
+	// ready and the owner did not say --no-openshell. FrideBin and
+	// Companion stay for the native fallback, which setup --no-openshell
+	// returns to.
+	OpenShell string `json:"openshell,omitempty"`
 	// DockerDisk is the size of a new sandbox's Docker disk, Caches the
 	// host folder of the shared Go and npm caches ("" for none).
 	DockerDisk string    `json:"docker_disk"`
@@ -291,6 +297,24 @@ func LoadFrideHost(dir string) (*FrideHostState, error) {
 	return &h, nil
 }
 
+// driver is the driver of the instances of the node in dir that h
+// describes: OpenShell's or native; nil for sbx's.
+func (h *FrideHostState) driver(dir string, env []string) sbxDriver {
+	switch {
+	case h == nil || !h.Native:
+		return nil
+	case h.OpenShell != "":
+		return openshellDriver{path: h.OpenShell, dir: dir, env: env}
+	}
+	return nativeDriver{dir: dir, fride: h.FrideBin}
+}
+
+// needsTemplate says the node's instances are made from the core's
+// template: it built none, and runs them in sandboxes.
+func (h *FrideHostState) needsTemplate() bool {
+	return h != nil && h.Template == "" && (!h.Native || h.OpenShell != "")
+}
+
 // companion is the FrIDE config a new instance's prepare script gets on
 // stdin: nil for the template's own.
 func (h *FrideHostState) companion() []byte {
@@ -317,7 +341,7 @@ var errNoTemplate = errors.New("this node built no FrIDE template (fridolin node
 // one the start names.
 func (h *FrideHostState) templateFor(core string) (tpl, pull string, err error) {
 	switch {
-	case h.Native:
+	case h.Native && h.OpenShell == "":
 		return "native", sbxPullNever, nil
 	case h.Template != "":
 		return h.Template, sbxPullNever, nil
