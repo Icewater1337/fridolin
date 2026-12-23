@@ -347,9 +347,10 @@ class FakeBridge:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 fake.calls.append({"path": self.path, "auth": self.headers.get("Authorization"), **body})
-                path = Path(body["arguments"]["path"])
+                # Only the name: the fake reads no file a request names.
+                name = body["arguments"]["path"].rsplit("/", 1)[-1]
                 answer = fake.answer or {"content": [{"type": "text", "text": json.dumps(
-                    {"text": f" text of {path.name} ({path.stat().st_size} bytes) ", "language": "deu"})}]}
+                    {"text": f" text of {name} ", "language": "deu"})}]}
                 data = json.dumps(answer).encode()
                 self.send_response(fake.status)
                 self.send_header("Content-Type", "application/json")
@@ -401,7 +402,7 @@ class ElevenLabsBridgeTest(TempDirTestCase):
     def test_the_tool_is_called_with_the_runs_token(self):
         code, out, err = self.run_tool()
         self.assertEqual(code, 0, err)
-        self.assertEqual(out["transcript"], "text of voice.flac (1000 bytes)")
+        self.assertEqual(out["transcript"], "text of voice.flac")
         self.assertEqual((out["engine"], out["language"]), ("elevenlabs:scribe_v2", "deu"))
         (call,) = self.bridge.calls
         self.assertEqual((call["path"], call["auth"], call["name"]), ("/brain/mcp/call", "Bearer run-token", "elevenlabs_transcribe"))
