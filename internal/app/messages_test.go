@@ -216,6 +216,8 @@ func catalogue() []struct{ name, text string } {
 		{"frideMovingNotice", outboundmsg.FrideMovingNotice(3, "laptop")},
 		{"frideMovedNotice", outboundmsg.FrideMovedNotice(3, "mini", "laptop", "health")},
 		{"frideMoveFailedNotice", outboundmsg.FrideMoveFailedNotice(3, "laptop is offline")},
+		{"frideAutoClosedNotice", outboundmsg.FrideAutoClosedNotice(3, []string{"https://github.com/you/api/pull/4"}, "Closed task health on mini (branch feat/health). Its workspace is archived in the vault as vault/workspaces/health.fride.tar.gz (120 bytes), and removed from mini.")},
+		{"frideAutoCloseFailedNotice", outboundmsg.FrideAutoCloseFailedNotice(3, "task health is closed on mini, but its workspace stays there: the bundle is cut off")},
 		{"frideFailoverNotice", outboundmsg.FrideFailoverNotice(71, "icebase", outboundmsg.FrideOffline("icebase", 49*time.Hour+5*time.Minute), "mini", 12, "feat/health")},
 		{"frideFailoverNotice(no branch)", outboundmsg.FrideFailoverNotice(71, "icebase", outboundmsg.FrideOffline("icebase", 0), "mini/work", 0, "")},
 		{"frideFailoverNotice(cannot run)", outboundmsg.FrideFailoverNotice(71, "icebase/fridolin", outboundmsg.FrideCannotRun("icebase", "fridolin", 61*time.Minute, "cannot start instances now: sbx is not signed in to Docker: run sbx login on this machine"), "mini/fridolin", 0, "fix/it")},

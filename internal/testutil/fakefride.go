@@ -77,7 +77,14 @@ type fakeTask struct {
 	Branch    string `json:"branch"`
 	Rationale string `json:"rationale_path,omitempty"`
 	Source    string `json:"source_task_id,omitempty"`
-	Content   string `json:"-"`
+	// Branches are its branch in each repository of FrIDE's, as FrIDE
+	// has them; AgentRunning and AgentWaiting its agent's state.
+	Branches     map[string]string `json:"branches,omitempty"`
+	AgentRunning bool              `json:"agent_running,omitempty"`
+	AgentWaiting bool              `json:"agent_waiting,omitempty"`
+	Content      string            `json:"-"`
+	// broken makes its export a cut-off bundle.
+	broken bool
 }
 
 // StartFakeFride serves a FakeFride on a loopback port until the test
@@ -237,9 +244,29 @@ func (f *FakeFride) Start(thread int, task, branch string) int {
 	f.mu.Lock()
 	th := f.threads[thread]
 	th.Status, th.TaskID, th.Question = "active", task, ""
-	f.tasks[task] = &fakeTask{ID: task, Exists: true, Name: task, Status: "open", Branch: branch, Content: "work of " + task}
+	branches := map[string]string{}
+	for _, r := range f.repos {
+		branches[r] = branch
+	}
+	f.tasks[task] = &fakeTask{ID: task, Exists: true, Name: task, Status: "open", Branch: branch, Branches: branches, Content: "work of " + task}
 	f.mu.Unlock()
 	return f.Emit(map[string]any{"event": "started", "thread_id": thread, "task_id": task, "text": fmt.Sprintf("FrIDE inbox #%d · following · %s", thread, task), "status": "active", "branch": branch})
+}
+
+// SetAgent sets the state of task's agent: running, and waiting at its
+// prompt.
+func (f *FakeFride) SetAgent(task string, running, waiting bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := f.tasks[task]
+	t.AgentRunning, t.AgentWaiting = running, waiting
+}
+
+// BreakExport makes task's export a cut-off bundle while broken.
+func (f *FakeFride) BreakExport(task string, broken bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tasks[task].broken = broken
 }
 
 // BeforeNext runs fn once, when the next request to path comes and before
@@ -432,12 +459,17 @@ func (f *FakeFride) answer(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 1:
 			reply(http.StatusOK, t)
 		case parts[1] == "close" && r.Method == http.MethodPost:
+			t.AgentRunning, t.AgentWaiting = false, false
 			t.Status, t.Rationale = "done", "/fake/ws/"+t.ID+"/docs/rationale/"+t.ID+".md"
 			reply(http.StatusOK, t)
 			go f.Emit(map[string]any{"event": "done", "thread_id": f.threadOf(t.ID), "task_id": t.ID, "text": "FrIDE inbox · done · " + t.ID, "status": "done", "branch": t.Branch, "rationale_path": t.Rationale})
 		case parts[1] == "export":
 			w.Header().Set("Content-Type", "application/gzip")
-			_, _ = w.Write(fakeBundle(t.ID, t.Content))
+			b := fakeBundle(t.ID, t.Content)
+			if t.broken {
+				b = b[:len(b)/2]
+			}
+			_, _ = w.Write(b)
 		default:
 			fail(http.StatusNotFound, "not found")
 		}

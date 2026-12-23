@@ -640,6 +640,10 @@ frideMovedNotice
 	🚚 *FrIDE #3* moved from mini to laptop: task health continues there.
 frideMoveFailedNotice
 	⚠️ *FrIDE #3* did not move: laptop is offline
+frideAutoClosedNotice
+	📦 *FrIDE #3* closed by itself: its pull requests merged (https://github.com/you/api/pull/4). Closed task health on mini (branch feat/health). Its workspace is archived in the vault as vault/workspaces/health.fride.tar.gz (120 bytes), and removed from mini.
+frideAutoCloseFailedNotice
+	⚠️ *FrIDE #3*: its pull requests merged, but closing it failed, so its workspace stays on the machine and the thread open (tried again in a few minutes; fride_close closes it by hand): task health is closed on mini, but its workspace stays there: the bundle is cut off
 frideFailoverNotice
 	🔀 *FrIDE #71* moved from icebase to mini (its thread 12 there): icebase has been offline for 49 h 5 min, and it resumes from the last pushed commit of branch feat/health. The task left on icebase is archived into the vault and removed there once it can be reached.
 frideFailoverNotice(no branch)

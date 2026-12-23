@@ -634,6 +634,19 @@ func FrideMoveFailedNotice(thread int64, why string) string {
 	return fmt.Sprintf("⚠️ *FrIDE #%d* did not move: %s", thread, why)
 }
 
+// FrideAutoClosedNotice says the core closed thread's task by itself
+// because its pull requests (prs, their links) merged; closed is what the
+// close said.
+func FrideAutoClosedNotice(thread int64, prs []string, closed string) string {
+	return fmt.Sprintf("📦 *FrIDE #%d* closed by itself: its pull requests merged (%s). %s", thread, strings.Join(prs, ", "), closed)
+}
+
+// FrideAutoCloseFailedNotice says thread's pull requests merged but
+// closing it failed, and why: its workspace stays.
+func FrideAutoCloseFailedNotice(thread int64, why string) string {
+	return fmt.Sprintf("⚠️ *FrIDE #%d*: its pull requests merged, but closing it failed, so its workspace stays on the machine and the thread open (tried again in a few minutes; fride_close closes it by hand): %s", thread, why)
+}
+
 // HousekeepingSummary tells the owner what the housekeeping job did
 // (done: what it stopped or removed) and what it found but could not fix
 // (problems), a line each. It is sent only when either has something.

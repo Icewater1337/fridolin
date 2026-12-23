@@ -64,6 +64,9 @@ type frideRuntime struct {
 	// stalled is the last stall notice of each thread the relay took
 	// (FrideStallKey), which it drops again within waits.frideStallRepeat.
 	stalled map[int64]frideStall
+	// mergeErr is what closing each thread whose pull requests merged
+	// last failed with, told once (mergeSeen); under mu.
+	mergeErr map[int64]string
 
 	// inst are the FrIDE instances (fride_instances.go).
 	inst *frideInstances
@@ -87,13 +90,14 @@ type frideNews struct {
 func newFrideRuntime(b *App) *frideRuntime {
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &frideRuntime{b: b, born: time.Now(), ctx: ctx, cancel: cancel, news: make(chan frideNews, 256), kick: make(chan struct{}, 1),
-		locks: map[int64]*sync.Mutex{}, busy: map[int64]string{}, lastErr: map[int64]string{}, sent: map[string]time.Time{}, stalled: map[int64]frideStall{},
+		locks: map[int64]*sync.Mutex{}, busy: map[int64]string{}, lastErr: map[int64]string{}, sent: map[string]time.Time{}, stalled: map[int64]frideStall{}, mergeErr: map[int64]string{},
 		stuck: map[string]time.Time{}}
 	f.inst = newFrideInstances(f)
 	return f
 }
 
-// start runs the relay, the queue and the instances' loop once.
+// start runs the relay, the queue, the instances' loop and the look for
+// merged work once.
 func (f *frideRuntime) start() {
 	if f.ctx.Err() != nil {
 		return
@@ -102,6 +106,7 @@ func (f *frideRuntime) start() {
 		f.wg.Go(f.relayLoop)
 		f.wg.Go(f.queueLoop)
 		f.wg.Go(f.inst.loop)
+		f.wg.Go(f.mergeLoop)
 	})
 }
 
@@ -215,12 +220,20 @@ func (f *frideRuntime) lock(id int64) func() {
 	return l.Unlock
 }
 
+// frideBusyError is claim's: something else works on the thread.
+type frideBusyError struct {
+	id   int64
+	what string
+}
+
+func (e *frideBusyError) Error() string { return fmt.Sprintf("FrIDE #%d is busy: %s", e.id, e.what) }
+
 // claim marks thread id busy with what, unless something else works on it.
 func (f *frideRuntime) claim(id int64, what string) (release func(), err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if other := f.busy[id]; other != "" {
-		return nil, fmt.Errorf("FrIDE #%d is busy: %s", id, other)
+		return nil, &frideBusyError{id: id, what: other}
 	}
 	f.busy[id] = what
 	return func() {

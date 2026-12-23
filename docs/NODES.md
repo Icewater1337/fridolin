@@ -1388,6 +1388,28 @@ stays in the repositories. A thread whose node is offline is closed on
 the core at once; what it left there is closed, archived and removed
 once the node is back, as after a failover.
 
+**Merged work closes by itself.** Every three minutes the core asks
+GitHub, through its GitHub app ([GITHUB.md](GITHUB.md)), for the pull
+requests of each open thread's task: for each of the task's repositories,
+those from its branch in the repository of that name of the app's owner,
+opened since the thread began (an older one is an earlier task's, on a
+branch of the same name), with a token that may only read their pull
+requests, revoked after. Once at
+least one merged and none is still open (one closed without merging
+beside a merged one counts as given up; closed unmerged alone never
+closes), and the task is idle (its agent not at work, though it may sit
+at its prompt, and FrIDE not asking), the core closes it exactly as
+`fride_close` does and tells the thread's chat (Updates, or the
+scheduled agent's history) that it closed by itself, with the pull
+requests' links. If closing fails, the workspace stays on the node and
+the thread open; the chat is told once (an alert), and the next round
+tries again. Only threads fridolin handed to FrIDE (`fride_task`) are
+looked at: work opened in FrIDE directly is not fridolin's. Without a
+GitHub app, or for a repository the app does not reach or of another
+owner, nothing closes by itself, and `fride_close`, the keep-in-order and
+fix-bugs schedules close it as before; closing a closed thread does
+nothing.
+
 ### Node priority
 
 `fride.node_priority` ([CONFIGURATION.md](CONFIGURATION.md#fridenode_priority))
