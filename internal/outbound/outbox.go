@@ -338,8 +338,11 @@ func outboxDelay(attempts int) time.Duration {
 func (o *Outbox) deliver(ctx context.Context, r *store.OutboxRow) error {
 	record := context.WithoutCancel(ctx)
 	m := o.messenger()
-	for i := r.NextPart; i < len(r.Parts); i++ {
-		if i > r.NextPart && o.pace > 0 {
+	// The loop moves r.NextPart on; the pause is between the parts this
+	// delivery sends, so a resumed one sends its first part at once.
+	first := r.NextPart
+	for i := first; i < len(r.Parts); i++ {
+		if i > first && o.pace > 0 {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
