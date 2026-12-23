@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/ghapp/ghapptest"
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	"github.com/Icewater1337/fridolin/internal/nodes"
+	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	prompttext "github.com/Icewater1337/fridolin/internal/prompt"
 	"github.com/Icewater1337/fridolin/internal/sched"
 	"github.com/Icewater1337/fridolin/internal/testutil"
@@ -503,7 +505,7 @@ func TestLiveSettings(t *testing.T) {
 	var got struct {
 		Skip  bool `json:"skipDangerousModePermissionPrompt"`
 		Hooks struct {
-			Stop []struct {
+			Stop, StopFailure []struct {
 				Hooks []struct{ Type, Command string } `json:"hooks"`
 			}
 		}
@@ -514,6 +516,9 @@ func TestLiveSettings(t *testing.T) {
 	}
 	if !got.Skip || len(got.Hooks.Stop) != 1 || len(got.Hooks.Stop[0].Hooks) != 1 || got.Hooks.Stop[0].Hooks[0].Command != `"$FRIDOLIN_BIN" live-turn-end` || len(got.Excludes) == 0 {
 		t.Errorf("settings: %+v", got)
+	}
+	if f := got.Hooks.StopFailure; len(f) != 1 || len(f[0].Hooks) != 1 || f[0].Hooks[0].Command != `"$FRIDOLIN_BIN" live-turn-end` {
+		t.Errorf("StopFailure hook: %+v", f)
 	}
 }
 
@@ -1065,3 +1070,134 @@ type nopSink struct{}
 func (nopSink) Log(string)              {}
 func (nopSink) Question(string) bool    { return false }
 func (nopSink) Result(claudecli.Result) {}
+
+// TestLiveTurnThatFailsOnAnAPIErrorIsAskedOnceMore: a turn that ends in
+// the session's StopFailure hook is asked once more in the same session,
+// whose answer is the reply; the queue goes on to the next message.
+func TestLiveTurnThatFailsOnAnAPIErrorIsAskedOnceMore(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_LIVE_FAIL_ON", "flaky")
+	optionsOf(t).waits.liveTurnIdle = 0 // the hook alone
+	h, log := liveHarness(t, manifest.LiveSessionOwnerDM, nil)
+	h.Answer(inbound{JID: harnessDM, Text: "one"})
+	h.waitLive("main")
+	if got := h.Answer(inbound{JID: harnessDM, Text: "flaky"}); !strings.HasPrefix(got, "live2:") || !strings.Contains(got, "API error") {
+		t.Errorf("the reply after the retry: %q", got)
+	}
+	msgs := messagesOf(log())
+	if len(msgs) != 2 || msgs[1].Content != liveRetry {
+		t.Fatalf("the session was given %+v, want the message and the retry", msgs)
+	}
+	if got := h.Answer(inbound{JID: harnessDM, Text: "after"}); !strings.HasPrefix(got, "live3:") {
+		t.Errorf("the message after it: %q", got)
+	}
+}
+
+// TestLiveTurnThatFailsTwiceTellsThePerson: a turn whose retry fails on an
+// API error too tells the person so, instead of leaving them without an
+// answer, and the session takes the next message.
+func TestLiveTurnThatFailsTwiceTellsThePerson(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_LIVE_FAIL_ON", "*")
+	optionsOf(t).waits.liveTurnIdle = 0
+	h, log := liveHarness(t, manifest.LiveSessionOwnerDM, nil)
+	h.Answer(inbound{JID: harnessDM, Text: "one"})
+	h.waitLive("main")
+	if got := h.Answer(inbound{JID: harnessDM, Text: "two"}); got != outboundmsg.ChatErrAPI {
+		t.Errorf("the reply: %q", got)
+	}
+	if got := h.Answer(inbound{JID: harnessDM, Text: "three"}); got != outboundmsg.ChatErrAPI {
+		t.Errorf("the next message: %q", got)
+	}
+	if n := len(messagesOf(log())); n != 4 {
+		t.Errorf("the session was given %d messages, want 2 and a retry of each", n)
+	}
+}
+
+// TestLiveTurnThatShowsAnAPIErrorWithoutAHook: a CLI that runs no hook for
+// the error, but shows it and goes idle, fails the turn after
+// liveTurnIdle, and the retry answers.
+func TestLiveTurnThatShowsAnAPIErrorWithoutAHook(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_LIVE_SCREEN_FAIL_ON", "stall")
+	optionsOf(t).waits.liveTurnIdle = 300 * time.Millisecond
+	h, log := liveHarness(t, manifest.LiveSessionOwnerDM, nil)
+	h.Answer(inbound{JID: harnessDM, Text: "one"})
+	h.waitLive("main")
+	if got := h.Answer(inbound{JID: harnessDM, Text: "stall"}); !strings.HasPrefix(got, "live2:") {
+		t.Errorf("the reply after the retry: %q", got)
+	}
+	if msgs := messagesOf(log()); len(msgs) != 2 || msgs[1].Content != liveRetry {
+		t.Errorf("the session was given %+v, want the message and the retry", msgs)
+	}
+}
+
+// TestLiveTurnAwaitLeavesAWorkingScreenAlone: an API error on a screen
+// that keeps changing (the CLI retrying, a long tool call) does not end
+// the turn; one on a screen that stays still does, once liveTurnIdle has
+// passed, and not before.
+func TestLiveTurnAwaitLeavesAWorkingScreenAlone(t *testing.T) {
+	t.Parallel()
+	w := defaultWaits()
+	w.liveTurnIdle = 200 * time.Millisecond
+	h := newLiveHost(&App{waits: w})
+	t.Cleanup(h.Stop)
+	p := &screenProcess{idleProcess: idleProcess{done: make(chan struct{})}}
+	p.set("⎿ API Error (Request timed out) · Retrying in 5 seconds… (attempt 2/10)")
+	s := &liveSession{brain: "main", hub: claudecli.NewLiveHub(), proc: p}
+	spec := brain.RunSpec{ID: "main", Settings: &brain.Settings{}}
+
+	answer, err := s.hub.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	go func() { // the spinner: the screen changes every 20ms for 600ms
+		for i := range 30 {
+			p.set(fmt.Sprintf("⎿ API Error (Request timed out) · Retrying… ✻ %ds", i))
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		_ = s.hub.Deliver(claudecli.LiveEvent{Meta: map[string]string{"turn": "1"}})
+		s.hub.Ack("1")
+		s.hub.End(claudecli.LiveAnswer{Text: "done"})
+	}()
+	a, err := h.await(context.Background(), s, p, spec, answer)
+	close(stop)
+	if err != nil || a.Failed != "" || a.Text != "done" {
+		t.Fatalf("a working screen ended the turn: %+v, %v", a, err)
+	}
+
+	answer, _ = s.hub.Begin()
+	p.set("⎿  APIError: The response stopped arriving.\n>") // as Screen strips "API\x1b[1CError"
+	start := time.Now()
+	a, err = h.await(context.Background(), s, p, spec, answer)
+	if err != nil || a.Failed == "" {
+		t.Fatalf("a still screen with an API error: %+v, %v", a, err)
+	}
+	if d := time.Since(start); d < w.liveTurnIdle {
+		t.Errorf("it failed the turn after %s, before liveTurnIdle", d)
+	}
+}
+
+// screenProcess is an idle process whose screen a test sets.
+type screenProcess struct {
+	idleProcess
+	mu     sync.Mutex
+	screen string
+}
+
+func (p *screenProcess) set(s string) {
+	p.mu.Lock()
+	p.screen = s
+	p.mu.Unlock()
+}
+
+func (p *screenProcess) Screen() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.screen
+}
