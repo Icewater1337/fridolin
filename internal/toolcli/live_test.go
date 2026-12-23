@@ -30,7 +30,7 @@ func liveEnv(t *testing.T, url string) IO {
 
 // The Stop hook posts the turn's last text with the session's token.
 func TestLiveTurnEndPostsTheAnswer(t *testing.T) {
-	var got struct{ Text, Turn string }
+	var got struct{ Text, Turn, Error string }
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/brain/live/turn-end" {
@@ -58,6 +58,17 @@ func TestLiveTurnEndPostsTheAnswer(t *testing.T) {
 		if got.Text != "Tuesday at 3 works." || got.Turn != "4" || auth != "Bearer tok" {
 			t.Errorf("posted %+v with %q", got, auth)
 		}
+	})
+	t.Run("api error", func(t *testing.T) {
+		// StopFailure: the turn ended on an API error, which goes along.
+		data, _ := json.Marshal(map[string]any{"session_id": "s", "hook_event_name": "StopFailure", "error": "server_error", "last_assistant_message": "API Error: The response stopped arriving.", "transcript_path": transcript})
+		if code := LiveTurnEnd(context.Background(), strings.NewReader(string(data)), liveEnv(t, srv.URL)); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		if got.Error != "server_error" || got.Turn != "4" {
+			t.Errorf("posted %+v", got)
+		}
+		got.Error = ""
 	})
 	t.Run("no transcript", func(t *testing.T) {
 		// The text still reaches the bridge, with no turn it could answer.

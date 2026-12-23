@@ -34,17 +34,17 @@ func TestLiveHubTurn(t *testing.T) {
 	default:
 		t.Error("not connected after the MCP server asked")
 	}
-	if h.End("early") {
+	if h.End(LiveAnswer{Text: "early"}) {
 		t.Fatal("a stop before the ack answered the turn")
 	}
 	h.Ack("1")
-	if !h.End("done") {
+	if !h.End(LiveAnswer{Text: "done"}) {
 		t.Fatal("End found no turn waiting")
 	}
-	if got := <-answer; got != "done" {
+	if got := (<-answer).Text; got != "done" {
 		t.Errorf("answer %q", got)
 	}
-	if h.End("again") {
+	if h.End(LiveAnswer{Text: "again"}) {
 		t.Error("a stop with no turn waiting counted as an answer")
 	}
 	if _, ok := h.Next(context.Background(), 10*time.Millisecond); ok {
@@ -148,20 +148,20 @@ func TestLiveHubLateStopDoesNotEndNextTurn(t *testing.T) {
 	if !<-taken {
 		t.Fatal("the pump got no event")
 	}
-	if h.End("late text") {
+	if h.End(LiveAnswer{Text: "late text"}) {
 		t.Fatal("a stop the model did not ack answered the turn")
 	}
 	for _, stale := range []string{"", "2"} {
 		h.Ack(stale)
-		if h.End("late text") {
+		if h.End(LiveAnswer{Text: "late text"}) {
 			t.Fatalf("a stop after an ack of turn %q answered turn 3", stale)
 		}
 	}
 	h.Ack("3")
-	if !h.End("answer") {
+	if !h.End(LiveAnswer{Text: "answer"}) {
 		t.Fatal("the stop after the ack found no turn")
 	}
-	if got := <-answer; got != "answer" {
+	if got := (<-answer).Text; got != "answer" {
 		t.Errorf("answer %q", got)
 	}
 	// An ack does not outlive its turn.
@@ -171,7 +171,7 @@ func TestLiveHubLateStopDoesNotEndNextTurn(t *testing.T) {
 	if err := h.Deliver(LiveEvent{Meta: map[string]string{"turn": "3"}}); err != nil {
 		t.Fatal(err)
 	}
-	if h.End("late text") {
+	if h.End(LiveAnswer{Text: "late text"}) {
 		t.Error("the last turn's ack answered this one")
 	}
 }

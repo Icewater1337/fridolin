@@ -230,6 +230,15 @@ for compatibility.
 
 ### Fixed
 
+- **A live session's turn that ends on an API error no longer holds the
+  brain for 30 minutes.** Claude Code ends such a turn without its Stop
+  hook, so the turn waited for `run_timeout_minutes`, with no answer and
+  every chat of the brain behind it. The session now also has a
+  `StopFailure` hook, and the bridge counts a turn whose screen shows an
+  API error and stays still for 3 minutes as failed. Such a turn is asked
+  once more in the same session; when that fails too, you are told the
+  reply failed because of an API error (#427).
+
 - **A failed upload to a node's folder leaves nothing on the node.** An
   upload of several files that failed on a later one (too many, one over
   16 MiB, a hidden name, the request cut off) kept the earlier files on

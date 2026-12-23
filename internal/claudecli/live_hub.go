@@ -23,6 +23,15 @@ type LiveEvent struct {
 	Meta    map[string]string `json:"meta,omitempty"`
 }
 
+// LiveAnswer is how a turn ended: its last text, and Failed, the CLI's
+// error ("rate_limit", "server_error", …), when it ended on an API error
+// instead of an answer (Claude Code's StopFailure hook, or the bridge
+// seeing the error on the session's screen).
+type LiveAnswer struct {
+	Text   string
+	Failed string
+}
+
 // ErrLiveBusy is a turn started while another one is under way.
 var ErrLiveBusy = errors.New("the live session is busy with another turn")
 
@@ -35,9 +44,9 @@ type LiveHub struct {
 	events chan LiveEvent
 
 	mu   sync.Mutex
-	turn chan string // the armed turn's answer; nil without one
-	want string      // the "turn" meta of the event delivered for it
-	seen bool        // the session showed its model read that event
+	turn chan LiveAnswer // the armed turn's answer; nil without one
+	want string          // the "turn" meta of the event delivered for it
+	seen bool            // the session showed its model read that event
 
 	connected     chan struct{}
 	connectedOnce sync.Once
@@ -70,13 +79,13 @@ func (h *LiveHub) Next(ctx context.Context, wait time.Duration) (LiveEvent, bool
 // Begin arms the next turn and returns the channel its answer comes on.
 // Call it before Deliver, so that an answer cannot come before anyone
 // waits for it. End disarms it.
-func (h *LiveHub) Begin() (<-chan string, error) {
+func (h *LiveHub) Begin() (<-chan LiveAnswer, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.turn != nil {
 		return nil, ErrLiveBusy
 	}
-	h.turn = make(chan string, 1)
+	h.turn = make(chan LiveAnswer, 1)
 	h.want, h.seen = "", false
 	return h.turn, nil
 }
@@ -115,18 +124,18 @@ func (h *LiveHub) Ack(turn string) {
 	}
 }
 
-// End is the session's Stop hook: the model finished a turn, whose last
-// text was text. It reports whether a turn waited for it; a stop nobody
+// End is the session's Stop (or StopFailure) hook: the model finished a
+// turn, as a says. It reports whether a turn waited for it; a stop nobody
 // waits for, such as one a background task caused, is not an answer. A
 // turn whose event the model has not read yet (no Ack) is not waiting: the
 // stop is the previous turn's late output.
-func (h *LiveHub) End(text string) bool {
+func (h *LiveHub) End(a LiveAnswer) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.turn == nil || !h.seen {
 		return false
 	}
-	h.turn <- text
+	h.turn <- a
 	h.turn = nil
 	return true
 }

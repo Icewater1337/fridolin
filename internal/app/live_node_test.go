@@ -76,6 +76,9 @@ func TestLiveNodeSettings(t *testing.T) {
 	if len(stop) != 1 || stop[0].Hooks[0].Command != `"$FRIDOLIN_BIN" live-turn-end` {
 		t.Errorf("Stop hook: %+v", stop)
 	}
+	if fail := s.Hooks["StopFailure"]; len(fail) != 1 || fail[0].Hooks[0].Command != `"$FRIDOLIN_BIN" live-turn-end` {
+		t.Errorf("StopFailure hook: %+v", fail)
+	}
 	if len(pre) != 1 || pre[0].Matcher != liveGuardTools || pre[0].Hooks[0].Command != `"$FRIDOLIN_BIN" live-guard` || pre[0].Hooks[0].Timeout != liveGuardHookTimeout {
 		t.Errorf("PreToolUse hook: %+v", pre)
 	}

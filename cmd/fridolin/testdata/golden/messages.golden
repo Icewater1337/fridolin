@@ -76,6 +76,8 @@ chatErrLimit
 	⏳ Claude's usage limit is reached for now. Try again later.
 chatErrTimeout
 	⌛ That took too long and was stopped. Try again, perhaps with a smaller request.
+chatErrAPI
+	❌ My reply failed because of an error at Claude's API. Send your message again in a moment.
 chatErrGeneric
 	❌ Something went wrong — details on the bridge dashboard.
 chatErrSandbox

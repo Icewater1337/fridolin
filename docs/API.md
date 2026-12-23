@@ -250,6 +250,9 @@ channel notification), and `POST /brain/live/turn-end` takes
 and the `turn` meta of the last message its model read (its Stop hook,
 `fridolin live-turn-end`); the text answers a message only with that message's
 `turn`, and otherwise goes to the chat as what the session said after its turn.
+From its StopFailure hook the body also has `"error": "…"`, the API error
+the turn ended on (`server_error`, `rate_limit`, `unknown`, …): the turn
+then failed, and the bridge asks the session once more.
 Both answer `404` for a token that is no live
 session's.
 

@@ -46,6 +46,7 @@ func catalogue() []struct{ name, text string } {
 		{"chatErrAntigravityLimit", outboundmsg.ChatErrAntigravityLimit},
 		{"chatErrLimit", outboundmsg.ChatErrLimit},
 		{"chatErrTimeout", outboundmsg.ChatErrTimeout},
+		{"chatErrAPI", outboundmsg.ChatErrAPI},
 		{"chatErrGeneric", outboundmsg.ChatErrGeneric},
 		{"chatErrSandbox", outboundmsg.ChatErrSandbox(errors.New("the sandbox could not be set up"))},
 		{"chatErrClaude", outboundmsg.ChatErrClaude("Credit balance is too low")},
