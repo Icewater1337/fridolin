@@ -3,7 +3,7 @@
 // pushes into a notification. The API is never cached: what it answers
 // is the bridge's live state.
 
-const CACHE = 'fridolin-app-v5';
+const CACHE = 'fridolin-app-v6';
 const SHELL = [
   '/app/', '/app/manifest.webmanifest', '/app/icon.svg', '/assets/pwa.css', '/assets/pwa-boot.js',
   '/assets/pwa/main.js', '/assets/pwa/model.js', '/assets/pwa/chat.js', '/assets/pwa/runs.js',
@@ -38,22 +38,22 @@ self.addEventListener('fetch', (e) => {
   }).catch(() => caches.match(e.request).then((hit) => hit || Response.error())));
 });
 
-// A push carries nothing, so it cannot say whether a run asks something
-// or an alert came (docs/APP.md, "Updates"): the app shows which.
+// A push carries nothing; only a run's question or approval sends one
+// (docs/APP.md, "Notifications"), and the Questions tab shows it.
 self.addEventListener('push', (e) => {
   e.waitUntil(self.registration.showNotification('Fridolin needs you', {
-    body: 'A question or an alert is waiting.',
+    body: 'A question is waiting.',
     icon: '/app/icon-192.png',
     badge: '/app/icon-192.png',
     tag: 'fridolin-attention',
     renotify: true,
-    data: { url: '/app/#updates' },
+    data: { url: '/app/#questions' },
   }));
 });
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || '/app/#updates';
+  const url = (e.notification.data && e.notification.data.url) || '/app/#questions';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     for (const c of list) {
       if (new URL(c.url).pathname.startsWith('/app/')) return c.navigate(url).then((w) => (w || c).focus());

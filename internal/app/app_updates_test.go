@@ -3,7 +3,9 @@ package app
 import (
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Icewater1337/fridolin/internal/history"
 	"github.com/Icewater1337/fridolin/internal/manifest"
@@ -92,10 +94,11 @@ func TestUpdatesTakeWhatNobodyAsked(t *testing.T) {
 
 // A failure notice that goes to Updates alone, as a browser subscribed
 // to the app's pushes, is recorded in the brain's history once, as an
-// update (#1082).
+// update (#1082), and pushes nothing: only questions and approvals push.
 func TestUpdatesFailureNoticeInHistory(t *testing.T) {
 	t.Parallel()
-	optionsOf(t).hooks.appPush = &http.Client{Transport: pushAccepted{}}
+	var pushes pushCounter
+	optionsOf(t).hooks.appPush = &http.Client{Transport: &pushes}
 	h := newHarness(t, "")
 	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}, Schedules: []manifest.Schedule{
 		{Name: "scrape", When: "daily 21:00", Command: &manifest.ScheduleCommand{Node: "laptop", Argv: []string{"/Users/you/bin/scrape.sh"}}},
@@ -117,6 +120,10 @@ func TestUpdatesFailureNoticeInHistory(t *testing.T) {
 	if told := h.toldInUpdates("main", u.Text); told != 1 {
 		t.Errorf("the brain's history has the notice %d times as an update, want once", told)
 	}
+	time.Sleep(200 * time.Millisecond) // a push would go out in its own goroutine
+	if n := pushes.Load(); n != 0 {
+		t.Errorf("the alert pushed %d times, want none", n)
+	}
 }
 
 // toldInUpdates is how often brain's history of the harness's DM has
@@ -131,10 +138,11 @@ func (h *harness) toldInUpdates(brain, text string) int {
 	return n
 }
 
-// pushAccepted is a push service that takes every push.
-type pushAccepted struct{}
+// pushCounter is a push service that takes every push, and counts them.
+type pushCounter struct{ atomic.Int32 }
 
-func (pushAccepted) RoundTrip(*http.Request) (*http.Response, error) {
+func (c *pushCounter) RoundTrip(*http.Request) (*http.Response, error) {
+	c.Add(1)
 	return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody}, nil
 }
 
