@@ -32,7 +32,12 @@ import (
 // FRIDOLIN_FAKE_LIVE_HANG_ON makes it sit a minute on a message holding
 // that text; FRIDOLIN_FAKE_LIVE_LATE_ON makes it, after answering a message
 // holding that text, end another turn of its own a moment later, as a
-// background task that finishes after its turn does ("later: <message>"); FRIDOLIN_FAKE_LIVE_NO_DIALOG=1 never shows the dialog nor waits for the
+// background task that finishes after its turn does ("later: <message>");
+// FRIDOLIN_FAKE_LIVE_FAIL_ON makes a message holding that text ("*": every
+// message) end on an API error, running the StopFailure hook of its
+// --settings instead of Stop; FRIDOLIN_FAKE_LIVE_SCREEN_FAIL_ON does the
+// same but runs no hook, only showing "API Error: …" on its screen, as a
+// CLI that does not run StopFailure for that error; FRIDOLIN_FAKE_LIVE_NO_DIALOG=1 never shows the dialog nor waits for the
 // key; FRIDOLIN_FAKE_MCP steps play on a message holding #mcp, as in the
 // one-off fake.
 func fakeLive(args []string) {
@@ -78,7 +83,11 @@ func fakeLive(args []string) {
 		_, _ = stdin.Write(append(data, '\n'))
 	}
 	send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "fake-claude", "version": "1"}}})
-	hook := stopHook(args)
+	hook, failHook := stopHook(args, "Stop"), stopHook(args, "StopFailure")
+	holds := func(msg, env string) bool {
+		on := os.Getenv(env)
+		return on != "" && (on == "*" || strings.Contains(msg, on))
+	}
 	// In the session's config dir, as the real one, which the test cleans up.
 	transcript := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), fmt.Sprintf("fake-live-%d.jsonl", os.Getpid()))
 	sc := bufio.NewScanner(stdout)
@@ -139,6 +148,19 @@ func fakeLive(args []string) {
 			answer = fmt.Sprintf("live%s:%s:%s", m.Params.Meta["turn"], wd, msg)
 			if steps := os.Getenv("FRIDOLIN_FAKE_MCP"); steps != "" && strings.Contains(msg, FakeMCPTrigger) {
 				answer += fakeMCP(args, msg, steps)
+			}
+		}
+		if m.Params.Meta["kind"] == "message" {
+			msg := NewMessage(content)
+			if holds(msg, "FRIDOLIN_FAKE_LIVE_SCREEN_FAIL_ON") {
+				fmt.Print("\r\n  ⎿  API\x1b[1CError: The response stopped arriving. The response above may be incomplete.\r\n\r\n> ")
+				continue
+			}
+			if holds(msg, "FRIDOLIN_FAKE_LIVE_FAIL_ON") {
+				if failHook != "" {
+					runHook(failHook, map[string]any{"hook_event_name": "StopFailure", "error": "server_error", "last_assistant_message": "API Error: The response stopped arriving.", "transcript_path": transcript})
+				}
+				continue
 			}
 		}
 		if hook == "" {
@@ -206,33 +228,37 @@ func writeTranscript(path, kind, turn, content string) {
 
 // runStop runs the Stop hook with answer as the turn's last message.
 func runStop(hook, transcript, answer string) {
-	body, _ := json.Marshal(map[string]any{"hook_event_name": "Stop", "last_assistant_message": answer, "transcript_path": transcript})
+	runHook(hook, map[string]any{"hook_event_name": "Stop", "last_assistant_message": answer, "transcript_path": transcript})
+}
+
+// runHook runs hook with input as its JSON on stdin.
+func runHook(hook string, input map[string]any) {
+	body, _ := json.Marshal(input)
 	h := exec.Command("sh", "-c", hook)
 	h.Env = append(os.Environ(), "FRIDOLIN_TEST_RUN_MAIN=1")
 	h.Stdin = strings.NewReader(string(body))
 	h.Stderr = os.Stderr
 	if err := h.Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "the Stop hook failed:", err)
+		fmt.Fprintln(os.Stderr, "the", input["hook_event_name"], "hook failed:", err)
 	}
 }
 
-// stopHook is the command of the Stop hook in the --settings argument.
-func stopHook(args []string) string {
+// stopHook is the command of the hook of event (Stop, StopFailure) in the
+// --settings argument.
+func stopHook(args []string, event string) string {
 	i := slices.Index(args, "--settings")
 	if i < 0 || i+1 >= len(args) {
 		return ""
 	}
 	var s struct {
-		Hooks struct {
-			Stop []struct {
-				Hooks []struct {
-					Command string `json:"command"`
-				} `json:"hooks"`
-			} `json:"Stop"`
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
 		} `json:"hooks"`
 	}
-	if json.Unmarshal([]byte(args[i+1]), &s) != nil || len(s.Hooks.Stop) == 0 || len(s.Hooks.Stop[0].Hooks) == 0 {
+	if json.Unmarshal([]byte(args[i+1]), &s) != nil || len(s.Hooks[event]) == 0 || len(s.Hooks[event][0].Hooks) == 0 {
 		return ""
 	}
-	return s.Hooks.Stop[0].Hooks[0].Command
+	return s.Hooks[event][0].Hooks[0].Command
 }

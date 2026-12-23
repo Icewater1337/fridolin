@@ -3,6 +3,7 @@ package toolcli
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -77,16 +78,20 @@ func nextLive(ctx context.Context, c *brainClient) (ev liveEvent, ok bool, err e
 	return ev, false, fmt.Errorf("the bridge answered %s", resp.Status)
 }
 
-// LiveTurnEnd is `fridolin live-turn-end`, the Stop hook of a live session:
-// Claude Code runs it when the model has finished a turn, with the hook's
+// LiveTurnEnd is `fridolin live-turn-end`, the Stop and StopFailure hook of
+// a live session: Claude Code runs it when the model has finished a turn,
+// or when the turn ended on an API error (StopFailure), with the hook's
 // JSON on stdin, and it tells the bridge the turn's last text, which is the
-// answer, and the last turn the model read, which says whose answer it is. A
+// answer, the API error for a StopFailure, and the last turn the model
+// read, which says whose answer it is. A
 // hook that fails must not hold the session up, so it only says why on
 // stderr.
 func LiveTurnEnd(ctx context.Context, stdin io.Reader, t IO) int {
 	var hook struct {
+		Event      string `json:"hook_event_name"`
 		Text       string `json:"last_assistant_message"`
 		Transcript string `json:"transcript_path"`
+		Error      string `json:"error"`
 	}
 	if err := json.NewDecoder(io.LimitReader(stdin, 16<<20)).Decode(&hook); err != nil {
 		fmt.Fprintf(t.Stderr, "fridolin live-turn-end: reading the hook's input: %v\n", err)
@@ -103,8 +108,12 @@ func LiveTurnEnd(ctx context.Context, stdin io.Reader, t IO) int {
 	if err != nil {
 		fmt.Fprintf(t.Stderr, "fridolin live-turn-end: reading the transcript: %v\n", err)
 	}
+	body := map[string]string{"text": hook.Text, "turn": turn}
+	if hook.Event == "StopFailure" {
+		body["error"] = cmp.Or(hook.Error, "unknown")
+	}
 	var out struct{}
-	if err := c.call(ctx, http.MethodPost, "/brain/live/turn-end", map[string]string{"text": hook.Text, "turn": turn}, &out); err != nil {
+	if err := c.call(ctx, http.MethodPost, "/brain/live/turn-end", body, &out); err != nil {
 		fmt.Fprintf(t.Stderr, "fridolin live-turn-end: %v\n", err)
 		return 1
 	}

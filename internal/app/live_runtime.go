@@ -23,6 +23,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/chat"
 	"github.com/Icewater1337/fridolin/internal/claudecli"
 	"github.com/Icewater1337/fridolin/internal/fsx"
+	"github.com/Icewater1337/fridolin/internal/httpapi"
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	prompttext "github.com/Icewater1337/fridolin/internal/prompt"
 	"github.com/Icewater1337/fridolin/internal/textx"
@@ -594,7 +595,10 @@ func (h *liveHost) check(s *liveSession) error {
 	}
 	unanswered := errors.New("claude did not answer the check: channels may be off for this account or organisation, or the login was not accepted")
 	select {
-	case <-answer:
+	case a := <-answer:
+		if a.Failed != "" {
+			return fmt.Errorf("claude's API failed the check (%s)", a.Failed)
+		}
 		return nil
 	case <-s.proc.Done():
 		return errors.New("claude exited before it answered the check")
@@ -679,26 +683,96 @@ func (h *liveHost) turn(ctx context.Context, r *commandRunner, s *liveSession, s
 	h.mu.Lock()
 	s.turns, s.primed = n, true
 	h.mu.Unlock()
+	a, err := h.await(ctx, s, proc, spec, answer)
+	if err == nil && a.Failed != "" {
+		// Most such errors are a stream that stalled for a while: the same
+		// session, which knows what the turn did already, tries once more.
+		log.Printf("brain %s: the live session's turn %d ended on an API error (%s): asking it once more", spec.ID, n, a.Failed)
+		sink.Log("live session, turn " + strconv.Itoa(n) + " ended on an API error (" + a.Failed + "): trying once more")
+		a, err = h.retry(ctx, s, proc, spec, n+1)
+	}
 	var res claudecli.Result
-	select {
-	case text := <-answer:
-		res.Text = strings.TrimSpace(text)
-	case <-proc.Done():
-		res.Err = errors.New("the live session ended before it answered; the next message starts a new one")
-	case <-ctx.Done():
-		// Its turn is half done and a Stop hook could still come for it:
-		// the session goes, and the next message starts a new one.
-		h.mu.Lock()
-		h.stopLocked(s)
-		h.mu.Unlock()
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			res.Err = claudecli.TimedOut(spec.Settings.RunTimeout)
-		} else {
-			res.Err = claudecli.ErrInterrupted
-		}
+	switch {
+	case err != nil:
+		res.Err = err
+	case a.Failed != "":
+		res.Err = fmt.Errorf("%w (%s), also when asked once more", claudecli.ErrAPI, a.Failed)
+	default:
+		res.Text = strings.TrimSpace(a.Text)
 	}
 	sink.Result(res)
 	return res
+}
+
+// liveRetry is the message that asks a session once more for the reply to
+// a message whose turn ended on an API error.
+const liveRetry = "Fridolin: your reply to the last message ended on an API error before it was complete, and the person has not seen it. Carry on from where you stopped and give your reply; do not redo what you already did."
+
+// retry asks s once more for the answer to the turn before n, which ended
+// on an API error, as turn n.
+func (h *liveHost) retry(ctx context.Context, s *liveSession, proc liveProcess, spec brain.RunSpec, n int) (claudecli.LiveAnswer, error) {
+	s.hub.Abort() // the failed turn, when the screen showed its error
+	answer, err := s.hub.Begin()
+	if err != nil {
+		return claudecli.LiveAnswer{}, err
+	}
+	if err := s.hub.Deliver(claudecli.LiveEvent{Content: liveRetry, Meta: map[string]string{"kind": "message", "turn": strconv.Itoa(n)}}); err != nil {
+		return claudecli.LiveAnswer{}, err
+	}
+	h.mu.Lock()
+	s.turns = n
+	h.mu.Unlock()
+	return h.await(ctx, s, proc, spec, answer)
+}
+
+// await waits for the end of the turn of s that answer belongs to. A turn
+// whose CLI showed an API error and then wrote nothing for liveTurnIdle
+// ends as failed, as its StopFailure hook would have it: not every
+// version, nor every error, runs that hook. While the turn works, on a
+// tool call or on a retry of the API, the CLI's spinner keeps redrawing,
+// so only a CLI back at its prompt looks idle.
+func (h *liveHost) await(ctx context.Context, s *liveSession, proc liveProcess, spec brain.RunSpec, answer <-chan claudecli.LiveAnswer) (claudecli.LiveAnswer, error) {
+	var tick <-chan time.Time // nil, which never fires, without liveTurnIdle
+	idle := h.b.waits.liveTurnIdle
+	if idle > 0 {
+		t := time.NewTicker(max(min(idle/6, 10*time.Second), 10*time.Millisecond))
+		defer t.Stop()
+		tick = t.C
+	}
+	screen, since := proc.Screen(), time.Now()
+	for {
+		select {
+		case a := <-answer:
+			return a, nil
+		case <-proc.Done():
+			return claudecli.LiveAnswer{}, errors.New("the live session ended before it answered; the next message starts a new one")
+		case <-tick:
+			now := proc.Screen()
+			if now != screen {
+				screen, since = now, time.Now()
+			} else if time.Since(since) >= idle && liveShowsAPIError(now) {
+				log.Printf("brain %s: the live session shows an API error and has been idle for %s: its turn failed", spec.ID, idle)
+				return claudecli.LiveAnswer{Failed: "shown on the screen"}, nil
+			}
+		case <-ctx.Done():
+			// Its turn is half done and a Stop hook could still come for it:
+			// the session goes, and the next message starts a new one.
+			h.mu.Lock()
+			h.stopLocked(s)
+			h.mu.Unlock()
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return claudecli.LiveAnswer{}, claudecli.TimedOut(spec.Settings.RunTimeout)
+			}
+			return claudecli.LiveAnswer{}, claudecli.ErrInterrupted
+		}
+	}
+}
+
+// liveShowsAPIError says whether the end of a session's screen shows
+// Claude Code's "API Error: …". The terminal's cursor moves may stand
+// for the spaces, so they are left out of the match.
+func liveShowsAPIError(screen string) bool {
+	return strings.Contains(strings.Join(strings.Fields(textx.Tail(screen, 1500)), ""), "APIError")
 }
 
 // loginGitHub logs the gh of s in for the turn of spec's message, with a
@@ -770,20 +844,26 @@ func (h *liveHost) next(ctx context.Context, token string, wait time.Duration) (
 }
 
 // end is POST /brain/live/turn-end: the Stop hook of the session whose
-// token it is, and turn the last message its model read. A Stop with no turn
+// token it is, with the last message its model read and, from its
+// StopFailure hook, the API error its turn ended on. A Stop with no turn
 // waiting, or one before the model read the waiting turn's message, is the
 // session going on after its answer, as when a background task it started
 // ends: what it says then goes to its chat, as a later message of the run
 // would. One of a session on its way out, or of its check, goes nowhere.
-func (h *liveHost) end(ctx context.Context, token, text, turn string) error {
+func (h *liveHost) end(ctx context.Context, token string, e httpapi.LiveTurnEnd) error {
 	s := h.byToken(token)
 	if s == nil {
 		return apperr.New(apperr.NotFound, "this token is no live session's")
 	}
-	s.hub.Ack(turn)
-	if s.hub.End(text) {
+	s.hub.Ack(e.Turn)
+	if s.hub.End(claudecli.LiveAnswer{Text: e.Text, Failed: e.Error}) {
 		return nil
 	}
+	if e.Error != "" {
+		log.Printf("brain %s: the live session ended a turn on an API error (%s) with no turn waiting", s.brain, e.Error)
+		return nil
+	}
+	text := e.Text
 	h.mu.Lock()
 	gone := s.stopped || !s.ready
 	h.mu.Unlock()
@@ -829,17 +909,21 @@ func (h *liveHost) byToken(token string) *liveSession {
 	return h.token[token]
 }
 
+// liveTurnEndHook is the session's Stop and StopFailure hook, which brings
+// each turn's answer, or the API error it ended on, to the bridge.
+var liveTurnEndHook = []any{map[string]any{"hooks": []any{
+	map[string]any{"type": "command", "command": `"$FRIDOLIN_BIN" live-turn-end`, "timeout": 30},
+}}}
+
 // liveSettings are the session's --settings: what a run's are (the
-// instructions above the folder it does not read), the Stop hook that
-// brings each turn's answer to the bridge, and no warning about the
+// instructions above the folder it does not read), the Stop and
+// StopFailure hooks that bring each turn's end to the bridge, and no warning about the
 // permissions it runs without, which the bridge's setting already chose.
 func liveSettings(dir, home string) string {
 	data, err := json.Marshal(map[string]any{
 		"claudeMdExcludes":                  instructionsAbove(dir, home),
 		"skipDangerousModePermissionPrompt": true,
-		"hooks": map[string]any{"Stop": []any{map[string]any{"hooks": []any{
-			map[string]any{"type": "command", "command": `"$FRIDOLIN_BIN" live-turn-end`, "timeout": 30},
-		}}}},
+		"hooks":                             map[string]any{"Stop": liveTurnEndHook, "StopFailure": liveTurnEndHook},
 	})
 	if err != nil {
 		return ""

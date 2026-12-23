@@ -164,6 +164,17 @@ a Claude Code *channel*.
   next message runs as a one-off while a new session starts. A session that
   dies in the middle of a turn ends that message in an error, as a failed run
   would, and is not run again: it may have done something already.
+- **A turn that ends on an API error** (a stream that stalled, an
+  overloaded API) ends at once, not at `run_timeout_minutes`: the
+  session's `StopFailure` hook (the same `fridolin live-turn-end`) tells
+  the bridge. For an error Claude Code runs no hook for, the bridge watches
+  the session's screen: one that shows `API Error` and then stays still for
+  3 minutes counts as failed. While a turn works (a long tool call, the
+  CLI retrying the API) its spinner keeps the screen changing, so that
+  never counts. The same session is then asked once more, told that its
+  reply did not arrive and to carry on without redoing what it did. When
+  that fails too, the chat is told the reply failed because of an API
+  error, and the next message goes ahead.
 - **After its answer.** A session can go on after it answered: a
   background task it started ends, and it says how it went. What it says
   then is sent to its chat as a message of its own, not dropped. What a

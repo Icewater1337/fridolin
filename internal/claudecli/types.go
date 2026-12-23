@@ -69,4 +69,7 @@ var (
 	ErrInterrupted = errors.New("brain run interrupted")
 	ErrNoResult    = errors.New("no result from the agent (empty output)")
 	ErrTimedOut    = errors.New("the run took too long and was stopped")
+	// ErrAPI is a live session's turn that ended on an error of Claude's
+	// API instead of an answer.
+	ErrAPI = errors.New("the reply ended on an API error")
 )
