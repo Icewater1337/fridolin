@@ -595,7 +595,10 @@ func (h *liveHost) check(s *liveSession) error {
 	}
 	unanswered := errors.New("claude did not answer the check: channels may be off for this account or organisation, or the login was not accepted")
 	select {
-	case <-answer:
+	case a := <-answer:
+		if a.Failed != "" {
+			return fmt.Errorf("claude's API failed the check (%s)", a.Failed)
+		}
 		return nil
 	case <-s.proc.Done():
 		return errors.New("claude exited before it answered the check")
