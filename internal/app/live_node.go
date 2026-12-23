@@ -244,8 +244,8 @@ func (h *liveHost) launchOnNode(r *commandRunner, spec brain.RunSpec, s *liveSes
 // does not start here instead.
 var errLiveStopped = errors.New("stopped while it started")
 
-// liveNodeSettings are the --settings of a session on a node: the Stop hook
-// that brings each turn's answer, the PreToolUse hook that asks the owner
+// liveNodeSettings are the --settings of a session on a node: the Stop and
+// StopFailure hooks that bring each turn's end, the PreToolUse hook that asks the owner
 // before a risky step (fridolin live-guard), no warning about the
 // permissions it runs without, and the instructions of the folders above
 // the brain's skipped as here. The user's own memory (~/.claude/CLAUDE.md)
@@ -264,9 +264,8 @@ func liveNodeSettings(dir string) string {
 		"claudeMdExcludes":                  excludes,
 		"skipDangerousModePermissionPrompt": true,
 		"hooks": map[string]any{
-			"Stop": []any{map[string]any{"hooks": []any{
-				map[string]any{"type": "command", "command": `"$FRIDOLIN_BIN" live-turn-end`, "timeout": 30},
-			}}},
+			"Stop":        liveTurnEndHook,
+			"StopFailure": liveTurnEndHook,
 			"PreToolUse": []any{map[string]any{"matcher": liveGuardTools, "hooks": []any{
 				map[string]any{"type": "command", "command": `"$FRIDOLIN_BIN" live-guard`, "timeout": liveGuardHookTimeout},
 			}}},

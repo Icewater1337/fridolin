@@ -85,6 +85,10 @@ type waits struct {
 	// liveReady alone. A test sets it to fail the check quickly while the
 	// CLI still gets liveReady to connect.
 	liveCheck time.Duration
+	// liveTurnIdle is how long a live session's turn may show an API
+	// error with nothing more written before it counts as failed; 0 waits
+	// for its hook alone.
+	liveTurnIdle time.Duration
 	// liveMoveRetry is how long a session that runs here although its node
 	// is named waits before it tries the node again after a start there
 	// failed, doubling up to liveBackoff.
@@ -144,6 +148,7 @@ func defaultWaits() waits {
 		liveBackoff:         5 * time.Minute,
 		liveMoveRetry:       time.Minute,
 		liveSettle:          3 * time.Second,
+		liveTurnIdle:        3 * time.Minute,
 		liveTurns:           50,
 		liveAge:             12 * time.Hour,
 		errandGather:        20 * time.Second,

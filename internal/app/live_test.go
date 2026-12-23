@@ -997,7 +997,7 @@ func TestLiveTurnThatIsNotDeliveredKeepsTheStartPrompt(t *testing.T) {
 			t.Errorf("turn %s was told %q, want kind %d, host rule %v", ev.Meta["turn"], ev.Content, want, rule)
 		}
 		s.hub.Ack(ev.Meta["turn"])
-		for !s.hub.End("ok") {
+		for !s.hub.End(claudecli.LiveAnswer{Text: "ok"}) {
 			time.Sleep(time.Millisecond)
 		}
 		if res := <-got; res.Err != nil || res.Text != "ok" {

@@ -55,6 +55,9 @@ func ChatErrorText(err error, inDM bool) string {
 	case containsAny(text, "timed out", "timeout"):
 		return outboundmsg.ChatErrTimeout
 	}
+	if errors.Is(err, claudecli.ErrAPI) {
+		return outboundmsg.ChatErrAPI
+	}
 	if inDM && fromCLI {
 		if codex {
 			return outboundmsg.ChatErrCodex(ce.Message)

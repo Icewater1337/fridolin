@@ -56,9 +56,10 @@ type BrainAPI struct {
 	// LiveNext and LiveEnd serve a brain's live session (fridolin mcp
 	// --live, and its Stop hook, fridolin live-turn-end): the next
 	// message for it, waiting up to the given time, and the end of its
-	// turn with its last text and the last turn its model read.
+	// turn with its last text, the last turn its model read and, for a
+	// turn that ended on an API error (StopFailure), that error.
 	LiveNext func(ctx context.Context, token string, wait time.Duration) (claudecli.LiveEvent, bool, error)
-	LiveEnd  func(ctx context.Context, token, text, turn string) error
+	LiveEnd  func(ctx context.Context, token string, end LiveTurnEnd) error
 	// LiveGuard serves the PreToolUse hook of a live session on a node
 	// (fridolin live-guard): whether it may make a call, which may wait
 	// for the owner's answer.
@@ -110,6 +111,10 @@ type LiveTurnEnd struct {
 	// Turn is the "turn" of the last message the model read, "" when the
 	// hook could not tell: the Stop then answers no turn.
 	Turn string `json:"turn,omitempty"`
+	// Error is the API error the turn ended on, as Claude Code's
+	// StopFailure hook names it ("rate_limit", "unknown", …); "" for a
+	// turn that ended with an answer (Stop).
+	Error string `json:"error,omitempty"`
 }
 
 // brainLiveNext answers GET /brain/live/next?wait=SECONDS with the next
@@ -145,7 +150,7 @@ func (a *BrainAPI) brainLiveTurnEnd(w http.ResponseWriter, r *http.Request, _ *b
 		return
 	}
 	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if err := a.LiveEnd(r.Context(), tok, req.Text, req.Turn); err != nil {
+	if err := a.LiveEnd(r.Context(), tok, req); err != nil {
 		WriteErr(w, statusFor(apperr.KindOf(err)), err.Error())
 		return
 	}
