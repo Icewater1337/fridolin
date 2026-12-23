@@ -1,15 +1,13 @@
-"""Tests for transcribe.py. No model or API is ever called."""
+"""Tests for transcribe.py. No provider is ever called: the bridge is a fake on loopback."""
 
 from __future__ import annotations
 
-import ast
+import http.server
 import json
 import os
-import re
-import shlex
-import shutil
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from datetime import date
@@ -45,12 +43,12 @@ class TempDirTestCase(unittest.TestCase):
 class FakeEngine:
     """Stands in for transcribe_chunk: no model, no API."""
 
-    def __init__(self, text: str = "Okay.", engine: str = "local:fake"):
+    def __init__(self, text: str = "Okay.", engine: str = "elevenlabs:fake"):
         self.text, self.engine, self.calls = text, engine, []
 
-    def __call__(self, path, args, available=None):
+    def __call__(self, path, args, available=None, work=None):
         self.calls.append((path, args))
-        return self.text, self.engine
+        return self.text, self.engine, ""
 
 
 class TranscribeTestCase(TempDirTestCase):
@@ -61,7 +59,7 @@ class TranscribeTestCase(TempDirTestCase):
         self.out = self.dir / "transcripts"
         self.engine = FakeEngine()
         for target, value in [("transcribe_chunk", self.engine), ("date", FixedDate),
-                              ("probe_duration", lambda path: 5.0), ("local_available", lambda: True)]:
+                              ("probe_duration", lambda path: 5.0), ("elevenlabs_available", lambda: True)]:
             patcher = mock.patch.object(transcribe, target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -190,87 +188,6 @@ class KeepOriginalTest(TranscribeTestCase):
         self.assertIn("--keep-original, --no-keep-original", out)
 
 
-START = "<|startofprev|>"
-
-
-class FakeProcessor:
-    """One token per word of the prompt, after Whisper's start-of-prompt token."""
-
-    def get_prompt_ids(self, text, return_tensors="np"):
-        self.return_tensors = return_tensors
-        return [START, *text.split()]
-
-
-class FakePipeline:
-    def __init__(self):
-        self.calls = []
-
-    def __call__(self, audio, generate_kwargs=None):
-        self.calls.append((audio, generate_kwargs))
-        return {"text": " Hello there. "}
-
-
-class LocalEngineTest(TempDirTestCase):
-    """The local engine, with a fake pipeline in place of the Whisper model."""
-
-    def setUp(self):
-        super().setUp()
-        self.pipe = FakePipeline()
-        self.processor = FakeProcessor()
-        for target, value in [("_PIPE", self.pipe), ("_PROCESSOR", self.processor),
-                              ("local_available", lambda: True), ("groq_available", lambda: False),
-                              ("probe_duration", lambda path: 5.0), ("date", FixedDate)]:
-            patcher = mock.patch.object(transcribe, target, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        # The fake prompt IDs are a list, so torch.cat joins lists here.
-        fake_torch = types.SimpleNamespace(cat=lambda parts: [t for part in parts for t in part])
-        patcher = mock.patch.dict(sys.modules, {"torch": fake_torch})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.audio = self.dir / "note.ogg"
-        self.audio.write_bytes(b"audio")
-
-    def run_tool(self, *flags: str) -> tuple[int, str, str]:
-        self.pipe.calls.clear()
-        return support.run_main(transcribe, [str(self.audio), "--output-dir", str(self.dir / "out"), *flags])
-
-    def test_prompt_and_language_reach_the_model(self):
-        cases = [
-            ("prompt and language", ["--prompt", "Names: Quoxel", "--language", "de"],
-             {"language": "de", "prompt_ids": [START, "Names:", "Quoxel"]}),
-            ("prompt only", ["--prompt", "Names: Quoxel"],
-             {"prompt_ids": [START, "Names:", "Quoxel"]}),
-            ("neither", [], {}),
-        ]
-        for name, flags, want in cases:
-            with self.subTest(name):
-                code, out, err = self.run_tool(*flags)
-                self.assertEqual(code, 0, err)
-                self.assertEqual(json.loads(out)["transcript"], "Hello there.")
-                (_, generate_kwargs), = self.pipe.calls
-                self.assertEqual(generate_kwargs, want)
-        self.assertEqual(self.processor.return_tensors, "pt", "generate() takes a torch tensor")
-
-    def test_a_long_prompt_keeps_its_end(self):
-        # Whisper's decoder has room for 223 prompt tokens; more fails every
-        # window, or leaves no room for the transcript.
-        words = [f"w{i}" for i in range(300)]
-        cases = [
-            # name, prompt words, the words the model gets
-            ("within the budget", words[:200], words[:200]),
-            ("exactly the budget", words[:223], words[:223]),
-            ("over the budget", words, words[-223:]),
-        ]
-        for name, prompt, want in cases:
-            with self.subTest(name):
-                code, _, err = self.run_tool("--prompt", " ".join(prompt))
-                self.assertEqual(code, 0, err)
-                (_, generate_kwargs), = self.pipe.calls
-                self.assertEqual(generate_kwargs["prompt_ids"], [START, *want])
-                self.assertEqual("reads only the last 223" in err, len(prompt) > 223, err)
-
-
 class Counter:
     """A stand-in function that counts its calls and returns or raises."""
 
@@ -289,19 +206,17 @@ class EngineChoiceTest(TempDirTestCase):
 
     def setUp(self):
         super().setUp()
-        self.local_available = Counter(True)
+        self.el_available = Counter(True)
         self.groq_available = Counter(True)
-        self.load = Counter("pipeline")
-        self.local = Counter(lambda path, *rest: f"local {path.stem}")
+        self.el = Counter(lambda path, *rest: (f"el {path.stem}", "deu"))
         self.groq = Counter(lambda path, *rest: f"groq {path.stem}")
-        self.extract = Counter(lambda path: path)
-        self.chunks = [self.dir / "chunks" / f"chunk-{i:03d}.wav" for i in range(3)]
-        self.write_chunks()
+        self.extract = Counter(lambda path, work: path)
+        self.splits: list[Path] = []
         for target, value in [
-            ("local_available", self.local_available), ("groq_available", self.groq_available),
-            ("load_local_pipeline", self.load), ("transcribe_local", self.local),
-            ("transcribe_groq", self.groq), ("extract_audio", self.extract),
-            ("probe_duration", lambda path: 1800.0), ("split_audio", lambda path, seconds: list(self.chunks)),
+            ("elevenlabs_available", self.el_available), ("groq_available", self.groq_available),
+            ("transcribe_elevenlabs", self.el), ("transcribe_groq", self.groq),
+            ("extract_audio", self.extract), ("to_flac", self.to_flac),
+            ("probe_duration", lambda path: 1800.0), ("split_audio", self.split),
             ("date", FixedDate),
         ]:
             patcher = mock.patch.object(transcribe, target, value)
@@ -311,111 +226,230 @@ class EngineChoiceTest(TempDirTestCase):
         patcher = mock.patch.object(transcribe.shutil, "which", lambda name: f"/usr/bin/{name}")
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.out = self.dir / "out"
         self.source = self.dir / "meeting.ogg"
         self.source.write_bytes(b"audio")
 
-    def write_chunks(self):
-        # main() removes the chunk directory when it is done, as with real chunks.
-        self.chunks[0].parent.mkdir(exist_ok=True)
-        for c in self.chunks:
+    def split(self, path, seconds, work):
+        chunks = [work / f"chunk-{i:03d}.wav" for i in range(3)]
+        for c in chunks:
             c.write_bytes(b"pcm")
+        self.splits = chunks
+        return chunks
+
+    def to_flac(self, path, work):
+        out = work / f"{path.stem}.flac"
+        out.write_bytes(b"flac")
+        return out
 
     def run_tool(self, *flags: str) -> tuple[int, dict, str]:
-        code, out, err = support.run_main(transcribe, [str(self.source), "--output-dir",
-                                                       str(self.dir / "out"), *flags])
+        code, out, err = support.run_main(transcribe, [str(self.source), "--output-dir", str(self.out), *flags])
         return code, json.loads(out), err
 
-    def test_engines_are_checked_once(self):
+    def test_elevenlabs_by_default(self):
         code, out, err = self.run_tool()
         self.assertEqual(code, 0, err)
-        self.assertEqual(out["transcript"], "local chunk-000 local chunk-001 local chunk-002")
-        self.assertEqual((self.local_available.calls, self.groq_available.calls), (1, 1))
+        self.assertEqual(out["transcript"], "el chunk-000 el chunk-001 el chunk-002")
+        self.assertEqual(out["engine"], "elevenlabs:scribe_v2")
+        self.assertEqual(out["language"], "deu", "the language ElevenLabs detected")
+        self.assertEqual((self.el_available.calls, self.groq_available.calls), (1, 1))
+        self.assertEqual(self.groq.calls, 0)
+        # No language unless one is asked for: ElevenLabs detects it per file.
+        self.assertEqual(self.el.calls, 3)
 
-    def test_a_model_that_fails_to_load_is_not_loaded_again(self):
-        self.load.raises = RuntimeError("out of memory")
-        code, out, err = self.run_tool()
+    def test_the_work_folder_is_in_the_output_dir_and_removed(self):
+        code, _, err = self.run_tool()
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.load.calls, 1)
-        self.assertEqual((self.local.calls, self.groq.calls), (0, 3))
-        self.assertEqual(out["engine"], "groq:whisper-large-v3")
-        self.assertEqual(err.count("could not be loaded"), 1)
+        self.assertTrue(all(c.parent.parent == self.out for c in self.splits), self.splits)
+        self.assertFalse(any(p.name.startswith(".transcribe-") for p in self.out.iterdir()))
 
     def test_one_failed_chunk_falls_back_for_that_chunk_only(self):
         def flaky(path, *rest):
             if path.stem == "chunk-001":
-                raise RuntimeError("NaN logits")
-            return f"local {path.stem}"
+                raise RuntimeError("ElevenLabs answered 502")
+            return f"el {path.stem}", "eng"
 
-        self.local.result = flaky
+        self.el.result = flaky
         code, out, err = self.run_tool()
         self.assertEqual(code, 0, err)
-        self.assertEqual(out["transcript"], "local chunk-000 groq chunk-001 local chunk-002")
-        self.assertEqual(out["engine"], "groq:whisper-large-v3+local:openai/whisper-large-v3-turbo")
+        self.assertEqual(out["transcript"], "el chunk-000 groq chunk-001 el chunk-002")
+        self.assertEqual(out["engine"], "elevenlabs:scribe_v2+groq:whisper-large-v3")
+        self.assertEqual(self.el.calls, 3, "the next chunk tries ElevenLabs again")
+
+    def test_a_refusing_bridge_is_not_asked_again(self):
+        self.el.raises = transcribe.BridgeRefused("the bridge refused: this run has no tool elevenlabs_transcribe")
+        code, out, err = self.run_tool()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.el.calls, self.groq.calls), (1, 3))
+        self.assertEqual(out["engine"], "groq:whisper-large-v3")
+        self.assertEqual(out["language"], "auto-detected")
 
     def test_engine_errors_are_json(self):
         cases = [
             ("a Groq error", ["--engine", "groq"], self.groq, RuntimeError("401 bad key"),
              "Groq transcription failed: 401 bad key"),
-            ("a model that cannot load, without a fallback", ["--engine", "local"], self.load,
-             RuntimeError("no such model"),
-             "The local model could not be loaded and no fallback is configured: no such model"),
+            ("an ElevenLabs error without a fallback", ["--engine", "elevenlabs"], self.el,
+             RuntimeError("over the monthly budget"),
+             "ElevenLabs transcription failed and no fallback is configured: over the monthly budget"),
         ]
         for name, flags, failing, error, want in cases:
             with self.subTest(name):
-                self.write_chunks()
                 failing.raises = error
                 code, out, err = self.run_tool(*flags)
                 failing.raises = None
                 self.assertEqual(code, 1)
                 self.assertEqual(out["error"], want)
                 self.assertNotIn("Traceback", err)
-                self.assertFalse(any(c.exists() for c in self.chunks), "chunks are cleaned up")
+                self.assertFalse(any(c.exists() for c in self.splits), "chunks are cleaned up")
 
     def test_no_engine_at_all(self):
-        self.local_available.result = self.groq_available.result = False
+        self.el_available.result = self.groq_available.result = False
         code, out, _ = self.run_tool()
         self.assertEqual(code, 1)
         self.assertIn("No transcription engine available", out["error"])
-
-    def test_install_hints_name_the_requirements_file_itself(self):
-        # Brains run the tool from their own folder, where tools/ is no path.
-        # The packages go into the venv the skill runs the tool with: a
-        # plain pip install fails on Homebrew's and Debian's Python.
-        want = support.TOOLS_DIR / "requirements-transcription.txt"
-        self.assertTrue(want.is_file())
-        self.local_available.result = self.groq_available.result = False
-        for name, flags in [("--engine local", ["--engine", "local"]), ("no engine at all", [])]:
-            with self.subTest(name):
-                code, out, _ = self.run_tool(*flags)
-                self.assertEqual(code, 1)
-                self.assertIn(f"python3 -m venv {transcribe.VENV} && "
-                              f"{transcribe.VENV}/bin/pip install -r {shlex.quote(str(want))}", out["error"])
-                self.assertIn(f"run this tool with {transcribe.VENV}/bin/python", out["error"])
+        self.assertIn("FRIDOLIN_BRAIN_TOKEN_FILE", out["error"])
 
     def test_groq_hint_installs_into_the_venv(self):
-        self.local_available.result = self.groq_available.result = False
+        self.el_available.result = self.groq_available.result = False
         code, out, _ = self.run_tool("--engine", "groq")
         self.assertEqual(code, 1)
         self.assertIn(f"{transcribe.VENV}/bin/pip install groq", out["error"])
 
     def test_groq_hints_name_child_env_passthrough(self):
         # Brains get GROQ_API_KEY only when the bridge's config names it.
-        self.local_available.result = self.groq_available.result = False
+        self.el_available.result = self.groq_available.result = False
         for name, flags in [("--engine groq", ["--engine", "groq"]), ("no engine at all", [])]:
             with self.subTest(name):
                 code, out, _ = self.run_tool(*flags)
                 self.assertEqual(code, 1)
-                self.assertIn("child_env_passthrough", out["error"])
                 self.assertIn("docs/CONFIGURATION.md#child_env_passthrough", out["error"])
 
     def test_a_missing_engine_fails_before_extracting_video_audio(self):
         self.source = self.dir / "clip.mp4"
         self.source.write_bytes(b"video")
-        self.local_available.result = False
-        code, out, _ = self.run_tool("--engine", "local")
+        self.el_available.result = False
+        code, out, _ = self.run_tool("--engine", "elevenlabs")
         self.assertEqual(code, 1)
-        self.assertIn("--engine local, but transformers/torch are not installed", out["error"])
+        self.assertIn("--engine elevenlabs, but the bridge is not reachable", out["error"])
         self.assertEqual(self.extract.calls, 0)
+
+
+class FakeBridge:
+    """The bridge's brain API on loopback: answers POST /brain/mcp/call as
+    the run's elevenlabs_transcribe tool would, and records each call."""
+
+    def __init__(self, testcase: unittest.TestCase):
+        self.calls: list[dict] = []
+        self.status, self.answer = 200, None
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.calls.append({"path": self.path, "auth": self.headers.get("Authorization"), **body})
+                # Only the name: the fake reads no file a request names.
+                name = body["arguments"]["path"].rsplit("/", 1)[-1]
+                answer = fake.answer or {"content": [{"type": "text", "text": json.dumps(
+                    {"text": f" text of {name} ", "language": "deu"})}]}
+                data = json.dumps(answer).encode()
+                self.send_response(fake.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        testcase.addCleanup(self.server.server_close)
+        testcase.addCleanup(self.server.shutdown)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+
+class ElevenLabsBridgeTest(TempDirTestCase):
+    """The ElevenLabs engine against a fake brain API, with ffmpeg faked."""
+
+    def setUp(self):
+        super().setUp()
+        token_file = self.dir / "run.token"
+        token_file.write_text("run-token\n", encoding="utf-8")
+        self.bridge = FakeBridge(self)
+        env = {"FRIDOLIN_API": self.bridge.url + "/", "FRIDOLIN_BRAIN_TOKEN_FILE": str(token_file),
+               # A proxy from the environment is never used.
+               "HTTP_PROXY": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9",
+               "NO_PROXY": "", "no_proxy": "", "GROQ_API_KEY": ""}
+        for patcher in (mock.patch.dict(os.environ, env),
+                        mock.patch.object(transcribe.subprocess, "run", self.ffmpeg),
+                        mock.patch.object(transcribe.shutil, "which", lambda name: f"/usr/bin/{name}"),
+                        mock.patch.object(transcribe, "probe_duration", lambda path: 5.0),
+                        mock.patch.object(transcribe, "date", FixedDate)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.flac_size = 1000
+        self.source = self.dir / "voice.ogg"
+        self.source.write_bytes(b"opus")
+
+    def ffmpeg(self, cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"f" * self.flac_size)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def run_tool(self, *flags: str) -> tuple[int, dict, str]:
+        code, out, err = support.run_main(transcribe, [str(self.source), "--output-dir", str(self.dir / "out"), *flags])
+        return code, json.loads(out), err
+
+    def test_the_tool_is_called_with_the_runs_token(self):
+        code, out, err = self.run_tool()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["transcript"], "text of voice.flac")
+        self.assertEqual((out["engine"], out["language"]), ("elevenlabs:scribe_v2", "deu"))
+        (call,) = self.bridge.calls
+        self.assertEqual((call["path"], call["auth"], call["name"]),
+                         ("/brain/mcp/call", "Bearer run-token", "elevenlabs_transcribe"))
+        self.assertEqual(set(call["arguments"]), {"path", "model"}, "no language: ElevenLabs detects it")
+        self.assertEqual(call["arguments"]["model"], "scribe_v2")
+        upload = Path(call["arguments"]["path"])
+        self.assertTrue(upload.is_absolute())
+        self.assertEqual(upload.parent.parent, self.dir / "out", "a file the bridge may read")
+        self.assertFalse(upload.parent.exists(), "removed afterwards")
+
+    def test_language_and_model_are_passed_on(self):
+        code, _, err = self.run_tool("--language", "en", "--model", "scribe_v1")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.bridge.calls[0]["arguments"]["language"], "en")
+        self.assertEqual(self.bridge.calls[0]["arguments"]["model"], "scribe_v1")
+
+    def test_errors_from_the_bridge(self):
+        cases = [
+            ("the tool failed", 200,
+             {"content": [{"type": "text", "text": "ElevenLabs refused: 401"}], "isError": True},
+             "ElevenLabs refused: 401"),
+            ("no such tool", 404, {"error": "this run has no tool elevenlabs_transcribe"},
+             "the bridge refused: this run has no tool elevenlabs_transcribe"),
+            ("the bridge broke", 500, {"error": "boom"}, "the bridge answered 500: boom"),
+        ]
+        for name, status, answer, want in cases:
+            with self.subTest(name):
+                self.bridge.status, self.bridge.answer = status, answer
+                code, out, _ = self.run_tool("--engine", "elevenlabs")
+                self.assertEqual(code, 1)
+                self.assertEqual(out["error"], f"ElevenLabs transcription failed and no fallback is configured: {want}")
+
+    def test_an_upload_over_the_limit_is_not_sent(self):
+        with mock.patch.object(transcribe, "MAX_UPLOAD", 999):
+            code, out, _ = self.run_tool()
+        self.assertEqual(code, 1)
+        self.assertIn("pass a smaller --chunk-seconds", out["error"])
+        self.assertEqual(self.bridge.calls, [])
+
+
+class ChunkSizeTest(unittest.TestCase):
+    def test_a_default_chunk_fits_the_limit(self):
+        # FLAC is never much larger than the 16-bit 16 kHz mono PCM it codes.
+        pcm = transcribe.DEFAULT_CHUNK_SECONDS * 1.1 * 16000 * 2
+        self.assertLess(pcm * 1.05, transcribe.MAX_UPLOAD)
+        self.assertLessEqual(transcribe.MAX_UPLOAD, 25 << 20, "under the bridge's 25 MiB")
 
 
 class FakeGroq:
@@ -452,13 +486,9 @@ class GroqEngineTest(TempDirTestCase):
         super().setUp()
         self.groq = FakeGroq()
         self.converted: list[Path] = []
-        self.chunks = [self.dir / "chunks" / f"chunk-{i:03d}.wav" for i in range(3)]
-        self.chunks[0].parent.mkdir()
-        for c in self.chunks:
-            c.write_bytes(b"pcm")
         for target, value in [
-            ("local_available", lambda: False), ("_GROQ", None), ("to_flac", self.to_flac),
-            ("probe_duration", lambda path: 1800.0), ("split_audio", lambda path, seconds: list(self.chunks)),
+            ("elevenlabs_available", lambda: False), ("_GROQ", None), ("to_flac", self.to_flac),
+            ("probe_duration", lambda path: 1800.0), ("split_audio", self.split),
             ("date", FixedDate),
         ]:
             patcher = mock.patch.object(transcribe, target, value)
@@ -472,8 +502,14 @@ class GroqEngineTest(TempDirTestCase):
         self.source = self.dir / "meeting.ogg"
         self.source.write_bytes(b"audio")
 
-    def to_flac(self, path: Path) -> Path:
-        out = self.dir / f"{path.stem}.flac"
+    def split(self, path, seconds, work):
+        chunks = [work / f"chunk-{i:03d}.wav" for i in range(3)]
+        for c in chunks:
+            c.write_bytes(b"pcm")
+        return chunks
+
+    def to_flac(self, path: Path, work: Path) -> Path:
+        out = work / f"{path.stem}.flac"
         out.write_bytes(b"flac")
         self.converted.append(out)
         return out
@@ -483,13 +519,14 @@ class GroqEngineTest(TempDirTestCase):
         return code, json.loads(out), err
 
     def test_one_client_whose_sdk_retries(self):
-        code, out, err = self.run_tool("--engine", "groq", "--language", "de")
+        code, out, err = self.run_tool("--engine", "groq", "--language", "de", "--prompt", "Names: Quoxel")
         self.assertEqual(code, 0, err)
         self.assertEqual(out["transcript"], "text of chunk-000.flac text of chunk-001.flac text of chunk-002.flac")
         self.assertEqual(self.groq.clients, [{"api_key": "test-groq-key", "max_retries": transcribe.GROQ_RETRIES}])
         self.assertEqual([u["file"] for u in self.groq.uploads],
                          [(f"chunk-00{i}.flac", b"flac") for i in range(3)])
-        self.assertTrue(all(u["language"] == "de" and u["model"] == "whisper-large-v3" for u in self.groq.uploads))
+        self.assertTrue(all((u["language"], u["model"], u["prompt"]) == ("de", "whisper-large-v3", "Names: Quoxel")
+                            for u in self.groq.uploads))
         self.assertFalse(any(p.exists() for p in self.converted), "the FLAC copies are removed")
 
     def test_errors_are_not_retried_again(self):
@@ -503,13 +540,6 @@ class GroqEngineTest(TempDirTestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(out["error"], f"Groq transcription failed: {msg}")
                 self.assertEqual(len(self.groq.uploads), 1)
-
-    def test_an_upload_over_groqs_limit(self):
-        with mock.patch.object(transcribe, "GROQ_MAX_UPLOAD", 3):
-            code, out, _ = self.run_tool("--engine", "groq")
-        self.assertEqual(code, 1)
-        self.assertIn("pass a smaller --chunk-seconds", out["error"])
-        self.assertEqual(self.groq.uploads, [])
 
 
 class FFmpegTest(TempDirTestCase):
@@ -533,57 +563,19 @@ class FFmpegTest(TempDirTestCase):
             out.write_bytes(b"out")
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    def test_groq_gets_16khz_mono_flac(self):
-        out = transcribe.to_flac(self.dir / "voice.ogg")
-        self.addCleanup(out.unlink, missing_ok=True)
+    def test_uploads_are_16khz_mono_flac(self):
+        out = transcribe.to_flac(self.dir / "voice.ogg", self.dir)
         (cmd,) = self.calls
         self.assertEqual(cmd[:4], ["ffmpeg", "-y", "-i", str(self.dir / "voice.ogg")])
         self.assertIn("-ac 1 -ar 16000 -c:a flac", " ".join(cmd))
-        self.assertEqual(out.suffix, ".flac")
+        self.assertEqual(out, self.dir / "voice.flac")
 
     def test_chunks_are_decoded_not_copied(self):
-        chunks = transcribe.split_audio(self.dir / "meeting.m4a", 600)
-        self.addCleanup(shutil.rmtree, chunks[0].parent, True)
+        chunks = transcribe.split_audio(self.dir / "meeting.m4a", 600, self.dir)
         (cmd,) = self.calls
         self.assertNotIn("copy", cmd)
         self.assertIn("-acodec pcm_s16le -ac 1 -ar 16000", " ".join(cmd))
         self.assertEqual([c.name for c in chunks], ["chunk-000.wav", "chunk-001.wav"])
-
-
-class ScriptMetadataTest(unittest.TestCase):
-    """`uv run --script` installs the PEP 723 block at the top of
-    transcribe.py, pip and Renovate read requirements-transcription.txt:
-    the two lists must not drift apart."""
-
-    # The reference regular expression of PEP 723.
-    BLOCK = re.compile(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$\s)+)^# ///$")
-
-    def script_metadata(self, text: str) -> dict:
-        blocks = [m for m in self.BLOCK.finditer(text) if m.group("type") == "script"]
-        self.assertEqual(len(blocks), 1, "one script metadata block")
-        toml = "".join(line[2:] if line.startswith("# ") else line[1:]
-                       for line in blocks[0].group("content").splitlines(keepends=True))
-        try:
-            import tomllib
-        except ImportError:  # Python before 3.11: the array is a Python literal too
-            found = re.search(r"(?ms)^dependencies\s*=\s*(\[.*?\])", toml)
-            self.assertIsNotNone(found, toml)
-            return {"dependencies": ast.literal_eval(found.group(1))}
-        return tomllib.loads(toml)
-
-    def test_the_dependencies_are_the_requirements(self):
-        text = (support.TOOLS_DIR / "transcribe.py").read_text(encoding="utf-8")
-        deps = self.script_metadata(text)["dependencies"]
-        lines = (support.TOOLS_DIR / "requirements-transcription.txt").read_text(encoding="utf-8").splitlines()
-        reqs = [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
-        self.assertEqual(sorted("".join(d.split()) for d in deps), sorted("".join(r.split()) for r in reqs),
-                         "transcribe.py's script metadata and requirements-transcription.txt differ")
-
-    def test_a_drifted_block_is_seen(self):
-        text = (support.TOOLS_DIR / "transcribe.py").read_text(encoding="utf-8")
-        drifted = text.replace('"transformers>=4.57.0,<6"', '"transformers>=4.57.0,<7"', 1)
-        self.assertNotEqual(drifted, text)
-        self.assertIn("transformers>=4.57.0,<7", self.script_metadata(drifted)["dependencies"])
 
 
 class SkillTest(unittest.TestCase):

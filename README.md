@@ -454,42 +454,42 @@ They're starting points. Edit them, and add your own.
 ### Transcription
 
 `tools/transcribe.py` handles voice notes and recordings of any length: it
-pulls audio out of video, splits long files into chunks, and runs a local
-Whisper model or the Groq API (sending 16 kHz mono FLAC, retried with backoff
-by Groq's SDK).
+pulls audio out of video, splits long files into chunks, and sends each, as
+16 kHz mono FLAC, to ElevenLabs Scribe v2 through the bridge. The language
+is detected per file (Swiss German and English alike), unless `--language`
+names it.
 
 ```bash
-~/.local/share/fridolin/venv/bin/python tools/transcribe.py voice-note.ogg --output-dir ~/assistant/personal/transcripts
+python3 "$FRIDOLIN_TOOLS_DIR/transcribe.py" voice-note.ogg --output-dir transcripts
 ```
 
-Neither engine is installed by default. Pick one and install it into a venv
-of its own, the one the transcription skill runs the tool with; Homebrew's
-and Debian's Python refuse a plain `pip install` (PEP 668). Keep it out of
-`~/.fridolin`, which brains cannot read:
+The tool calls the brain's `elevenlabs_transcribe` tool over the brain API,
+so it runs inside a brain's run, and the bridge makes the call with
+Fridolin's ElevenLabs key: set the key and let the brain use it under
+Integrations → ElevenLabs ([docs/CONNECTIONS.md](docs/CONNECTIONS.md)). The
+tool never sees a key, and the call counts against the brain's monthly
+limit there.
+
+A chunk ElevenLabs cannot transcribe goes to Groq's whisper-large-v3 instead,
+when Groq is set up: the groq package in a venv of its own, the one the
+transcription skill runs the tool with (Homebrew's and Debian's Python
+refuse a plain `pip install`, PEP 668; keep it out of `~/.fridolin`, which
+brains cannot read), and `GROQ_API_KEY`:
 
 ```bash
 python3 -m venv ~/.local/share/fridolin/venv
-~/.local/share/fridolin/venv/bin/pip install -r tools/requirements-transcription.txt   # local, ~1.5 GB model
-~/.local/share/fridolin/venv/bin/pip install groq && export GROQ_API_KEY=...           # API: light, needs a key
+~/.local/share/fridolin/venv/bin/pip install groq
 ```
-
-With [uv](https://docs.astral.sh/uv/), `uv run --script tools/transcribe.py
-voice-note.ogg …` does without the venv: it installs both engines, as the
-script's own metadata lists them, into uv's cache.
 
 Brains get `GROQ_API_KEY` from the bridge's process environment, and only
 when [`child_env_passthrough`](docs/CONFIGURATION.md#child_env_passthrough)
-names it: `"child_env_passthrough": ["GROQ_API_KEY"]`. The local engine
-keeps the audio on your computer, but once a brain has the key, the
-default engine (`--engine auto`) sends it to Groq whenever the local model
-is not installed or fails ([PRIVACY.md](PRIVACY.md#who-else-gets-data)).
-The bridge reads no `.env` file. [Environment
+names it: `"child_env_passthrough": ["GROQ_API_KEY"]`. The bridge reads no
+`.env` file. [Environment
 variables](docs/CONFIGURATION.md#environment-variables) says where to keep it
-so that the next install does not drop it.
+so that the next install does not drop it. Either way the audio leaves the
+computer ([PRIVACY.md](PRIVACY.md#who-else-gets-data)).
 
-`ffmpeg` is required either way. `--model` accepts any Whisper-compatible model
-ID, so a fine-tune matching your language or dialect usually beats the default
-by a wide margin.
+`ffmpeg` is required.
 
 ### Sending messages from a script
 

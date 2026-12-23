@@ -39,7 +39,7 @@ func TestChildGets(t *testing.T) {
 		{"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", true, false, false},
 		{"ANTHROPIC_API_KEY", true, false, false},
 		{"ANTHROPIC_BASE_URL", true, false, false},
-		{"TRANSCRIBE_MODEL", true, false, false},
+		{"TRANSCRIBE_LANGUAGE", true, false, false},
 		{"CALENDAR_TZ", true, false, false},
 		// The bridge sets these from its own config (dataEnv).
 		{"BRIDGE_DATA_DIR", false, false, false},

@@ -41,7 +41,7 @@ archive="$work/dist/$name.tar.gz"
 if [ "$out" = "$archive" ] && [ -f "$archive" ]; then ok "builds an archive and names it"; else fail "builds an archive and names it" "$out"; fi
 
 list="$(tar -tzf "$archive" | sed 's#/$##' | LC_ALL=C sort)"
-for entry in fridolin LICENSE THIRD_PARTY_NOTICES README.md tools/transcribe.py tools/requirements-transcription.txt; do
+for entry in fridolin LICENSE THIRD_PARTY_NOTICES README.md tools/transcribe.py tools/toolkit.py; do
   if printf '%s\n' "$list" | grep -qxF "$name/$entry"; then
     ok "the archive holds $entry"
   else

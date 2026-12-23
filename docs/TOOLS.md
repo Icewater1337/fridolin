@@ -9,7 +9,7 @@ brain and script endpoints, and [Calendar](CALENDAR.md) describes calendar scope
 The Python helpers in `tools/` include history search, poll result lookup,
 calendar operations and audio transcription. Run each helper with `--help` for
 its argument grammar. `toolkit.py` holds shared client behavior. Transcription
-can use local models or a configured hosted provider; see
+sends audio to ElevenLabs through the bridge, with Groq as a fallback; see
 [Transcription](../README.md#transcription) and [Privacy](../PRIVACY.md) before
 choosing where audio is processed.
 
