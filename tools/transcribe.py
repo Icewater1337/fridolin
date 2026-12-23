@@ -1,22 +1,11 @@
 #!/usr/bin/env python3
-# What `uv run --script` installs (PEP 723); the same as
-# requirements-transcription.txt, which tools/tests holds it to.
-# /// script
-# requires-python = ">=3.9"
-# dependencies = [
-#     "torch>=2.2.0,<3",
-#     "transformers>=4.57.0,<6",
-#     "accelerate>=0.27.0,<2",
-#     "groq>=0.11.0,<2",
-# ]
-# ///
 """Transcribe an audio or video file to text.
 
 Handles the things that go wrong with long recordings so the assistant does
 not have to: video audio extraction, splitting long files into chunks the
-model can actually hold, running a local Whisper model when one is installed,
-and falling back to the Groq API per chunk, which the Groq SDK retries with
-backoff.
+providers take, sending each to ElevenLabs Scribe through the bridge, and
+falling back to the Groq API for a chunk ElevenLabs could not do, so that a
+voice note is never lost.
 
 Usage
 -----
@@ -46,51 +35,50 @@ on one day), the new pair gets "2026-01-15 - Okay (2)", then "(3)", and so on.
 
 Engines
 -------
-`--engine auto` (the default) uses a local model if `transformers` and `torch`
-are installed, and falls back to Groq per chunk when the local run fails (a
-model that cannot be loaded at all is not retried for every chunk). `local`
-and `groq` force one engine. `--prompt` reaches the model with either; keep
-it to a few sentences, since Whisper reads only the last 223 tokens of it.
+`--engine auto` (the default) sends each chunk to ElevenLabs (`scribe_v2`,
+`--model` picks another) and, when that fails, to Groq's whisper-large-v3.
+`elevenlabs` and `groq` force one engine. Without --language the language
+is detected per file, which handles Swiss German and English notes alike.
 
-Install them into a venv of their own, outside the bridge's data folder,
-which brains cannot read; Homebrew's and Debian's Python refuse a plain pip
-install (PEP 668). The transcription skill runs the tool with its python:
+ElevenLabs goes through the bridge, which holds the key: the tool calls the
+brain's `elevenlabs_transcribe` tool over the brain API ($FRIDOLIN_API with
+the run's token, $FRIDOLIN_BRAIN_TOKEN_FILE), so it works inside a brain's
+run whose brain may use the ElevenLabs connection (docs/CONNECTIONS.md), and
+never reads a key itself.
+
+Groq needs the groq package and GROQ_API_KEY: install it into a venv of its
+own (Homebrew's and Debian's Python refuse a plain pip install, PEP 668),
+which the transcription skill runs the tool with,
 
     python3 -m venv ~/.local/share/fridolin/venv
+    ~/.local/share/fridolin/venv/bin/pip install groq
 
-    Local:  ~/.local/share/fridolin/venv/bin/pip install -r tools/requirements-transcription.txt
-            First run downloads the model (~1.5 GB for large-v3-turbo).
-    Groq:   ~/.local/share/fridolin/venv/bin/pip install groq
-            (no local model needed, much lighter) and set GROQ_API_KEY: in
-            the bridge's environment, listed in its config's
-            child_env_passthrough, or brains do not get it
-            (docs/CONFIGURATION.md#child_env_passthrough). Each file goes up
-            as 16 kHz mono FLAC, as Groq recommends, which keeps a chunk of
-            the default ten minutes well under Groq's upload limit.
+and set GROQ_API_KEY in the bridge's environment, listed in its config's
+child_env_passthrough, or brains do not get it
+(docs/CONFIGURATION.md#child_env_passthrough). `--prompt` reaches Groq only;
+ElevenLabs takes none.
 
-Or, with uv, `uv run --script tools/transcribe.py ...` installs the list at
-the top of this file, both engines, into uv's cache and runs the tool.
+Each chunk goes up as 16 kHz mono FLAC, which keeps a chunk of the default
+ten minutes under the bridge's and Groq's 25 MB. The FLAC copies are made in
+a folder in the output directory, which the bridge may read when that is in
+the brain's folder (the default), and removed afterwards.
 
-`--model` takes any Whisper-compatible model ID from the Hugging Face hub.
-A dialect- or language-specific fine-tune usually beats the base model by a
-wide margin — worth searching for one that matches how people actually speak
-in your recordings.
-
-Requires ffmpeg on PATH for every run: each Groq upload is converted with
-it, and the local model reads audio through it. ffprobe is needed for video
-input and to split a long file into chunks; without it a file goes whole.
+Requires ffmpeg on PATH for every run. ffprobe is needed for video input and
+to split a long file into chunks; without it a file goes whole.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import tempfile
 import traceback
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -98,29 +86,26 @@ from typing import Any
 
 from toolkit import ArgumentParser, emit_json, fail, log
 
-DEFAULT_MODEL = os.environ.get("TRANSCRIBE_MODEL", "openai/whisper-large-v3-turbo")
+ELEVENLABS_MODEL = "scribe_v2"
 VIDEO_EXTS = {".mp4", ".mov", ".webm", ".3gp", ".mkv", ".avi", ".m4v"}
 DEFAULT_CHUNK_SECONDS = 600  # split anything longer than ~10 minutes
 GROQ_MODEL = "whisper-large-v3"
 # The SDK retries a request that hit the rate limit, a 5xx or a timeout,
 # with exponential backoff and Groq's retry-after; its default is 2.
 GROQ_RETRIES = 5
-# Groq refuses uploads over 25 MB (on its free tier). Ten minutes of 16 kHz
-# mono FLAC are a few MB, so only a much longer --chunk-seconds gets there.
-GROQ_MAX_UPLOAD = 25 * 1000 * 1000
-# Whisper's decoder holds 448 tokens in all: the prompt, a few start tokens
-# and the text of one 30 s window. Like openai-whisper, give the prompt at
-# most half.
-PROMPT_TOKENS = 448 // 2 - 1
-# Brains run this tool from their own folder, so an install hint names the
-# requirements file next to it rather than a path relative to the repo.
-LOCAL_REQUIREMENTS = Path(__file__).resolve().parent / "requirements-transcription.txt"
+# The bridge takes at most 25 MiB, Groq 25 MB (on its free tier): the
+# smaller. Ten minutes of 16 kHz mono FLAC are at most ~19 MB (the PCM).
+MAX_UPLOAD = 25 * 1000 * 1000
+# The bridge gives ElevenLabs 180 s; a little more for the call around it.
+BRIDGE_TIMEOUT = 200
 # The venv the docs and the transcription skill use, as a hint writes it.
 VENV = "~/.local/share/fridolin/venv"
 # A key exported in some shell does not reach a brain: the bridge hands
 # brains only the variables on its own list and those its config names.
 GROQ_KEY_HINT = ("set GROQ_API_KEY in the bridge's environment and list it in the bridge config's "
                  "child_env_passthrough (docs/CONFIGURATION.md#child_env_passthrough)")
+ELEVENLABS_HINT = ("run this tool inside a brain's run (FRIDOLIN_API and FRIDOLIN_BRAIN_TOKEN_FILE), "
+                   "with the brain allowed the ElevenLabs connection (docs/CONNECTIONS.md)")
 
 
 def require_binary(name: str) -> None:
@@ -145,132 +130,99 @@ def probe_duration(path: Path) -> float:
         return 0.0
 
 
-def extract_audio(video_path: Path) -> Path:
-    """Extract a video's audio track to a temporary 16 kHz mono PCM wav.
+def extract_audio(video_path: Path, work: Path) -> Path:
+    """Extract a video's audio track to a 16 kHz mono PCM wav in work.
 
-    PCM is what the local pipeline ultimately consumes, and decoding it up
-    front avoids the segment-boundary decode failures that compressed formats
-    hit when a file is later split into chunks.
+    Decoding it up front avoids the segment-boundary decode failures that
+    compressed formats hit when a file is later split into chunks.
     """
     require_binary("ffmpeg")
-    fd, tmp_name = tempfile.mkstemp(suffix=".wav", prefix="transcribe-")
-    os.close(fd)
-    tmp = Path(tmp_name)
-
+    out = work / "audio.wav"
     r = subprocess.run(
         ["ffmpeg", "-y", "-i", str(video_path), "-vn",
-         "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000", str(tmp)],
+         "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000", str(out)],
         capture_output=True, text=True,
     )
     if r.returncode != 0:
-        tmp.unlink(missing_ok=True)
         fail(f"ffmpeg could not extract audio: {r.stderr[-500:]}")
-    return tmp
+    return out
 
 
-def split_audio(audio_path: Path, chunk_seconds: int) -> list[Path]:
-    """Split audio into chunks of at most chunk_seconds, returning their paths."""
+def split_audio(audio_path: Path, chunk_seconds: int, work: Path) -> list[Path]:
+    """Split audio into chunks of at most chunk_seconds in work, returning their paths."""
     require_binary("ffmpeg")
-    tmpdir = Path(tempfile.mkdtemp(prefix="transcribe-chunks-"))
-    pattern = str(tmpdir / "chunk-%03d.wav")
-
-    # Decoded to 16 kHz mono PCM, which both engines take: a stream copy of
-    # a compressed format would cut it where it cannot be decoded.
+    # Decoded to 16 kHz mono PCM: a stream copy of a compressed format
+    # would cut it where it cannot be decoded.
     r = subprocess.run(
         ["ffmpeg", "-y", "-i", str(audio_path), "-f", "segment",
          "-segment_time", str(chunk_seconds), "-acodec", "pcm_s16le",
-         "-ac", "1", "-ar", "16000", pattern],
+         "-ac", "1", "-ar", "16000", str(work / "chunk-%03d.wav")],
         capture_output=True, text=True,
     )
     if r.returncode != 0:
-        shutil.rmtree(tmpdir, ignore_errors=True)
         fail(f"ffmpeg could not split the audio: {r.stderr[-500:]}")
-
-    return sorted(tmpdir.glob("chunk-*.wav"))
-
-
-# ── local engine ──────────────────────────────────────────────────────────
-
-_PIPE: Any = None
-_PROCESSOR: Any = None  # kept next to _PIPE: it turns --prompt into prompt token IDs
+    return sorted(work.glob("chunk-*.wav"))
 
 
-def local_available() -> bool:
+def to_flac(audio_path: Path, work: Path) -> Path:
+    """A 16 kHz mono FLAC copy of audio_path in work: what the models hear
+    anyway, and far smaller than the WAV chunks or a stereo recording."""
+    require_binary("ffmpeg")
+    out = work / f"{audio_path.stem}.flac"
+    r = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(audio_path), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "flac", str(out)],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg could not convert the audio: {r.stderr[-500:]}")
+    size = out.stat().st_size
+    if size > MAX_UPLOAD:
+        raise RuntimeError(f"the audio is {size / 1e6:.0f} MB as FLAC, over the "
+                           f"{MAX_UPLOAD / 1e6:.0f} MB a provider takes; pass a smaller --chunk-seconds")
+    return out
+
+
+# ── ElevenLabs, through the bridge ────────────────────────────────────────
+
+class BridgeRefused(RuntimeError):
+    """The brain API refused the call itself (no such tool, a bad token):
+    asking again for the next chunk would only be refused again."""
+
+
+def elevenlabs_available() -> bool:
+    return bool(os.environ.get("FRIDOLIN_API") and os.environ.get("FRIDOLIN_BRAIN_TOKEN_FILE"))
+
+
+def transcribe_elevenlabs(upload: Path, model: str, language: str | None) -> tuple[str, str]:
+    """(text, language code) of upload, by the run's elevenlabs_transcribe tool."""
+    token = Path(os.environ["FRIDOLIN_BRAIN_TOKEN_FILE"]).read_text(encoding="utf-8").strip()
+    args = {"path": str(upload.resolve()), "model": model}
+    if language:
+        args["language"] = language
+    req = urllib.request.Request(
+        os.environ["FRIDOLIN_API"].rstrip("/") + "/brain/mcp/call",
+        data=json.dumps({"name": "elevenlabs_transcribe", "arguments": args}).encode(),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    # The bridge is on loopback: never through a proxy from the environment.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        import torch  # noqa: F401
-        import transformers  # noqa: F401
-        return True
-    except ImportError:
-        return False
-
-
-def load_local_pipeline(model_id: str) -> Any:
-    """Load the local ASR pipeline once and reuse it across chunks."""
-    global _PIPE, _PROCESSOR
-    if _PIPE is not None:
-        return _PIPE
-
-    import torch
-    from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
-
-    # CPU + float32 deliberately. Apple's MPS backend NaN-propagates on chunked
-    # Whisper, and the logits collapse into a single repeated token — output
-    # that looks like a transcript but is garbage. Slower and correct beats
-    # faster and silently wrong.
-    device = "cpu"
-    torch_dtype = torch.float32
-
-    log(f"Loading {model_id} (first run downloads the model)…")
-    model = AutoModelForSpeechSeq2Seq.from_pretrained(
-        model_id, torch_dtype=torch_dtype,
-        low_cpu_mem_usage=True, use_safetensors=True,
-    )
-    model.to(device)
-    processor = AutoProcessor.from_pretrained(model_id)
-
-    # chunk_length_s + stride_length_s opt into pipeline-level chunking: audio
-    # is sliced at the model's native 30 s context with 5 s overlap and the
-    # results stitched, which avoids Whisper's long-form generation path.
-    _PIPE = pipeline(
-        "automatic-speech-recognition",
-        model=model,
-        tokenizer=processor.tokenizer,
-        feature_extractor=processor.feature_extractor,
-        torch_dtype=torch_dtype,
-        device=device,
-        chunk_length_s=30,
-        stride_length_s=5,
-    )
-    _PROCESSOR = processor
-    return _PIPE
-
-
-def transcribe_local(audio_path: Path, model_id: str, language: str | None, prompt: str | None) -> str:
-    pipe = load_local_pipeline(model_id)
-    generate_kwargs = {"language": language} if language else {}
-    if prompt:
-        # Whisper reads the prompt as text that came before the audio, which
-        # steers spelling and vocabulary. Each 30 s window is conditioned on
-        # it, and the pipeline strips it from the output again.
-        generate_kwargs["prompt_ids"] = fit_prompt(_PROCESSOR.get_prompt_ids(prompt, return_tensors="pt"))
-    result = pipe(str(audio_path), generate_kwargs=generate_kwargs)
-    return result["text"].strip()
-
-
-def fit_prompt(ids: Any) -> Any:
-    """Cut Whisper prompt IDs to PROMPT_TOKENS, keeping the start-of-prompt token.
-
-    A prompt that fills the decoder fails every window, and --engine auto
-    would then quietly send the whole recording to Groq; one just under the
-    limit leaves no room for the transcript, which comes out as the prompt
-    repeated. Keep the end of the text, as openai-whisper does: it is what
-    the model reads right before the audio.
-    """
-    if len(ids) <= PROMPT_TOKENS + 1:
-        return ids
-    import torch
-    log(f"The prompt is {len(ids) - 1} tokens; Whisper reads only the last {PROMPT_TOKENS}.")
-    return torch.cat([ids[:1], ids[-PROMPT_TOKENS:]])
+        with opener.open(req, timeout=BRIDGE_TIMEOUT) as resp:
+            result = json.load(resp)
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.load(e).get("error") or e.reason
+        except (ValueError, AttributeError):
+            msg = e.reason
+        if 400 <= e.code < 500:
+            raise BridgeRefused(f"the bridge refused: {msg}") from None
+        raise RuntimeError(f"the bridge answered {e.code}: {msg}") from None
+    text = "".join(c.get("text", "") for c in result.get("content") or [] if c.get("type") == "text")
+    if result.get("isError"):
+        raise RuntimeError(text or "the tool failed")
+    answer = json.loads(text)
+    return answer.get("text", "").strip(), answer.get("language", "")
 
 
 # ── Groq engine ───────────────────────────────────────────────────────────
@@ -304,41 +256,14 @@ def groq_client() -> Any:
     return _GROQ
 
 
-def to_flac(audio_path: Path) -> Path:
-    """A 16 kHz mono FLAC copy of audio_path, which Groq recommends: it is
-    what the model hears anyway, and far smaller than the WAV chunks or a
-    stereo recording."""
-    require_binary("ffmpeg")
-    fd, tmp_name = tempfile.mkstemp(suffix=".flac", prefix="transcribe-")
-    os.close(fd)
-    tmp = Path(tmp_name)
-    r = subprocess.run(
-        ["ffmpeg", "-y", "-i", str(audio_path), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "flac", str(tmp)],
-        capture_output=True, text=True,
-    )
-    if r.returncode != 0:
-        tmp.unlink(missing_ok=True)
-        raise RuntimeError(f"ffmpeg could not convert the audio for Groq: {r.stderr[-500:]}")
-    return tmp
-
-
-def transcribe_groq(audio_path: Path, language: str | None, prompt: str | None) -> str:
-    """Transcribe via the Groq API."""
-    client = groq_client()
-    upload = to_flac(audio_path)
-    try:
-        size = upload.stat().st_size
-        if size > GROQ_MAX_UPLOAD:
-            raise RuntimeError(f"the audio is {size / 1e6:.0f} MB as FLAC, over Groq's "
-                               f"{GROQ_MAX_UPLOAD / 1e6:.0f} MB; pass a smaller --chunk-seconds")
-        kwargs = {"file": (upload.name, upload.read_bytes()), "model": GROQ_MODEL}
-        if language:
-            kwargs["language"] = language
-        if prompt:
-            kwargs["prompt"] = prompt
-        return client.audio.transcriptions.create(**kwargs).text.strip()
-    finally:
-        upload.unlink(missing_ok=True)
+def transcribe_groq(upload: Path, language: str | None, prompt: str | None) -> str:
+    """Transcribe upload, a FLAC file, via the Groq API."""
+    kwargs = {"file": (upload.name, upload.read_bytes()), "model": GROQ_MODEL}
+    if language:
+        kwargs["language"] = language
+    if prompt:
+        kwargs["prompt"] = prompt
+    return groq_client().audio.transcriptions.create(**kwargs).text.strip()
 
 
 # ── orchestration ─────────────────────────────────────────────────────────
@@ -346,51 +271,47 @@ def transcribe_groq(audio_path: Path, language: str | None, prompt: str | None) 
 @dataclass
 class Engines:
     """The engines this run may use, decided once before any work starts."""
-    local: bool
+    elevenlabs: bool
     groq: bool
 
 
 def choose_engines(engine: str) -> Engines:
-    use_local = engine in ("auto", "local") and local_available()
+    use_el = engine in ("auto", "elevenlabs") and elevenlabs_available()
     use_groq = engine in ("auto", "groq") and groq_available()
-
-    # A plain pip install fails on Homebrew's and Debian's Python (PEP 668).
-    install_local = (f"python3 -m venv {VENV} && {VENV}/bin/pip install -r {shlex.quote(str(LOCAL_REQUIREMENTS))}, "
-                     f"then run this tool with {VENV}/bin/python")
-    if engine == "local" and not use_local:
-        fail(f"--engine local, but transformers/torch are not installed. Run: {install_local}")
+    install_groq = f"python3 -m venv {VENV} && {VENV}/bin/pip install groq, and {GROQ_KEY_HINT}"
+    if engine == "elevenlabs" and not use_el:
+        fail(f"--engine elevenlabs, but the bridge is not reachable: {ELEVENLABS_HINT}.")
     if engine == "groq" and not use_groq:
-        fail("--engine groq, but GROQ_API_KEY is unset or the groq package is missing. "
-            f"Run: python3 -m venv {VENV} && {VENV}/bin/pip install groq, and {GROQ_KEY_HINT}.")
-    if not use_local and not use_groq:
-        fail(f"No transcription engine available. Either install the local model "
-            f"({install_local}) or install the groq package and {GROQ_KEY_HINT}.")
-    return Engines(local=use_local, groq=use_groq)
+        fail(f"--engine groq, but GROQ_API_KEY is unset or the groq package is missing. Run: {install_groq}.")
+    if not use_el and not use_groq:
+        fail(f"No transcription engine available. Either {ELEVENLABS_HINT}, or for Groq run: {install_groq}.")
+    return Engines(elevenlabs=use_el, groq=use_groq)
 
 
-def transcribe_chunk(path: Path, args: argparse.Namespace, available: Engines) -> tuple[str, str]:
-    """Transcribe one file, returning (text, engine_used)."""
-    if available.local:
-        try:
-            load_local_pipeline(args.model)
-        except Exception as e:
-            if not available.groq:
-                fail(f"The local model could not be loaded and no fallback is configured: {e}")
-            # Loading again for every chunk would only fail again, slowly.
-            log(f"The local model could not be loaded ({e}); using Groq for the rest")
-            available.local = False
-    if available.local:
-        try:
-            return transcribe_local(path, args.model, args.language, args.prompt), f"local:{args.model}"
-        except Exception as e:
-            if not available.groq:
-                fail(f"Local transcription failed and no fallback is configured: {e}")
-            log(f"Local model failed ({e}); falling back to Groq")
-
+def transcribe_chunk(path: Path, args: argparse.Namespace, available: Engines, work: Path) -> tuple[str, str, str]:
+    """Transcribe one file, returning (text, engine used, language code or "")."""
     try:
-        return transcribe_groq(path, args.language, args.prompt), f"groq:{GROQ_MODEL}"
-    except Exception as e:
-        fail(f"Groq transcription failed: {e}")
+        upload = to_flac(path, work)
+    except RuntimeError as e:
+        fail(f"Transcription failed: {e}")
+    try:
+        if available.elevenlabs:
+            try:
+                text, lang = transcribe_elevenlabs(upload, args.model, args.language)
+                return text, f"elevenlabs:{args.model}", lang
+            except Exception as e:
+                if not available.groq:
+                    fail(f"ElevenLabs transcription failed and no fallback is configured: {e}")
+                if isinstance(e, BridgeRefused):
+                    # Asking again for every chunk would only be refused again.
+                    available.elevenlabs = False
+                log(f"ElevenLabs failed ({e}); falling back to Groq")
+        try:
+            return transcribe_groq(upload, args.language, args.prompt), f"groq:{GROQ_MODEL}", ""
+        except Exception as e:
+            fail(f"Groq transcription failed: {e}")
+    finally:
+        upload.unlink(missing_ok=True)
 
 
 def build_filename(text: str, when: str) -> str:
@@ -461,16 +382,15 @@ def main() -> None:
                     help="where to write the transcript and a copy of the media "
                          "(default: transcripts in the current folder, which is the "
                          "brain's own folder when a brain runs this)")
-    ap.add_argument("--engine", choices=["auto", "local", "groq"], default="auto",
-                    help="auto (default) prefers a local model and falls back to Groq")
-    ap.add_argument("--model", default=DEFAULT_MODEL,
-                    help=f"local Whisper model ID (default: {DEFAULT_MODEL})")
+    ap.add_argument("--engine", choices=["auto", "elevenlabs", "groq"], default="auto",
+                    help="auto (default) uses ElevenLabs through the bridge and falls back to Groq per chunk")
+    ap.add_argument("--model", default=ELEVENLABS_MODEL,
+                    help=f"ElevenLabs speech-to-text model (default: {ELEVENLABS_MODEL})")
     ap.add_argument("--language", default=os.environ.get("TRANSCRIBE_LANGUAGE"),
-                    help="ISO language code, e.g. en, de, fr. Omit to auto-detect.")
+                    help="ISO language code, e.g. en, de, fr. Omit to auto-detect per file.")
     ap.add_argument("--prompt", default=None,
-                    help="hint passed to the model — names, jargon, or the dialect "
-                         "spoken, which measurably improves accuracy. Keep it to a "
-                         f"few sentences: Whisper reads only its last {PROMPT_TOKENS} tokens")
+                    help="hint for Groq's Whisper only — names, jargon, or the dialect "
+                         "spoken; ElevenLabs takes none")
     ap.add_argument("--chunk-seconds", type=int, default=DEFAULT_CHUNK_SECONDS,
                     help=f"split longer files into chunks of this size (default: {DEFAULT_CHUNK_SECONDS})")
     ap.add_argument("--keep-original", action=argparse.BooleanOptionalAction, default=True,
@@ -501,46 +421,45 @@ def run(args: argparse.Namespace) -> None:
     # Before any slow work, so a missing engine fails fast.
     available = choose_engines(args.engine)
 
-    # Video needs its audio track pulled out first.
-    working = source
-    tmp_audio = None
-    if source.suffix.lower() in VIDEO_EXTS:
-        require_binary("ffprobe")
-        log("Extracting the audio track…")
-        tmp_audio = extract_audio(source)
-        working = tmp_audio
-
-    chunk_dir = None
+    # The files the bridge reads go here: in the output directory, which is
+    # in the brain's folder by default, where the bridge may read them (it
+    # does not read the system's temp folder outside the sandbox).
+    work = Path(tempfile.mkdtemp(prefix=".transcribe-", dir=output_dir))
     used: set[str] = set()  # the engine labels that produced text
+    languages: set[str] = set()
     duration = 0.0
 
     try:
+        # Video needs its audio track pulled out first.
+        working = source
+        if source.suffix.lower() in VIDEO_EXTS:
+            require_binary("ffprobe")
+            log("Extracting the audio track…")
+            working = extract_audio(source, work)
+
         if shutil.which("ffprobe"):
             duration = probe_duration(working)
 
         # The 1.1 factor avoids splitting a file that is only just over the
         # limit into one large chunk and one tiny one.
+        chunks = [working]
         if duration > args.chunk_seconds * 1.1:
-            chunks = split_audio(working, args.chunk_seconds)
+            chunks = split_audio(working, args.chunk_seconds, work)
             if not chunks:
                 fail("Splitting produced no chunks")
-            chunk_dir = chunks[0].parent
 
-            segments = []
-            for i, chunk in enumerate(chunks, 1):
+        segments = []
+        for i, chunk in enumerate(chunks, 1):
+            if len(chunks) > 1:
                 log(f"Chunk {i}/{len(chunks)}…")
-                seg_text, engine = transcribe_chunk(chunk, args, available)
-                segments.append(seg_text)
-                used.add(engine)
-            text = " ".join(s for s in segments if s).strip()
-        else:
-            text, engine = transcribe_chunk(working, args, available)
+            seg_text, engine, lang = transcribe_chunk(chunk, args, available, work)
+            segments.append(seg_text)
             used.add(engine)
+            if lang:
+                languages.add(lang)
+        text = " ".join(s for s in segments if s).strip()
     finally:
-        if tmp_audio is not None:
-            tmp_audio.unlink(missing_ok=True)
-        if chunk_dir is not None:
-            shutil.rmtree(chunk_dir, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
 
     if not text:
         fail("Transcription produced no text")
@@ -561,7 +480,7 @@ def run(args: argparse.Namespace) -> None:
         "transcript": text,
         "transcript_file": str(transcript_path),
         "audio_file": str(audio_dest) if audio_dest else None,
-        "language": args.language or "auto-detected",
+        "language": args.language or "+".join(sorted(languages)) or "auto-detected",
         "engine": "+".join(sorted(used)),
         "duration_seconds": round(duration, 1) if duration else None,
     })
