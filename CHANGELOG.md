@@ -16,14 +16,13 @@ for compatibility.
   requests): scheduled agents' reports and failures, FrIDE's news and
   "done", node agents' ends, what brains send you through `/send`
   (progress notes), housekeeping's summaries and the bridge's alerts.
-  Only failures and alerts are pushed, and they also reach WhatsApp while
-  no browser subscribed to the app's pushes (the Android app has none
-  yet). Replies to your messages and questions waiting for your answer
+  Nothing in Updates is pushed; failures and alerts also reach WhatsApp
+  while no browser subscribed to the app's pushes (the Android app has
+  none yet). Replies to your messages and questions waiting for your answer
   stay in the chat. brain.json's new `notifications` (`app`, the default,
   or `whatsapp`) rolls it back per brain. `/send` takes `alert` and
   answers `updates: true`; history lines that went to Updates carry
-  `update: true`. A push's notification now reads "Fridolin needs you"
-  and opens Updates.
+  `update: true`.
 
 - **Short questions.** A question to you is one or two short sentences
   (280 characters at most), with buttons for yes/no and A-or-B answers in
@@ -191,6 +190,14 @@ for compatibility.
   ([docs/BRAINS.md](docs/BRAINS.md)).
 
 ### Changed
+
+- **The app notifies only of questions.** A Web Push goes out only when a
+  run asks you something or waits for your approval (the Questions tab),
+  no longer for an alert in Updates; its notification reads "Fridolin
+  needs you · A question is waiting." and opens Questions. In the Android
+  app the NotePin's ongoing notification is silent and minimised: a sync
+  or the pin disconnecting only changes its text, and never makes a sound
+  or pops up.
 
 - **Transcription with ElevenLabs Scribe v2; the local Whisper model is
   gone.** `tools/transcribe.py` (and so the transcription skill) sends

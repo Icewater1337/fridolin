@@ -82,7 +82,9 @@ The **Sync** setting on the app's screen picks the trade-off:
 - **Instant**: stays connected, as up to version 0.3. Recordings arrive seconds after they stop,
   and the pin's battery runs down fast.
 
-**Fetch now**, on the screen and in the notification, checks in at once. With voice mode on,
+**Fetch now**, on the screen and in the notification, checks in at once. That ongoing
+notification is minimised and silent: a sync or a disconnect only changes its text. Only a
+question for you in the Questions tab notifies. With voice mode on,
 smart and every N seconds check in at least every 2 minutes. A pin out of reach is tried less
 and less often (the interval doubling up to an hour, or 10 minutes with voice mode on; in
 instant mode 30 seconds up to 10 minutes). Each check-in first looks for the pin with the app's

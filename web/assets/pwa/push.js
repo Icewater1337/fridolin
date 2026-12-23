@@ -1,6 +1,6 @@
 // Notifications: subscribes this browser to the bridge's empty Web Push
 // (docs/APP.md, "Notifications"), which the service worker turns into
-// "Fridolin needs you": a question or an alert waits.
+// "Fridolin needs you": a question waits.
 
 import { get, post } from '../app/api.js';
 import { h } from '../lib/dom.js';
@@ -40,7 +40,7 @@ async function enablePush() {
  */
 export function pushButton() {
   if (inAndroidApp()) return null;
-  const btn = h('button.push-btn', { type: 'button' }, '🔔 Notify me of questions and alerts');
+  const btn = h('button.push-btn', { type: 'button' }, '🔔 Notify me of questions');
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     try {

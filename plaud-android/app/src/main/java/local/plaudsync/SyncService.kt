@@ -201,8 +201,14 @@ class SyncService : Service() {
     override fun onCreate() {
         super.onCreate()
         AppLog.init(this)
+        // The mandatory foreground notification stays silent: only questions alert (QuestionWatch).
+        // Android lowers an existing channel's importance unless the user changed it.
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("sync", "NotePin sync", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel("sync", "NotePin sync", NotificationManager.IMPORTANCE_MIN).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
         )
         startForeground(1, notification("Starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         speaker = Speaker(this) { refreshNotification() }
@@ -1217,6 +1223,8 @@ class SyncService : Service() {
             .setContentTitle("NotePin sync")
             .setContentText(text)
             .setOngoing(true)
+            .setOnlyAlertOnce(true) // a sync or a disconnect only changes its text
+            .setSilent(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(
                 // The app's NotePin tab (MainActivity opens the native screen while it has no web app).

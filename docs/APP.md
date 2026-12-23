@@ -38,7 +38,7 @@ Sign the browser in as for the dashboard (`!dashboard` in WhatsApp, or
 `fridolin open --tailnet`), then open `/app/` on the same address; the
 app shares the dashboard's session. `/app/#login=CODE` signs in directly
 with a code. On a phone, "Add to home screen" installs it; "Notify me of
-questions and alerts" in the side panel (wide screens) turns on push.
+questions" in the side panel (wide screens) turns on push.
 
 The app never stays on its "Fridolin" boot screen: `assets/pwa-boot.js`,
 a classic script that runs before the modules, watches the boot. A module
@@ -134,7 +134,8 @@ unread ones; opening the tab reads them. They are kept in bridge.db's
 | A brain's calendar that stopped working, files replaced on the core's host | Updates, as an alert |
 | What a script sends through `/send` (scripts token or none), anything for a group or another person | WhatsApp, as before |
 
-An alert is pushed (below); a routine update is not. While no browser
+Nothing in Updates is pushed: only a question or an approval is
+(below). While no browser
 subscribed to the app's pushes (`core/app-push.json` has none, as in the
 Android app, which has no Web Push), an alert also goes to WhatsApp, so
 that a failure is never heard of nowhere.
@@ -156,11 +157,10 @@ says its report goes to the owner's Updates tab.
 **Web Push** (RFC 8030) with VAPID keys kept in the data dir, and no
 payload. The core sends an empty push to the browser's push service (FCM
 for Chrome on Android, Apple's for an installed iPhone app, Mozilla's for
-Firefox) when a run asks something or an alert lands in Updates; the
-service worker then shows "Fridolin needs you" and opens the Updates tab,
-which names the questions waiting on top and loads everything over the
-tailnet. An empty push cannot say which of the two it is, and the service
-worker cannot read the session's binding to ask, so one text serves both.
+Firefox) when a run asks something or waits for an approval, and for nothing else
+(not for Updates, alerts included); the service worker then shows
+"Fridolin needs you · A question is waiting." and opens the Questions
+tab, which loads everything over the tailnet.
 
 Why this, and not ntfy or FCM directly:
 
@@ -254,7 +254,9 @@ Updates](PLAUD.md#updates)) with its pairing and settings.
   web app keeps in `localStorage`), over the tailnet, and notifies each
   open ask once; the tap opens the Questions tab. The question's text is
   hidden on the lock screen. With Tailscale off nothing arrives until it
-  is on again.
+  is on again. This is the app's only alerting notification: the
+  NotePin's ongoing one (which Android requires while it syncs) is
+  minimised and silent, and a sync or a disconnect only changes its text.
 - **Look.** Midnight in the native screens (`Midnight.kt`): the same
   colours, rounded cards and gradient buttons; the web app's icon as an
   adaptive icon and the Android 12 splash.

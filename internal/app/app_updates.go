@@ -36,10 +36,11 @@ const sentToUpdates = "the app's Updates"
 // toUpdates takes text, news for chat that nobody asked for, into the
 // Updates feed, when chat is the owner's direct chat and brain (the
 // owner's DM brain for "") notifies in the app. It reports whether it
-// did: if not, the caller sends text to chat as before. An alert is
-// pushed to the app, and goes to WhatsApp as well while no browser
-// subscribed to the app's pushes, so that a failure is never heard of
-// nowhere; toUpdates then keeps it and reports false.
+// did: if not, the caller sends text to chat as before. Nothing in
+// Updates is pushed: only questions and approvals are (app_push.go). An
+// alert goes to WhatsApp as well while no browser subscribed to the
+// app's pushes, so that a failure is never heard of nowhere; toUpdates
+// then keeps it and reports false.
 func (b *App) toUpdates(ctx context.Context, jid string, u store.Update) bool {
 	if !b.updatesFor(jid, u.Brain) {
 		return false
@@ -51,11 +52,7 @@ func (b *App) toUpdates(ctx context.Context, jid string, u store.Update) bool {
 	if !u.Alert {
 		return true
 	}
-	if b.appPushDevices() == 0 {
-		return false
-	}
-	go b.notifyApp()
-	return true
+	return b.appPushDevices() > 0
 }
 
 // notifyOwner tells the owner u.Text, the bridge's own news: in the
