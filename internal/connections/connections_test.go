@@ -243,7 +243,7 @@ func TestElevenLabsTranscribeSpeakVoices(t *testing.T) {
 		t.Errorf("request %s %v %v %q", got.Path, got.Header, got.Form, got.Filename)
 	}
 	// Two minutes by the last word's end.
-	if u := ts.usageOf(ElevenLabs, c.ID); u.AudioSeconds != 120 || !near(u.USD, 2*0.40/60) {
+	if u := ts.usageOf(ElevenLabs, c.ID); u.AudioSeconds != 120 || !near(u.USD, 2*0.22/60) {
 		t.Errorf("usage %+v", u)
 	}
 	// Without words: by the size.
@@ -285,7 +285,7 @@ func TestElevenLabsTranscribeSpeakVoices(t *testing.T) {
 		t.Errorf("named voice %s?%s", got.Path, got.Query)
 	}
 	// 84 characters billed at $0.30 a thousand.
-	if u := ts.usageOf(ElevenLabs, c.ID); u.Characters != 84 || !near(u.USD, 2*0.40/60+84*0.30/1000) || u.Requests != 3 {
+	if u := ts.usageOf(ElevenLabs, c.ID); u.Characters != 84 || !near(u.USD, 2*0.22/60+84*0.30/1000) || u.Requests != 3 {
 		t.Errorf("usage %+v", u)
 	}
 	// Without the header: the text's length; without a type: bytes.

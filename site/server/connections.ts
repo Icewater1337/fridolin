@@ -53,7 +53,7 @@ export type ElevenLabsTranscribeOptions = {
   audio: AudioInput
   contentType?: string
   filename?: string
-  /** Default: scribe_v1. */
+  /** Default: scribe_v2. */
   model?: string
   language?: string
   signal?: AbortSignal

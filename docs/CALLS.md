@@ -18,7 +18,7 @@ read aloud. It does not listen while it speaks, so wait for it to finish.
    `connections.elevenlabs.voice` (Integrations → ElevenLabs → voice). Fridolin
    speaks with ElevenLabs' fast multilingual model (`eleven_flash_v2_5`).
 2. **Transcription**: through the OpenAI connection when it has a key
-   (`gpt-4o-mini-transcribe`), else through ElevenLabs (`scribe_v1`).
+   (`gpt-4o-mini-transcribe`), else through ElevenLabs (`scribe_v2`).
 3. `"calls": {"enabled": true}` in config.json, and a restart: the call
    stack goes onto the WhatsApp connection before it connects.
 4. Optional: `calls.greeting` and `calls.notice` in your language.

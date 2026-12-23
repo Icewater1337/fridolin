@@ -80,7 +80,7 @@ export type ElevenLabsConnection = {
     signal?: AbortSignal
   }) => Promise<{ audio: Buffer; contentType: string }>
   /**
-   * Speech to text, at most 25 MiB. Default model: scribe_v1. language is
+   * Speech to text, at most 25 MiB. Default model: scribe_v2. language is
    * ElevenLabs's code as it is, which may have three letters, e.g. "deu".
    */
   transcribe: (opts: {

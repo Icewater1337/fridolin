@@ -73,7 +73,7 @@ func TestSiteMux(t *testing.T) {
 		return nil, errors.New(`module "` + id + `" is not live`)
 	})
 	audio, ctype := audioBody(t, []byte("webm-bytes"), map[string]string{"language": "de", "prompt": "Termine"})
-	noFile, noFileType := audioBody(t, nil, map[string]string{"model": "scribe_v1"})
+	noFile, noFileType := audioBody(t, nil, map[string]string{"model": "scribe_v2"})
 	longField, longFieldType := audioBody(t, []byte("a"), map[string]string{"model": strings.Repeat("m", maxPrompt+1)})
 	broken := []byte("--X\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\nabc")
 
@@ -126,7 +126,7 @@ func TestSiteMux(t *testing.T) {
 	if got := ts.fake.last(t); got.Path != "/v1/text-to-speech/v1" || got.Query != "output_format=mp3_22050_32" {
 		t.Errorf("tts request %s?%s", got.Path, got.Query)
 	}
-	stt, sttType := audioBody(t, []byte("ogg"), map[string]string{"model": "scribe_v1", "language": "de"})
+	stt, sttType := audioBody(t, []byte("ogg"), map[string]string{"model": "scribe_v2", "language": "de"})
 	w = siteCall(t, h, "POST", "/site-api/connections/elevenlabs/transcribe", "reader", sttType, stt)
 	if out := decode(t, w); w.Code != 200 || out["text"] != "guten tag" || out["language"] != "deu" {
 		t.Errorf("stt: %d %s", w.Code, w.Body.String())
