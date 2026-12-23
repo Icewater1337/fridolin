@@ -45,3 +45,26 @@ func TestRunsRerunIssue(t *testing.T) {
 		t.Errorf("calls: %v", calls)
 	}
 }
+
+// PullsFrom asks for a branch's pull requests of every state, the head
+// named with the repository's owner, and reads merged_at.
+func TestPullsFrom(t *testing.T) {
+	t.Parallel()
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.Path + " head=" + r.URL.Query().Get("head") + " state=" + r.URL.Query().Get("state")
+		_, _ = w.Write([]byte(`[{"number":4,"state":"closed","merged_at":"2026-12-01T10:00:00Z","html_url":"https://example.com/4"},{"number":3,"state":"closed","merged_at":null}]`))
+	}))
+	defer srv.Close()
+	c := &ghapp.Client{API: srv.URL}
+	prs, err := c.PullsFrom(context.Background(), "tok", "you/fridolin", "feat/a b")
+	if err != nil || len(prs) != 2 || prs[0].MergedAt == nil || prs[1].MergedAt != nil || prs[0].Number != 4 {
+		t.Fatalf("pulls: %+v, %v", prs, err)
+	}
+	if want := "GET /repos/you/fridolin/pulls head=you:feat/a b state=all"; got != want {
+		t.Errorf("asked %q, want %q", got, want)
+	}
+	if _, err := c.PullsFrom(context.Background(), "tok", "you/fridolin", ""); err == nil {
+		t.Error("no branch was sent to GitHub")
+	}
+}

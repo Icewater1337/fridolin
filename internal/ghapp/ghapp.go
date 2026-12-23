@@ -525,3 +525,31 @@ func (c *Client) CreateIssue(ctx context.Context, token, repo, title, body strin
 	err := c.do(ctx, http.MethodPost, "/repos/"+repo+"/issues", token, map[string]string{"title": title, "body": body}, http.StatusCreated, &out)
 	return out, err
 }
+
+// PullRequest is a pull request, as PullsFrom lists it.
+type PullRequest struct {
+	Number int    `json:"number"`
+	State  string `json:"state"` // open or closed
+	URL    string `json:"html_url"`
+	// MergedAt is when it merged; nil for one open or closed unmerged.
+	MergedAt *time.Time `json:"merged_at"`
+}
+
+// PullsFrom lists repo's pull requests, open and closed, from its own
+// branch (GET /repos/{owner}/{repo}/pulls?head={owner}:{branch}&state=all),
+// the newest 100.
+func (c *Client) PullsFrom(ctx context.Context, token, repo, branch string) ([]PullRequest, error) {
+	owner, _, err := SplitRepo(repo)
+	if err != nil {
+		return nil, err
+	}
+	if branch == "" {
+		return nil, errors.New("no branch")
+	}
+	var got []PullRequest
+	q := url.Values{"head": {owner + ":" + branch}, "state": {"all"}, "per_page": {"100"}}
+	if err := c.do(ctx, http.MethodGet, "/repos/"+repo+"/pulls?"+q.Encode(), token, nil, http.StatusOK, &got); err != nil {
+		return nil, err
+	}
+	return got, nil
+}

@@ -50,6 +50,27 @@ type Server struct {
 	RunsJSON string
 	Reruns   []string
 	Issues   []string
+	// Pulls are the pull requests GET .../pulls answers, as a JSON array,
+	// by "owner/name:branch" (none: []); PullsAsked counts those calls.
+	Pulls      map[string]string
+	PullsAsked int
+}
+
+// SetPulls sets the pull requests of repo's branch (a JSON array).
+func (s *Server) SetPulls(repo, branch, js string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Pulls == nil {
+		s.Pulls = map[string]string{}
+	}
+	s.Pulls[repo+":"+branch] = js
+}
+
+// PullsCalls is how often the pull requests were listed.
+func (s *Server) PullsCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.PullsAsked
 }
 
 // Minted is one token the fake made, and what it was asked for.
@@ -317,15 +338,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, []map[string]any{{"number": 7, "title": "A test issue", "html_url": s.URL + "/" + full + "/issues/7"}})
-	case strings.HasPrefix(p, "/repos/") && strings.Contains(p, "/actions/runs") || r.Method == "POST" && strings.HasPrefix(p, "/repos/") && strings.HasSuffix(p, "/issues"):
+	case strings.HasPrefix(p, "/repos/") && (strings.Contains(p, "/actions/runs") || r.Method == "GET" && strings.HasSuffix(p, "/pulls")) || r.Method == "POST" && strings.HasPrefix(p, "/repos/") && strings.HasSuffix(p, "/issues"):
 		s.repoActions(w, r)
 	default:
 		fail(w, http.StatusNotFound, "Not Found")
 	}
 }
 
-// repoActions answers the Actions runs of a repository and opening an
-// issue, for a token that reaches the repository.
+// repoActions answers the Actions runs and the pull requests of a
+// repository and opening an issue, for a token that reaches the
+// repository.
 func (s *Server) repoActions(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.installationToken(r)
 	rest := strings.TrimPrefix(r.URL.Path, "/repos/")
@@ -345,6 +367,19 @@ func (s *Server) repoActions(w http.ResponseWriter, r *http.Request) {
 			js = "[]"
 		}
 		_, _ = w.Write([]byte(`{"workflow_runs":` + js + `}`))
+	case r.Method == "GET" && rest == "pulls":
+		if m.Permissions != nil && m.Permissions["pull_requests"] == "" {
+			fail(w, http.StatusForbidden, "Resource not accessible by integration")
+			return
+		}
+		s.PullsAsked++
+		head := r.URL.Query().Get("head")
+		o, branch, _ := strings.Cut(head, ":")
+		js := s.Pulls[full+":"+branch]
+		if js == "" || o != owner || r.URL.Query().Get("state") != "all" {
+			js = "[]"
+		}
+		_, _ = w.Write([]byte(js))
 	case r.Method == "POST" && strings.HasPrefix(rest, "actions/runs/") && strings.HasSuffix(rest, "/rerun-failed-jobs"):
 		id := strings.TrimSuffix(strings.TrimPrefix(rest, "actions/runs/"), "/rerun-failed-jobs")
 		s.Reruns = append(s.Reruns, full+"#"+id)
