@@ -247,6 +247,13 @@ for compatibility.
 
 ### Fixed
 
+- **The Plaud Sync app builds again.** The quieter notification of the
+  release before called a method Android's own notification builder does
+  not have (`setSilent`), so every app build failed with only `exit
+  status 1`. Run **Build and update phones** (or `plaud_app_update`)
+  again. A failed build now also puts the end of Gradle's output into
+  the bridge's log and `plaud_app_status`, not only on the card.
+
 - **A live session's turn that ends on an API error no longer holds the
   brain for 30 minutes.** Claude Code ends such a turn without its Stop
   hook, so the turn waited for `run_timeout_minutes`, with no answer and

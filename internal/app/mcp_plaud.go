@@ -90,6 +90,9 @@ func plaudAppSummary(s *plaud.AppStatus, now time.Time) string {
 			lines = append(lines, fmt.Sprintf("Building %d now: %s.", j.VersionCode, j.Stage))
 		case "error":
 			lines = append(lines, fmt.Sprintf("The last build (%d) failed: %s", j.VersionCode, j.Error))
+			if l := strings.TrimSpace(j.Log); l != "" {
+				lines = append(lines, "The end of its output:\n"+l)
+			}
 		}
 	}
 	if s.NoBuilder != "" {

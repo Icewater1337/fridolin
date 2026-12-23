@@ -151,7 +151,10 @@ yourself; the key a phone pairs with is not.
 Each build is the release the paired phones update to: **Build and update
 phones** on the card (**Build phone app** or **Build again** while no
 phone is paired), or ask the core brain, which has `plaud_app_update` and
-`plaud_app_status` while `phone_upload` is on.
+`plaud_app_status` while `phone_upload` is on. A build that fails shows
+the last 40 lines of Gradle's output on the card, in `plaud_app_status`
+and in the bridge's log (`plaud: building the phone app … failed`), so
+the compile error itself is there, not only `exit status 1`.
 
 1. Fridolin builds the app as above. The build's versionCode is past the
    build before and past what each phone runs; its versionName is the
