@@ -109,10 +109,8 @@ commit of its own that says what changed and why. The usual ones:
   -run 'TestName' -update ./internal/app` only when the change in what the
   bridge says is the update's and harmless. Say so in the commit.
 - **`THIRD_PARTY_NOTICES`**: `make notices` after a Go module change.
-- **`tools/requirements-transcription.txt`**: carry the change over to
-  `tools/transcribe.py`'s script block, which `ScriptMetadataTest` holds
-  to it. Also run `make container-python-lock` when the image's ranges
-  moved.
+- **`container/python/requirements.in`**: run `make
+  container-python-lock` when the image's ranges moved.
 - **The Plaud Android app**: no CI job builds it. Build it (`cd
   plaud-android && ./gradlew assembleDebug`) before merging. Without an
   Android SDK, that is a reason to stop (step 6).

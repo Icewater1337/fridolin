@@ -267,13 +267,12 @@ fuzz-short: ## run every fuzz target for FUZZTIME (default 10s)
 	fi
 
 # The image's Python packages (container/python), pinned with hashes for
-# linux/arm64 and linux/amd64 alike: torch from the PyTorch CPU index, and
-# nothing newer than PYLOCK_BEFORE (releases at least two weeks old).
+# linux/arm64 and linux/amd64 alike, nothing newer than PYLOCK_BEFORE
+# (releases at least two weeks old).
 UV ?= uv
 PYLOCK_BEFORE ?= $(shell date -u -v-14d +%Y-%m-%d 2>/dev/null || date -u -d '14 days ago' +%Y-%m-%d)
 PYLOCK_ARGS = requirements.in --python-version 3.11 --generate-hashes --no-header --no-annotate -q \
-	--index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cpu \
-	--index-strategy unsafe-best-match --exclude-newer $(PYLOCK_BEFORE)
+	--index-url https://pypi.org/simple --exclude-newer $(PYLOCK_BEFORE)
 container-python-lock: ## pin container/python/requirements.in into requirements.lock (needs uv and the network)
 	@set -e; cd container/python; tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
 	$(UV) pip compile $(PYLOCK_ARGS) --python-platform aarch64-manylinux_2_28 >"$$tmp/arm64"; \

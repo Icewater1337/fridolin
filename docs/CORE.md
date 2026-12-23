@@ -63,18 +63,13 @@ tags.
 
 A Python venv at `/opt/fridolin/venv`, first on `PATH`, so that `python3`
 and `#!/usr/bin/env python3` are it, holds what brains' tools import:
-torch (CPU only) and transformers for local transcription with
-`tools/transcribe.py` (and scripts like it), groq, Google's API client
+groq (the fallback of `tools/transcribe.py`, which transcribes with
+ElevenLabs through the bridge), Google's API client
 and sign-in libraries for calendar scripts that talk to Google
 themselves, youtube-transcript-api and yt-dlp. `container/python/requirements.in`
 lists them and `requirements.lock` pins every package with its hashes,
 the same for arm64 and amd64 (`make container-python-lock` makes it
-again, from releases at least two weeks old); torch comes from PyTorch's
-CPU index. Transcription runs on the CPU (the image has no GPU; the Mac's
-own scripts ran Whisper on the CPU too, since MPS gave garbage). A model
-is downloaded on a brain's first transcription into its cache in the
-volume (`XDG_CACHE_HOME`, `/data/brains/<id>/cache/huggingface`, about
-1.6 GB for large-v3-turbo), once per brain, and kept. tini is PID 1, so `docker stop`
+again, from releases at least two weeks old). tini is PID 1, so `docker stop`
 reaches the bridge as SIGTERM and it shuts down in order (15 s for a reply
 in progress, as on a native install), and the brains' orphaned processes
 are reaped.
@@ -731,10 +726,10 @@ backup, the lease, the tailnet, nodes and the vault off. It then checks
 `/health`, `/ready`, `fridolin check` (the brains at their host paths),
 `fridolin doctor`, the credentials folder as the bridge sees it, the
 image's tools (gh, cloudflared, ffmpeg and the venv's packages),
-`fridolin check --try-sandbox` for each brain, and a transcription of
-three seconds of a tone with `tools/transcribe.py` and Whisper's smallest
-model in the first brain's sandbox (the model is downloaded into the
-rehearsal's volume), and removes the container, the volume and the
+`fridolin check --try-sandbox` for each brain, and in the first brain's
+sandbox what `tools/transcribe.py` does before an upload (ffmpeg turns
+three seconds of a tone into FLAC, and the tool loads; the upload to
+ElevenLabs needs a brain's run and is left out), and removes the container, the volume and the
 temporary export (`--keep` leaves them running).
 
 ### What does not move

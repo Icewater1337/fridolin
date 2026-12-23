@@ -2,14 +2,10 @@
 # import, pinned with hashes in requirements.lock. Regenerate the lock with
 # `make container-python-lock` after changing this file.
 #
-# Local transcription with tools/transcribe.py (and scripts like it): the
-# same ranges as tools/requirements-transcription.txt. torch comes from the
-# PyTorch CPU index (the image has no GPU; PyPI's x86_64 torch would pull
-# in CUDA).
--r ../../tools/requirements-transcription.txt
-# The owner's scripts pass torch_dtype, which transformers 5 dropped; the
-# Mac runs 4.57.
-transformers<5
+# The Groq fallback of tools/transcribe.py (ElevenLabs goes through the
+# bridge and needs no package). The tool lets the SDK retry (max_retries),
+# which every release in range has.
+groq>=0.11.0,<2
 # Google Calendar from scripts that talk to Google themselves (the bridge's
 # own calendar needs none of these).
 google-auth>=2.0,<3

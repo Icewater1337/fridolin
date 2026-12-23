@@ -105,18 +105,15 @@ var childEnvAllowlist = []childEnvVar{
 
 	// Settings of the tools brains run (docs/CONFIGURATION.md).
 	{"CALENDAR_TZ", claudeChild},
-	{"TRANSCRIBE_MODEL", claudeChild},
 	{"TRANSCRIBE_LANGUAGE", claudeChild},
 	{"CODEX_API_KEY", codexChild},
 	{"CALENDAR_TZ", codexChild},
-	{"TRANSCRIBE_MODEL", codexChild},
 	{"TRANSCRIBE_LANGUAGE", codexChild},
 	// GEMINI_API_KEY logs agy in without a Google account, with
 	// modelProvider "gemini", which the bridge then sets for the run.
 	{"GEMINI_API_KEY", antigravityChild},
 	{"GOOGLE_GEMINI_BASE_URL", antigravityChild},
 	{"CALENDAR_TZ", antigravityChild},
-	{"TRANSCRIBE_MODEL", antigravityChild},
 	{"TRANSCRIBE_LANGUAGE", antigravityChild},
 }
 
@@ -224,7 +221,7 @@ func (s brainState) folders() []string {
 //     TMPPREFIX for zsh, the shell the Bash tool usually runs, which
 //     ignores TMPDIR and failed every here-document in /tmp;
 //   - XDG_CACHE_HOME and npm_config_cache, the caches of the tools brains
-//     run, such as transcribe.py's model and the site builder's npm.
+//     run, such as the site builder's npm.
 //
 // A brain may write nowhere else outside its folder and inbox, and shares
 // none of these with your own sessions or another brain. Programs that
