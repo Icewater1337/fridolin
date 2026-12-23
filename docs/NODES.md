@@ -1391,8 +1391,10 @@ once the node is back, as after a failover.
 **Merged work closes by itself.** Every three minutes the core asks
 GitHub, through its GitHub app ([GITHUB.md](GITHUB.md)), for the pull
 requests of each open thread's task: for each of the task's repositories,
-those from its branch in the repository of that name of the app's owner
-(a token that may only read their pull requests, revoked after). Once at
+those from its branch in the repository of that name of the app's owner,
+opened since the thread began (an older one is an earlier task's, on a
+branch of the same name), with a token that may only read their pull
+requests, revoked after. Once at
 least one merged and none is still open (one closed without merging
 beside a merged one counts as given up; closed unmerged alone never
 closes), and the task is idle (its agent not at work, though it may sit

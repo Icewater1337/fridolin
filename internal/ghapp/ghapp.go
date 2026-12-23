@@ -531,6 +531,8 @@ type PullRequest struct {
 	Number int    `json:"number"`
 	State  string `json:"state"` // open or closed
 	URL    string `json:"html_url"`
+	// CreatedAt is when it was opened.
+	CreatedAt time.Time `json:"created_at"`
 	// MergedAt is when it merged; nil for one open or closed unmerged.
 	MergedAt *time.Time `json:"merged_at"`
 }

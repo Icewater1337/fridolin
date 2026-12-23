@@ -15,7 +15,7 @@ import (
 )
 
 // Work a fride_task started closes by itself once its pull requests
-// merged: not while one is still open, its agent works or FrIDE asks;
+// merged: not for an earlier task's on its branch's name, not while one is still open, its agent works or FrIDE asks;
 // not when closing fails to archive it, which leaves the workspace and
 // tells the chat once; then archived, removed and told, and only once.
 func TestFrideClosesMergedWork(t *testing.T) {
@@ -57,13 +57,17 @@ func TestFrideClosesMergedWork(t *testing.T) {
 			t.Fatalf("the workspace went %s", why)
 		}
 	}
-	const merged = `[{"number":4,"state":"closed","merged_at":"2026-12-01T10:00:00Z","html_url":"https://github.com/you/fridolin/pull/4"}]`
+	opened := time.Now().UTC().Add(time.Minute).Format(time.RFC3339)
+	merged := `[{"number":4,"state":"closed","created_at":"` + opened + `","merged_at":"` + opened + `","html_url":"https://github.com/you/fridolin/pull/4"}]`
 
 	open("with no pull request")
+	// An earlier task's pull request from a branch of the same name.
+	fake.SetPulls("you/fridolin", "feat/health", `[{"number":1,"state":"closed","created_at":"2020-01-01T00:00:00Z","merged_at":"2020-01-02T00:00:00Z"}]`)
+	open("with only an earlier task's merged pull request")
 	fake.SetPulls("you/fridolin", "feat/health", merged)
-	fake.SetPulls("you/fride", "feat/health", `[{"number":2,"state":"open","merged_at":null}]`)
+	fake.SetPulls("you/fride", "feat/health", `[{"number":2,"state":"open","created_at":"`+opened+`","merged_at":null}]`)
 	open("with a pull request still open")
-	fake.SetPulls("you/fride", "feat/health", `[{"number":2,"state":"closed","merged_at":null}]`)
+	fake.SetPulls("you/fride", "feat/health", `[{"number":2,"state":"closed","created_at":"`+opened+`","merged_at":null}]`)
 	ff.SetAgent("health", true, false)
 	open("while its agent works")
 	ff.SetAgent("health", true, true) // at its prompt: idle

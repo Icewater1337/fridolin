@@ -75,7 +75,7 @@ func (f *frideRuntime) closeIfMerged(t store.FrideThread, owner string) {
 	if err != nil || !task.Exists || task.AgentRunning && !task.AgentWaiting {
 		return
 	}
-	prs, err := f.pullsOf(ctx, owner, task.Branches)
+	prs, err := f.pullsOf(ctx, owner, task.Branches, t.CreatedAt)
 	if err != nil {
 		if f.mergeSeen(t.ID, err.Error()) {
 			log.Printf("fride: FrIDE #%d: asking GitHub whether its pull requests merged: %v", t.ID, err)
@@ -122,8 +122,10 @@ func (f *frideRuntime) mergeSeen(id int64, what string) bool {
 
 // pullsOf lists the pull requests of branches (FrIDE's repository name →
 // the task's branch there), each in owner's repository of that name, with
-// a token that may read only their pull requests.
-func (f *frideRuntime) pullsOf(ctx context.Context, owner string, branches map[string]string) ([]ghapp.PullRequest, error) {
+// a token that may read only their pull requests. Those opened before
+// since, when the thread began, are left out: an earlier task's, on a
+// branch of the same name.
+func (f *frideRuntime) pullsOf(ctx context.Context, owner string, branches map[string]string, since time.Time) ([]ghapp.PullRequest, error) {
 	var names, repos []string
 	for name, branch := range branches {
 		if branch != "" {
@@ -149,7 +151,11 @@ func (f *frideRuntime) pullsOf(ctx context.Context, owner string, branches map[s
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, prs...)
+		for _, p := range prs {
+			if !p.CreatedAt.Before(since) {
+				all = append(all, p)
+			}
+		}
 	}
 	return all, nil
 }
