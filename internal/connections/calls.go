@@ -49,7 +49,7 @@ const (
 const (
 	DefaultOpenAITranscribe     = "gpt-4o-mini-transcribe"
 	DefaultElevenLabsSpeech     = "eleven_multilingual_v2"
-	DefaultElevenLabsTranscribe = "scribe_v1"
+	DefaultElevenLabsTranscribe = "scribe_v2"
 	DefaultSpeechFormat         = "mp3_44100_128"
 )
 

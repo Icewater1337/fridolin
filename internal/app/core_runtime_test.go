@@ -148,9 +148,14 @@ func TestTailnetServesTheDashboardWithTheToken(t *testing.T) {
 	if !strings.Contains(audit, `"kind":"tailnet","id":"laptop","by":"you@example.com","detail":"POST /api/logout","outcome":"200"`) {
 		t.Errorf("audit log:\n%s", audit)
 	}
+	// The core writes core/tailnet.json just after the in-memory status.
 	var state tailnetStateRecord
-	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(c.home, "data", "core", "tailnet.json"))), &state); err != nil || state.State != "up" || state.DNSName != host {
-		t.Errorf("core/tailnet.json: %+v %v", state, err)
+	waitUntil(t, "core/tailnet.json up", func() bool {
+		data, err := os.ReadFile(filepath.Join(c.home, "data", "core", "tailnet.json"))
+		return err == nil && json.Unmarshal(data, &state) == nil && state.State == "up"
+	})
+	if state.DNSName != host {
+		t.Errorf("core/tailnet.json: %+v", state)
 	}
 	// The node port listens on the tailnet, at nodes.listen's port.
 	ln, err := c.NodeListener("tcp", ":8766")

@@ -741,7 +741,7 @@ Each entry is one exact name of letters, digits and `_`, not starting with
 a digit: no prefixes such as `AWS_*`, no `NAME=value`. A name the bridge's
 environment does not have is skipped. Names a setup typically needs:
 
-- `GROQ_API_KEY` for transcription with the Groq API
+- `GROQ_API_KEY` for the Groq fallback of `tools/transcribe.py`
 - `SSH_AUTH_SOCK` for a brain that pushes over ssh with your ssh-agent
 - Amazon Bedrock: `AWS_REGION`, and `AWS_PROFILE`, or `AWS_ACCESS_KEY_ID`,
   `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, or
@@ -755,9 +755,6 @@ environment does not have is skipped. Names a setup typically needs:
   nor `ANTHROPIC_`, such as `MAX_THINKING_TOKENS`,
   `BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS`, `API_TIMEOUT_MS`,
   `MCP_TIMEOUT`, `MAX_MCP_OUTPUT_TOKENS` and `DISABLE_PROMPT_CACHING`
-- a cache you moved, such as `HF_HOME` for the local model of
-  `transcribe.py` (about 1.5 GB), which a brain otherwise downloads again
-  into the default cache
 
 A brain's run gets them, and so the scripts and tools it runs, and so do
 the dashboard's `claude --version` check and the tmux server of the
@@ -925,11 +922,10 @@ That also means brains cannot update the Claude CLI (the bridge turns its
 auto-updater off for them, `DISABLE_AUTOUPDATER=1`; your own sessions
 still update it), install programs, node versions or global npm packages,
 or write a cache shared with you, such as `~/.cache` or
-`~/Library/Caches`. Tools that follow `XDG_CACHE_HOME` (uv, Hugging Face
-models, as `transcribe.py` downloads them) use the brain's own `cache/`, so
-each brain downloads such a model once for itself. Point a tool that does
-not at its own folder, for example in the brain folder's
-`.claude/settings.json`: `{ "env": { "HF_HOME": "/Users/you/assistant/a/.cache/hf" } }`.
+`~/Library/Caches`. Tools that follow `XDG_CACHE_HOME` (uv and pip, for
+example) use the brain's own `cache/`, so each brain fills one of its own.
+Point a tool that does not at its own folder, for example in the brain
+folder's `.claude/settings.json`: `{ "env": { "SOME_TOOL_CACHE": "/Users/you/assistant/a/.cache/tool" } }`.
 
 **Temporary files.** A brain's `TMPDIR` is its own `tmp/`, and writing
 `/tmp`, `/var/tmp` or your own temp folder (`/var/folders/…`) is denied.
@@ -2131,7 +2127,7 @@ variables of the bridge's environment:
 | `DO_NOT_TRACK`, `TMUX_TMPDIR` | the telemetry opt-out many tools honour; where tmux keeps its socket |
 | `CLAUDE_CODE_*`, `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR` | the Claude CLI's login (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`), provider and gateway (`ANTHROPIC_BASE_URL`); sandboxed brains get a `CLAUDE_CONFIG_DIR` of their own |
 | `DISABLE_AUTOUPDATER`, `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` | the CLI's update check and reports |
-| `CALENDAR_TZ`, `TRANSCRIBE_MODEL`, `TRANSCRIBE_LANGUAGE` | the tools brains run: the timezone of `fridolin calendar`, and the model and language of [tools/transcribe.py](../tools/transcribe.py) |
+| `CALENDAR_TZ`, `TRANSCRIBE_LANGUAGE` | the tools brains run: the timezone of `fridolin calendar`, and the language of [tools/transcribe.py](../tools/transcribe.py) (left out, it is detected per file) |
 
 On top, the bridge sets `FRIDOLIN_BRAIN_ID`, the brain's id; `FRIDOLIN_BIN`
 and `FRIDOLIN_TOOLS_DIR`, its own binary and the folder of its Python
@@ -2164,7 +2160,7 @@ Brains are not handed anything else, for example `GROQ_API_KEY`,
 `SSH_AUTH_SOCK` (your ssh-agent), the variables of a Bedrock or Vertex
 setup such as `AWS_REGION` and `CLOUD_ML_REGION`, the Claude CLI's
 settings outside `CLAUDE_CODE_*` and `ANTHROPIC_*` such as
-`MAX_THINKING_TOKENS`, or `HF_HOME`. Name the ones a brain needs in
+`MAX_THINKING_TOKENS`. Name the ones a brain needs in
 [`child_env_passthrough`](#child_env_passthrough).
 
 This only keeps variables from being handed over unasked; it is not a

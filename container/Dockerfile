@@ -119,9 +119,8 @@ RUN set -eu; \
 
 # ── the Python brains' tools run ──────────────────────────────────────────
 # A venv at /opt/fridolin/venv, first on PATH, so `python3 script.py` and
-# `#!/usr/bin/env python3` get it: local transcription (torch, CPU only,
-# and transformers, as tools/transcribe.py uses them), Google's API
-# client for calendar scripts, and yt-dlp. Every package is pinned with
+# `#!/usr/bin/env python3` get it: groq (tools/transcribe.py's fallback),
+# Google's API client for calendar scripts, and yt-dlp. Every package is pinned with
 # its hashes in container/python/requirements.lock (make
 # container-python-lock). The runtime stage has the same Debian, so the
 # venv's python3 is the runtime's.
@@ -133,10 +132,10 @@ COPY container/python/requirements.lock /tmp/requirements.lock
 RUN python3 -m venv /opt/fridolin/venv \
  && /opt/fridolin/venv/bin/pip install --no-cache-dir --disable-pip-version-check \
       --require-hashes --no-deps --only-binary=:all: \
-      --index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cpu \
+      --index-url https://pypi.org/simple \
       -r /tmp/requirements.lock \
  && find /opt/fridolin/venv -name __pycache__ -prune -exec rm -rf {} + \
- && /opt/fridolin/venv/bin/python -c "import torch, transformers, googleapiclient, google_auth_oauthlib, groq, yt_dlp"
+ && /opt/fridolin/venv/bin/python -c "import googleapiclient, google_auth_oauthlib, groq, yt_dlp"
 
 # ── Node and the Claude CLI ───────────────────────────────────────────────
 # The CLI's package installs the native build for the image's platform

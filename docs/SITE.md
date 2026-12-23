@@ -548,7 +548,7 @@ export default function dictation(ctx: ModuleContext): express.Router {
 | `ctx.openai.transcribe({ audio, contentType?, filename?, model?, language?, prompt? })` | Transcribes a clip of up to 25 MiB. Default model `gpt-4o-mini-transcribe`. | `{ text }` |
 | `ctx.openai.responses(body)` | OpenAI's Responses API, with the body as OpenAI takes it, up to 20 MiB. `model` is required; `stream: true` and `background: true` are refused. | OpenAI's JSON as it is |
 | `ctx.elevenlabs.tts({ text, voice?, model?, format?, language?, voiceSettings? })` | Text to speech, up to 10,000 characters. Defaults: the voice set in the dashboard, `eleven_multilingual_v2`, `mp3_44100_128`. | `{ audio, contentType }`: a Buffer and its type, e.g. `audio/mpeg` |
-| `ctx.elevenlabs.transcribe({ audio, contentType?, filename?, model?, language? })` | Speech to text, up to 25 MiB. Default model `scribe_v1`. | `{ text, language? }`, with ElevenLabs's language code as it is, which may have three letters (`deu`) |
+| `ctx.elevenlabs.transcribe({ audio, contentType?, filename?, model?, language? })` | Speech to text, up to 25 MiB. Default model `scribe_v2`. | `{ text, language? }`, with ElevenLabs's language code as it is, which may have three letters (`deu`) |
 | `ctx.elevenlabs.voices()` | The voices of the account. | `[{ id, name }]` |
 
 `audio` is a Buffer, a Uint8Array, an ArrayBuffer or a Blob. The provider

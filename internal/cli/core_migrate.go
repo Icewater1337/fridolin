@@ -824,7 +824,7 @@ func (m *migration) rehearse(env, compose []string, cfg *config.Settings) (err e
 		}
 	}
 	if first != "" {
-		step("a transcription in brain "+first+"'s sandbox", "fridolin", "check", "--try-sandbox", first, "--", "sh", "-c", rehearsalTranscribeScript)
+		step("transcription's ffmpeg and tool in brain "+first+"'s sandbox", "fridolin", "check", "--try-sandbox", first, "--", "sh", "-c", rehearsalTranscribeScript)
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("the rehearsal failed: %s", strings.Join(failed, ", "))
@@ -840,29 +840,22 @@ gh --version | head -n 1
 cloudflared --version
 ffmpeg -version | head -n 1
 command -v python3
-python3 -c 'import torch, transformers, groq, googleapiclient, google_auth_oauthlib, google.oauth2.credentials, yt_dlp; print("python: torch", torch.__version__, "transformers", transformers.__version__)'
+python3 -c 'import groq, googleapiclient, google_auth_oauthlib, google.oauth2.credentials, yt_dlp; print("python: groq", groq.__version__)'
 ls -l "$HOME/.local/bin" 2>/dev/null || true`
 
-// rehearsalTranscribeScript runs tools/transcribe.py on three seconds of
-// a tone with Whisper's smallest model, in a brain's sandbox with its
-// caches and TMPDIR, as a brain transcribes a voice note: ffmpeg, the
-// venv's torch and transformers, the model's download into the brain's
-// cache and the inference. A tone may come out as no text at all, which
-// the tool reports as an error after the model ran; that passes too.
+// rehearsalTranscribeScript does in a brain's sandbox, with its TMPDIR,
+// what tools/transcribe.py does on this machine before a recording goes
+// to ElevenLabs through the bridge: ffmpeg makes three seconds of a tone
+// and the 16 kHz mono FLAC the tool uploads, and the tool loads. The
+// upload itself needs a brain's run (its brain API token) and would cost
+// money, so the rehearsal leaves it out.
 const rehearsalTranscribeScript = `set -e
 cd "$TMPDIR"
+trap 'rm -f rehearsal.wav rehearsal.flac' EXIT
 ffmpeg -loglevel error -y -f lavfi -i sine=frequency=440:duration=3 -ar 16000 -ac 1 rehearsal.wav
-set +e
-out=$(python3 "$FRIDOLIN_TOOLS_DIR/transcribe.py" rehearsal.wav --engine local --model openai/whisper-tiny \
-	--output-dir "$TMPDIR/rehearsal-transcripts" --no-keep-original 2>"$TMPDIR/rehearsal-transcribe.log")
-status=$?
-rm -rf rehearsal.wav "$TMPDIR/rehearsal-transcripts"
-echo "$out"
-case "$out" in
-*'"transcript"'* | *'produced no text'*) exit 0 ;;
-esac
-tail -n 20 "$TMPDIR/rehearsal-transcribe.log"
-exit "$status"`
+ffmpeg -loglevel error -y -i rehearsal.wav -vn -ac 1 -ar 16000 -c:a flac rehearsal.flac
+python3 "$FRIDOLIN_TOOLS_DIR/transcribe.py" --help >/dev/null
+echo "ffmpeg and transcribe.py work in the sandbox"`
 
 func (m *migration) toNative() error {
 	cfg, cfgPath, err := m.native()

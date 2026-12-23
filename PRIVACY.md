@@ -112,14 +112,13 @@ policy describes what that copy does with data.
   `ctx.openai`, `ctx.elevenlabs` or the connections' tools, under the
   account of the key and that provider's terms. The bridge passes them
   on and keeps nothing of them but the counts of its usage log.
+  `tools/transcribe.py` sends the audio it transcribes to ElevenLabs this
+  way, through the brain's `elevenlabs_transcribe` tool; nothing is
+  transcribed on this computer.
 - **Groq**, only when `GROQ_API_KEY` reaches a brain: `tools/transcribe.py`
   sends the audio it transcribes to Groq's API with `--engine groq`, and
-  with the default engine whenever the local model is not installed or
-  fails.
-- **Hugging Face and PyPI**, for downloads: the local transcription engine
-  fetches its model from Hugging Face the first time, and `uv run --script
-  tools/transcribe.py` fetches the script's packages from PyPI. They get
-  the requests for those files, not your audio.
+  with the default engine a part of a recording ElevenLabs could not
+  transcribe.
 - **For your own site**, only if you turn it on
   ([docs/SITE.md](docs/SITE.md)):
   - **Cloudflare**, while *Run the tunnel* is on, carries every request to
@@ -248,8 +247,7 @@ including the Limited Use requirements.
      phones, delete downloaded APKs and uninstall the phone app; its
      uploaded copies in the data folder go with that folder, while any
      configured `phone_dir` must be removed separately. The transcription venv
-     (`~/.local/share/fridolin/venv`) and Hugging Face's model cache
-     (`~/.cache/huggingface/`) hold no messages.
+     (`~/.local/share/fridolin/venv`) holds no messages.
 
 ## Contact
 

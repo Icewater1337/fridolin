@@ -104,8 +104,12 @@ Listing the voices only reads. `elevenlabs_speak`'s text and
 `openai_transcribe`'s prompt must not look like a secret unless you
 approved that call (an `approval_id`; BRAINS.md, "Secrets stay home").
 
-A brain whose data must not leave the machine keeps transcribing with the
-local model of `tools/transcribe.py`: leave it out of `brains`.
+`tools/transcribe.py`, which the transcription skill runs, transcribes
+through a brain's `elevenlabs_transcribe` tool (`scribe_v2`, the language
+detected per file), so a brain needs the ElevenLabs connection to
+transcribe voice notes; it falls back to Groq where the bridge passes the
+brain `GROQ_API_KEY`. A brain whose audio must not leave the machine stays
+out of `brains`, and has no transcription.
 
 In Codex mode, the core brain's [errands](BRAINS.md#errands) run through
 the OpenAI connection too: each answer to the person an errand writes to
@@ -121,7 +125,7 @@ a key, errands are refused in Codex mode.
 | OpenAI | `transcribe` | `POST /v1/audio/transcriptions` | audio up to 25 MiB; default model `gpt-4o-mini-transcribe`; 120 s |
 | OpenAI | `responses` | `POST /v1/responses`, the request as it is | up to 20 MiB; `model` required; `stream` and `background` refused; 180 s |
 | ElevenLabs | `tts` | `POST /v1/text-to-speech/{voice}` | up to 10,000 characters; default model `eleven_multilingual_v2`, format `mp3_44100_128`; 120 s |
-| ElevenLabs | `transcribe` | `POST /v1/speech-to-text` | audio up to 25 MiB; default model `scribe_v1`; 180 s |
+| ElevenLabs | `transcribe` | `POST /v1/speech-to-text` | audio up to 25 MiB; default model `scribe_v2`; 180 s |
 | ElevenLabs | `voices` | `GET /v1/voices` | 30 s |
 
 A call that goes wrong answers an error the caller can act on: 400 for a
@@ -147,8 +151,9 @@ The cost is an **estimate** from a small price table in the bridge
 - OpenAI responses: by the input and output tokens OpenAI counts.
 - ElevenLabs text-to-speech: $0.30 per 1,000 characters billed, as
   ElevenLabs reports them, else the text's length.
-- ElevenLabs speech-to-text: per minute, by the transcript's last word,
-  else from the file's size.
+- ElevenLabs speech-to-text: per minute ($0.22 an hour for `scribe_v2`,
+  $0.40 for `scribe_v1`), by the transcript's last word, else from the
+  file's size.
 - A model not in the table costs the table's highest rate, so a budget
   errs on the safe side.
 

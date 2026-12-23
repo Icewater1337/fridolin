@@ -598,7 +598,7 @@ func TestConnectionsBrainTools(t *testing.T) {
 		}
 		by = append(by, l["detail"].(string))
 	}
-	if strings.Join(by, "|") != "openai transcribe gpt-4o-mini-transcribe|openai transcribe gpt-4o-mini-transcribe|elevenlabs transcribe scribe_v1|elevenlabs tts eleven_multilingual_v2|elevenlabs voices" {
+	if strings.Join(by, "|") != "openai transcribe gpt-4o-mini-transcribe|openai transcribe gpt-4o-mini-transcribe|elevenlabs transcribe scribe_v2|elevenlabs tts eleven_multilingual_v2|elevenlabs voices" {
 		t.Errorf("audit %v", by)
 	}
 }

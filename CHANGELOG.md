@@ -192,6 +192,27 @@ for compatibility.
 
 ### Changed
 
+- **Transcription with ElevenLabs Scribe v2; the local Whisper model is
+  gone.** `tools/transcribe.py` (and so the transcription skill) sends
+  each chunk, as 16 kHz mono FLAC, to ElevenLabs `scribe_v2` through the
+  brain's `elevenlabs_transcribe` tool, with the language detected per
+  file. On a comparison of Swiss German and English voice notes it beat
+  the local Swiss German Whisper, which always wrote Standard German,
+  translated English badly and looped on short clips. A brain now needs
+  the ElevenLabs connection (Integrations → ElevenLabs, the brain in its
+  list) to transcribe; Groq's whisper-large-v3 still takes over a chunk
+  ElevenLabs could not do, where `GROQ_API_KEY` reaches the brain.
+  `--engine local` is gone (`auto`, `elevenlabs`, `groq` remain),
+  `--model` names the ElevenLabs model, `--prompt` reaches only Groq, and
+  `TRANSCRIBE_MODEL` is no longer read nor passed to brains.
+  `tools/requirements-transcription.txt` and the script's `uv run`
+  metadata are gone, and the container image no longer carries torch and
+  transformers (it is much smaller); scripts of your own that import them
+  in the image need a venv of their own. A model downloaded before stays
+  in each brain's `cache/huggingface` until you delete it.
+- ElevenLabs' default transcription model, for brains and site modules
+  that name none, is `scribe_v2` (was `scribe_v1`), priced at $0.22 per
+  audio hour in the usage estimate.
 - Every brief Fridolin hands FrIDE (`fride_task` from any brain, the
   fix-bugs agent, node and instance work, a resumed or moved task) asks for
   small commits, one logical change each, pushed to the task branch after

@@ -198,13 +198,13 @@ test('ctx.elevenlabs.transcribe and .voices', async (t) => {
     ? { body: JSON.stringify({ voices: [{ id: 'v1', name: 'Rachel' }, { id: 'v2', name: 'Adam' }] }) }
     : { body: JSON.stringify({ text: 'Grüezi', language: 'de' }) })
   const c = connect(bridge.url)
-  assert.deepEqual(await c.elevenlabs.transcribe({ audio: Buffer.from('ogg'), contentType: 'audio/ogg', model: 'scribe_v1', language: 'de' }), { text: 'Grüezi', language: 'de' })
+  assert.deepEqual(await c.elevenlabs.transcribe({ audio: Buffer.from('ogg'), contentType: 'audio/ogg', model: 'scribe_v2', language: 'de' }), { text: 'Grüezi', language: 'de' })
   const s = bridge.seen[0]
   assert.equal(s.path, '/site-api/connections/elevenlabs/transcribe')
   assert.equal(s.headers['x-fridolin-module'], 'hands')
   const form = await formOf(s)
   assert.equal((form.get('file') as File).name, 'audio.ogg')
-  assert.equal(form.get('model'), 'scribe_v1')
+  assert.equal(form.get('model'), 'scribe_v2')
   assert.equal(form.get('language'), 'de')
   assert.equal(form.get('prompt'), null)
 
