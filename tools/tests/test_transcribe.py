@@ -376,11 +376,11 @@ class ElevenLabsBridgeTest(TempDirTestCase):
         token_file = self.dir / "run.token"
         token_file.write_text("run-token\n", encoding="utf-8")
         self.bridge = FakeBridge(self)
-        for patcher in (mock.patch.dict(os.environ, {"FRIDOLIN_API": self.bridge.url + "/",
-                                                     "FRIDOLIN_BRAIN_TOKEN_FILE": str(token_file),
-                                                     # A proxy from the environment is never used.
-                                                     "HTTP_PROXY": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9",
-                                                     "NO_PROXY": "", "no_proxy": "", "GROQ_API_KEY": ""}),
+        env = {"FRIDOLIN_API": self.bridge.url + "/", "FRIDOLIN_BRAIN_TOKEN_FILE": str(token_file),
+               # A proxy from the environment is never used.
+               "HTTP_PROXY": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9",
+               "NO_PROXY": "", "no_proxy": "", "GROQ_API_KEY": ""}
+        for patcher in (mock.patch.dict(os.environ, env),
                         mock.patch.object(transcribe.subprocess, "run", self.ffmpeg),
                         mock.patch.object(transcribe.shutil, "which", lambda name: f"/usr/bin/{name}"),
                         mock.patch.object(transcribe, "probe_duration", lambda path: 5.0),
@@ -405,7 +405,8 @@ class ElevenLabsBridgeTest(TempDirTestCase):
         self.assertEqual(out["transcript"], "text of voice.flac")
         self.assertEqual((out["engine"], out["language"]), ("elevenlabs:scribe_v2", "deu"))
         (call,) = self.bridge.calls
-        self.assertEqual((call["path"], call["auth"], call["name"]), ("/brain/mcp/call", "Bearer run-token", "elevenlabs_transcribe"))
+        self.assertEqual((call["path"], call["auth"], call["name"]),
+                         ("/brain/mcp/call", "Bearer run-token", "elevenlabs_transcribe"))
         self.assertEqual(set(call["arguments"]), {"path", "model"}, "no language: ElevenLabs detects it")
         self.assertEqual(call["arguments"]["model"], "scribe_v2")
         upload = Path(call["arguments"]["path"])
@@ -421,7 +422,8 @@ class ElevenLabsBridgeTest(TempDirTestCase):
 
     def test_errors_from_the_bridge(self):
         cases = [
-            ("the tool failed", 200, {"content": [{"type": "text", "text": "ElevenLabs refused: 401"}], "isError": True},
+            ("the tool failed", 200,
+             {"content": [{"type": "text", "text": "ElevenLabs refused: 401"}], "isError": True},
              "ElevenLabs refused: 401"),
             ("no such tool", 404, {"error": "this run has no tool elevenlabs_transcribe"},
              "the bridge refused: this run has no tool elevenlabs_transcribe"),
@@ -523,7 +525,7 @@ class GroqEngineTest(TempDirTestCase):
         self.assertEqual(self.groq.clients, [{"api_key": "test-groq-key", "max_retries": transcribe.GROQ_RETRIES}])
         self.assertEqual([u["file"] for u in self.groq.uploads],
                          [(f"chunk-00{i}.flac", b"flac") for i in range(3)])
-        self.assertTrue(all(u["language"] == "de" and u["model"] == "whisper-large-v3" and u["prompt"] == "Names: Quoxel"
+        self.assertTrue(all((u["language"], u["model"], u["prompt"]) == ("de", "whisper-large-v3", "Names: Quoxel")
                             for u in self.groq.uploads))
         self.assertFalse(any(p.exists() for p in self.converted), "the FLAC copies are removed")
 
