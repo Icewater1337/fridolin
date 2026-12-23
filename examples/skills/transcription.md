@@ -26,21 +26,17 @@ If the file is audio or video but the *content* doesn't matter as text — a son
 a clip someone sent for fun, a voice memo being kept as a memento — use the
 **media-management** skill instead and leave it untranscribed.
 
-## Fridolin's transcription tools
+## How it is transcribed
 
-When your tools include `openai_transcribe` or `elevenlabs_transcribe`, the
-owner has let you use Fridolin's OpenAI or ElevenLabs key. Prefer them for
-**audio up to 25 MB**, such as voice notes: pass the file's path as the
-message gives it, and the `language` when you know it. The bridge makes the
-call; you never see or need a key. Then write the text to `transcripts/`
-yourself, as the local tool would (a `.txt` with the date and a short title,
-the original moved next to it with the same stem), and go on with
-[Afterwards](#afterwards).
+The tool sends the audio to ElevenLabs (Scribe v2) through Fridolin's
+`elevenlabs_transcribe` tool: the bridge makes the call with its key, which
+you never see or need. It works when that tool is among yours, that is when
+the owner let this brain use the ElevenLabs connection. When ElevenLabs
+fails for a chunk and the bridge passes this brain a `GROQ_API_KEY`, the
+tool sends that chunk to Groq instead, so a recording is not lost.
 
-Use the local tool below instead when the owner wants this brain's audio to
-stay on this machine, for video, for a file over 25 MB, or when the tool
-answers an error such as an exhausted monthly budget. Without those tools,
-the local tool is the only way.
+The audio leaves this machine either way. When the owner wants this brain's
+audio to stay here, do not transcribe it: say so, and keep the file.
 
 ## Where things go
 
@@ -61,16 +57,16 @@ never overwrites an earlier recording: a stem that is already taken gets
 
 ## Do not improvise
 
-**Always use a transcription tool: Fridolin's, or the local one below.**
+**Always use the transcription tool below.**
 Never:
 
-- import `whisper` or `transformers` and run a model yourself
-- call a transcription API directly with `curl` or an SDK
+- call `elevenlabs_transcribe` or `openai_transcribe` yourself on a recording
+- run a speech model yourself, or call a transcription API with `curl` or an SDK
 - split the file with `ffmpeg` and transcribe the pieces yourself
 - re-encode the file first "to make it work"
 
-The tool already handles video-to-audio extraction, duration-based chunking,
-loading the model once and reusing it across chunks, API fallback per chunk,
+The tool already handles video-to-audio extraction, duration-based chunking
+under the bridge's 25 MB limit, a compact upload format, fallback per chunk,
 and rate-limit backoff. Each of those exists because the naive version failed
 in a specific way — a hand-rolled pipeline re-encodes into formats that fail to
 decode at segment boundaries, trips rate limits, and hallucinates confident
@@ -81,7 +77,7 @@ If the tool errors, read the error and fix the cause. Don't route around it.
 ## How
 
 One command, whatever the format or length, with the file's path as the
-message gives it. Run it with the python of the venv the engines are
+message gives it. Run it with the python of the venv the Groq fallback is
 installed in (see the setup note), or the system's when there is none:
 
 ```bash
@@ -93,9 +89,9 @@ Useful flags:
 
 | Flag | When |
 | ---- | ---- |
-| `--language de` | You know the language. Skips detection and improves accuracy. |
-| `--prompt "..."` | Seed names, jargon, or the dialect being spoken — the single biggest accuracy win on domain-specific audio. Keep it to a few sentences: Whisper reads only the last ~220 tokens. |
-| `--engine groq` | The local model isn't installed, or you want speed over privacy. |
+| `--language de` | Only when you are sure. Left out, the language is detected per file, which handles Swiss German and English notes alike. |
+| `--prompt "..."` | Names or jargon for the Groq fallback; ElevenLabs takes no prompt. |
+| `--engine groq` | ElevenLabs is not set up for this brain. |
 | `--move-original` | Move the source media next to the transcript. Use it for a file from the media inbox, or one you filed that now belongs with its transcript; leave it out to copy a file that should stay where it is. |
 
 A long recording can take several minutes. **Let it run.** Do not interrupt it
@@ -131,41 +127,31 @@ something like `…/media/3EB0A1B2C3D4E5F6.ogg`:
 py="$HOME/.local/share/fridolin/venv/bin/python"; [ -x "$py" ] || py=python3
 "$py" "$FRIDOLIN_TOOLS_DIR/transcribe.py" \
   "PATH-FROM-THE-MESSAGE" \
-  --output-dir transcripts --move-original \
-  --language en
+  --output-dir transcripts --move-original
 ```
 
 Read the JSON, share the text, flag anything actionable.
 
 ## Setup note
 
-Transcription needs extra dependencies — they are not installed by default.
-They go into a venv of their own, `~/.local/share/fridolin/venv`, outside
-the bridge's data folder: Homebrew's and Debian's Python refuse a plain
-`pip install`.
+ElevenLabs needs nothing installed: the owner adds this brain to the
+ElevenLabs connection (Dashboard → Integrations → ElevenLabs). `ffmpeg` is
+required either way.
+
+The Groq fallback is optional. It needs the groq package in a venv of its
+own, `~/.local/share/fridolin/venv`, outside the bridge's data folder
+(Homebrew's and Debian's Python refuse a plain `pip install`), and a key:
 
 ```bash
 python3 -m venv ~/.local/share/fridolin/venv
-
-# Local model: private, no API key, large download
-~/.local/share/fridolin/venv/bin/pip install -r "$FRIDOLIN_TOOLS_DIR/requirements-transcription.txt"
-
-# Or the API: light, needs a key
-~/.local/share/fridolin/venv/bin/pip install groq && export GROQ_API_KEY=...
+~/.local/share/fridolin/venv/bin/pip install groq
 ```
-
-With uv, `uv run --script "$FRIDOLIN_TOOLS_DIR/transcribe.py" …` installs
-both engines into uv's cache and runs the tool instead; use it in place of
-`"$py"` above.
 
 `GROQ_API_KEY` must be set in the bridge's process environment and named in
 the bridge's config, `"child_env_passthrough": ["GROQ_API_KEY"]`, or brains
 do not get it; the bridge reads no `.env` file. Each install rewrites the
 launchd plist and the systemd unit, so keep the key where it survives
-that: see "Environment variables" in
-Fridolin's `docs/CONFIGURATION.md`. The same goes for `HF_HOME` if you
-moved the local model's cache: otherwise a brain downloads the model again
-into the default cache.
+that: see "Environment variables" in Fridolin's `docs/CONFIGURATION.md`.
 
-`ffmpeg` is required either way. If neither engine is available, the tool says
-so clearly — pass that message to the user rather than trying to work around it.
+If no engine is available, the tool says so clearly — pass that message to
+the user rather than trying to work around it.

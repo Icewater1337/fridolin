@@ -104,8 +104,12 @@ Listing the voices only reads. `elevenlabs_speak`'s text and
 `openai_transcribe`'s prompt must not look like a secret unless you
 approved that call (an `approval_id`; BRAINS.md, "Secrets stay home").
 
-A brain whose data must not leave the machine keeps transcribing with the
-local model of `tools/transcribe.py`: leave it out of `brains`.
+`tools/transcribe.py`, which the transcription skill runs, transcribes
+through a brain's `elevenlabs_transcribe` tool (`scribe_v2`, the language
+detected per file), so a brain needs the ElevenLabs connection to
+transcribe voice notes; it falls back to Groq where the bridge passes the
+brain `GROQ_API_KEY`. A brain whose audio must not leave the machine stays
+out of `brains`, and has no transcription.
 
 In Codex mode, the core brain's [errands](BRAINS.md#errands) run through
 the OpenAI connection too: each answer to the person an errand writes to
