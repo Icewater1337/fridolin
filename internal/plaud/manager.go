@@ -361,7 +361,7 @@ type Manager struct {
 	// every change to devices.json a read, change and write of its own;
 	// appJob is the last build of the app (under mu).
 	devMu  sync.Mutex
-	appJob *plaudAppJob
+	appJob *AppJob
 	// voice holds the voice questions of the phone app (voice.go).
 	voice voiceBook
 }

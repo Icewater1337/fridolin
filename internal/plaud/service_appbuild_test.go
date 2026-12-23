@@ -89,7 +89,7 @@ func (n *nodeBuild) build(_ context.Context, id string, source []byte, props map
 	fail := n.fail
 	n.mu.Unlock()
 	if fail {
-		return "FAILURE: Build failed with an exception.", errors.New("the build failed: exit status 1")
+		return "e: file:///src/SyncService.kt:1227:14 Unresolved reference 'setSilent'.\nFAILURE: Build failed with an exception.", errors.New("the build failed: exit status 1")
 	}
 	_, err := apk.Write(testAPK(props["version_code"]))
 	return "", err
@@ -124,7 +124,7 @@ func appBuildManager(t *testing.T, builders []AppBuilder, node *nodeBuild) (*pla
 	return f, m
 }
 
-func waitAppBuild(t *testing.T, m *Manager) *plaudAppJob {
+func waitAppBuild(t *testing.T, m *Manager) *AppJob {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -177,6 +177,7 @@ func TestBuildAppOnANode(t *testing.T) {
 }
 
 func TestBuildAppOnANodeThatFails(t *testing.T) {
+	logs := plaudServiceCaptureLog(t)
 	_, m := appBuildManager(t, []AppBuilder{{ID: "abc123", Name: "mac-mini"}}, &nodeBuild{fail: true})
 	if err := m.BuildApp(); err != nil {
 		t.Fatal(err)
@@ -184,6 +185,10 @@ func TestBuildAppOnANodeThatFails(t *testing.T) {
 	job := waitAppBuild(t, m)
 	if job.State != "error" || !strings.Contains(job.Error, "on node mac-mini") || !strings.Contains(job.Log, "FAILURE") {
 		t.Errorf("job %+v", job)
+	}
+	// The core's log says why, not only "exit status 1".
+	if got := strings.Join(logs(), "\n"); !strings.Contains(got, "exit status 1\n    e: file:///src/SyncService.kt:1227:14 Unresolved reference 'setSilent'.\n    FAILURE") {
+		t.Errorf("the log lacks the build's output:\n%s", got)
 	}
 	if _, err := os.Stat(m.AppFile()); err == nil {
 		t.Error("a failed build left an app")

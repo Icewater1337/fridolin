@@ -85,4 +85,10 @@ func TestPlaudAppSummary(t *testing.T) {
 	if got := plaudAppSummary(nil, now); !strings.Contains(got, "phone_upload is off") {
 		t.Errorf("without the phone app: %s", got)
 	}
+	// A failed build says what Gradle said, not only "exit status 1".
+	s.Build = &plaud.AppJob{State: "error", VersionCode: 10, Error: "on node mac-mini: the build failed: exit status 1",
+		Log: "e: file:///src/SyncService.kt:1227:14 Unresolved reference 'setSilent'.\nBUILD FAILED in 41s"}
+	if got := plaudAppSummary(s, now); !strings.Contains(got, "The last build (10) failed: on node mac-mini: the build failed: exit status 1\nThe end of its output:\ne: file:///src/SyncService.kt:1227:14 Unresolved reference 'setSilent'.\nBUILD FAILED in 41s") {
+		t.Errorf("a failed build's summary lacks its output:\n%s", got)
+	}
 }

@@ -521,8 +521,8 @@ func (p *Manager) SaveDeveloper(d Developer) error {
 	return fsx.WriteFileAtomic(p.developerPath(), data, 0o600, false)
 }
 
-// plaudAppJob is the dashboard's build of the phone app.
-type plaudAppJob struct {
+// AppJob is the dashboard's build of the phone app.
+type AppJob struct {
 	State    string    `json:"state"` // "running", "done" or "error"
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitzero"`
@@ -596,7 +596,7 @@ func (p *Manager) BuildApp() error {
 		p.mu.Unlock()
 		return ErrAppBuilding
 	}
-	job := &plaudAppJob{State: "running", Started: time.Now(), Stage: "Building on this computer", VersionCode: version.Code}
+	job := &AppJob{State: "running", Started: time.Now(), Stage: "Building on this computer", VersionCode: version.Code}
 	if node != nil {
 		job.Node, job.Stage = node.Name, "Packing the app's source for "+node.Name
 	}
@@ -627,12 +627,22 @@ func (p *Manager) BuildApp() error {
 		}
 		if err != nil {
 			job.State, job.Error, job.Log = "error", err.Error(), out
-			log.Printf("plaud: building the phone app%s failed: %v", where, err)
+			// The tail, not only "exit status 1": the error itself is in Gradle's output.
+			log.Printf("plaud: building the phone app%s failed: %v%s", where, err, indentLog(out))
 		} else {
 			log.Printf("plaud: built the phone app %s (%d)%s", version.Name, version.Code, where)
 		}
 	}()
 	return nil
+}
+
+// indentLog is a build's output as indented lines below a log line, ""
+// when there is none.
+func indentLog(out string) string {
+	if out = strings.TrimSpace(out); out == "" {
+		return ""
+	}
+	return "\n    " + strings.ReplaceAll(out, "\n", "\n    ")
 }
 
 // noBuilderHint says how to get the app built when this machine cannot
@@ -803,9 +813,9 @@ type AppStatus struct {
 	// Credentials says whether Plaud's developer keys are saved.
 	Credentials bool `json:"credentials"`
 	// SiteURL is where the app uploads, "" while the site has no domain.
-	SiteURL string       `json:"site_url,omitempty"`
-	Built   *time.Time   `json:"built,omitempty"`
-	Build   *plaudAppJob `json:"build,omitempty"`
+	SiteURL string     `json:"site_url,omitempty"`
+	Built   *time.Time `json:"built,omitempty"`
+	Build   *AppJob    `json:"build,omitempty"`
 	// Release is the current build, the one the paired phones update to.
 	Release *Release   `json:"release,omitempty"`
 	Devices []PhoneRow `json:"devices"`

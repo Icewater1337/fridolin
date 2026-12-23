@@ -1224,7 +1224,6 @@ class SyncService : Service() {
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true) // a sync or a disconnect only changes its text
-            .setSilent(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(
                 // The app's NotePin tab (MainActivity opens the native screen while it has no web app).
