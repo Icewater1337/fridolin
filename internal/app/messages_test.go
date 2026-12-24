@@ -45,6 +45,7 @@ func catalogue() []struct{ name, text string } {
 		{"chatErrAntigravityNotSignedIn", outboundmsg.ChatErrAntigravityNotSignedIn},
 		{"chatErrAntigravityLimit", outboundmsg.ChatErrAntigravityLimit},
 		{"chatErrLimit", outboundmsg.ChatErrLimit},
+		{"chatErrBilling", outboundmsg.ChatErrBilling},
 		{"chatErrTimeout", outboundmsg.ChatErrTimeout},
 		{"chatErrAPI", outboundmsg.ChatErrAPI},
 		{"chatErrGeneric", outboundmsg.ChatErrGeneric},

@@ -42,8 +42,10 @@ func ChatErrorText(err error, inDM bool) string {
 	}
 	switch {
 	case containsAny(text, "not logged in", "please run /login", "invalid api key", "failed to authenticate",
-		"authentication_error", "oauth token has expired", "api error: 401"):
+		"authentication_error", "authentication_failed", "oauth token has expired", "api error: 401"):
 		return outboundmsg.ChatErrNotSignedIn
+	case strings.Contains(text, "billing_error"):
+		return outboundmsg.ChatErrBilling
 	case containsAny(text, "usage limit", "rate limit", "rate_limit", "quota", "api error: 429", "overloaded"):
 		if codex {
 			return outboundmsg.ChatErrCodexLimit

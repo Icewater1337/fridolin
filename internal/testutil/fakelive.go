@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -35,7 +36,8 @@ import (
 // background task that finishes after its turn does ("later: <message>");
 // FRIDOLIN_FAKE_LIVE_FAIL_ON makes a message holding that text ("*": every
 // message) end on an API error, running the StopFailure hook of its
-// --settings instead of Stop; FRIDOLIN_FAKE_LIVE_SCREEN_FAIL_ON does the
+// --settings instead of Stop, with FRIDOLIN_FAKE_LIVE_FAIL_ERROR as its
+// error (default server_error); FRIDOLIN_FAKE_LIVE_SCREEN_FAIL_ON does the
 // same but runs no hook, only showing "API Error: …" on its screen, as a
 // CLI that does not run StopFailure for that error; FRIDOLIN_FAKE_LIVE_NO_DIALOG=1 never shows the dialog nor waits for the
 // key; FRIDOLIN_FAKE_MCP steps play on a message holding #mcp, as in the
@@ -158,7 +160,7 @@ func fakeLive(args []string) {
 			}
 			if holds(msg, "FRIDOLIN_FAKE_LIVE_FAIL_ON") {
 				if failHook != "" {
-					runHook(failHook, map[string]any{"hook_event_name": "StopFailure", "error": "server_error", "last_assistant_message": "API Error: The response stopped arriving.", "transcript_path": transcript})
+					runHook(failHook, map[string]any{"hook_event_name": "StopFailure", "error": cmp.Or(os.Getenv("FRIDOLIN_FAKE_LIVE_FAIL_ERROR"), "server_error"), "last_assistant_message": "API Error: The response stopped arriving.", "transcript_path": transcript})
 				}
 				continue
 			}

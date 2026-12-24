@@ -684,25 +684,34 @@ func (h *liveHost) turn(ctx context.Context, r *commandRunner, s *liveSession, s
 	s.turns, s.primed = n, true
 	h.mu.Unlock()
 	a, err := h.await(ctx, s, proc, spec, answer)
-	if err == nil && a.Failed != "" {
+	retried := false
+	if err == nil && a.Failed != "" && !liveNoRetry[a.Failed] {
 		// Most such errors are a stream that stalled for a while: the same
 		// session, which knows what the turn did already, tries once more.
 		log.Printf("brain %s: the live session's turn %d ended on an API error (%s): asking it once more", spec.ID, n, a.Failed)
 		sink.Log("live session, turn " + strconv.Itoa(n) + " ended on an API error (" + a.Failed + "): trying once more")
 		a, err = h.retry(ctx, s, proc, spec, n+1)
+		retried = true
 	}
 	var res claudecli.Result
 	switch {
 	case err != nil:
 		res.Err = err
-	case a.Failed != "":
+	case a.Failed != "" && retried:
 		res.Err = fmt.Errorf("%w (%s), also when asked once more", claudecli.ErrAPI, a.Failed)
+	case a.Failed != "":
+		res.Err = fmt.Errorf("%w (%s)", claudecli.ErrAPI, a.Failed)
 	default:
 		res.Text = strings.TrimSpace(a.Text)
 	}
 	sink.Result(res)
 	return res
 }
+
+// liveNoRetry are the StopFailure errors a turn is not asked once more
+// for: signing in, billing and a request the API refuses do not change in
+// seconds.
+var liveNoRetry = map[string]bool{"authentication_failed": true, "billing_error": true, "invalid_request": true}
 
 // liveRetry is the message that asks a session once more for the reply to
 // a message whose turn ended on an API error.
