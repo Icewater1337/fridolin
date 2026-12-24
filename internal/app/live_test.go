@@ -1093,6 +1093,25 @@ func TestLiveTurnThatFailsOnAnAPIErrorIsAskedOnceMore(t *testing.T) {
 	}
 }
 
+// TestLiveTurnThatFailsOnAuthIsNotAskedOnceMore: a turn that ends on
+// authentication_failed is not retried, which cannot help, and the person
+// is told Claude is not signed in.
+func TestLiveTurnThatFailsOnAuthIsNotAskedOnceMore(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_LIVE_FAIL_ON", "signin")
+	setenv(t, "FRIDOLIN_FAKE_LIVE_FAIL_ERROR", "authentication_failed")
+	optionsOf(t).waits.liveTurnIdle = 0
+	h, log := liveHarness(t, manifest.LiveSessionOwnerDM, nil)
+	h.Answer(inbound{JID: harnessDM, Text: "one"})
+	h.waitLive("main")
+	if got := h.Answer(inbound{JID: harnessDM, Text: "signin"}); got != outboundmsg.ChatErrNotSignedIn {
+		t.Errorf("the reply: %q", got)
+	}
+	if msgs := messagesOf(log()); len(msgs) != 1 {
+		t.Errorf("the session was given %+v, want the message and no retry", msgs)
+	}
+}
+
 // TestLiveTurnThatFailsTwiceTellsThePerson: a turn whose retry fails on an
 // API error too tells the person so, instead of leaving them without an
 // answer, and the session takes the next message.
