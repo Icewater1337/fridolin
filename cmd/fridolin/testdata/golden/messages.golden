@@ -74,6 +74,8 @@ chatErrAntigravityLimit
 	⏳ Antigravity's usage limit is reached for now. Try again later.
 chatErrLimit
 	⏳ Claude's usage limit is reached for now. Try again later.
+chatErrBilling
+	💳 Claude's account on the bridge machine has a billing problem. Check its plan or credits, then send your message again.
 chatErrTimeout
 	⌛ That took too long and was stopped. Try again, perhaps with a smaller request.
 chatErrAPI

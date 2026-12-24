@@ -28,6 +28,8 @@ func TestChatErrorText(t *testing.T) {
 		{"stderr stays out of a group", stderr, false, outboundmsg.ChatErrGeneric},
 		{"not logged in", &claudecli.Error{Message: "Invalid API key · Please run /login"}, false, outboundmsg.ChatErrNotSignedIn},
 		{"auth in stderr", errors.New("claude exited: exit status 1 — stderr: Failed to authenticate. API Error: 401"), true, outboundmsg.ChatErrNotSignedIn},
+		{"live turn not signed in", fmt.Errorf("%w (authentication_failed)", claudecli.ErrAPI), true, outboundmsg.ChatErrNotSignedIn},
+		{"live turn billing", fmt.Errorf("%w (billing_error)", claudecli.ErrAPI), false, outboundmsg.ChatErrBilling},
 		{"usage limit", &claudecli.Error{Message: "Claude AI usage limit reached|1760000000"}, false, outboundmsg.ChatErrLimit},
 		{"rate limited", errors.New("API Error: 429 rate_limit_error"), true, outboundmsg.ChatErrLimit},
 		{"deadline", fmt.Errorf("run: %w", context.DeadlineExceeded), false, outboundmsg.ChatErrTimeout},

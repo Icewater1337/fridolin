@@ -103,6 +103,7 @@ const (
 	ChatErrAntigravityLimit       = "⏳ Antigravity's usage limit is reached for now. Try again later."
 	ChatErrNotSignedIn            = "🔑 Claude is not signed in on the bridge machine. Run `claude` there once and log in, then send your message again."
 	ChatErrLimit                  = "⏳ Claude's usage limit is reached for now. Try again later."
+	ChatErrBilling                = "💳 Claude's account on the bridge machine has a billing problem. Check its plan or credits, then send your message again."
 	ChatErrTimeout                = "⌛ That took too long and was stopped. Try again, perhaps with a smaller request."
 	ChatErrAPI                    = "❌ My reply failed because of an error at Claude's API. Send your message again in a moment."
 	ChatErrGeneric                = "❌ Something went wrong — details on the bridge dashboard."
