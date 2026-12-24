@@ -247,6 +247,13 @@ for compatibility.
 
 ### Fixed
 
+- **Large uploads over a slow connection arrive.** An attachment or
+  voice message from the app, or a file uploaded on the Files page, had
+  30 seconds to arrive in full, so an 80 MB recording over mobile data
+  failed with `i/o timeout`. An upload now takes as long as it needs
+  while its bytes keep coming, and is cut off only after 60 seconds
+  without any; the size limits (`max_media_mb`, 1 GiB a request) stay.
+
 - **A live session that lost its sign-in says so.** A live turn that
   ended on `authentication_failed` told the chat to send the message
   again; it now says Claude is not signed in on the bridge machine, and

@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // LoginURL is the address to open, with a login code in the fragment
@@ -120,7 +122,9 @@ func APIGuard(token *Token, requiresToken func() bool, signedIn func(*http.Reque
 // multipart, of at most MaxUploadBody; the app's voice message: audio,
 // of at most maxVoiceBytes; its attachments: multipart, of at most
 // MaxUploadBody), and answers it when it falls
-// short. It reports whether the request may go on.
+// short. It reports whether the request may go on. An upload's body may
+// take longer than the server's ReadTimeout while it keeps arriving
+// (uploadBody).
 func CheckWrite(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
@@ -130,15 +134,15 @@ func CheckWrite(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if r.Method == http.MethodPost && r.URL.Path == UploadPath && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-		r.Body = http.MaxBytesReader(w, r.Body, MaxUploadBody)
+		r.Body = http.MaxBytesReader(w, uploadBody(w, r.Body, uploadIdle), MaxUploadBody)
 		return true
 	}
 	if r.Method == http.MethodPost && r.URL.Path == AttachPath && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-		r.Body = http.MaxBytesReader(w, r.Body, MaxUploadBody)
+		r.Body = http.MaxBytesReader(w, uploadBody(w, r.Body, uploadIdle), MaxUploadBody)
 		return true
 	}
 	if r.Method == http.MethodPost && r.URL.Path == VoicePath && strings.HasPrefix(r.Header.Get("Content-Type"), "audio/") {
-		r.Body = http.MaxBytesReader(w, r.Body, maxVoiceBytes)
+		r.Body = http.MaxBytesReader(w, uploadBody(w, r.Body, uploadIdle), maxVoiceBytes)
 		return true
 	}
 	if r.ContentLength != 0 && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -147,6 +151,30 @@ func CheckWrite(w http.ResponseWriter, r *http.Request) bool {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	return true
+}
+
+// uploadIdle is how long an upload may send nothing before it is cut off.
+const uploadIdle = 60 * time.Second
+
+// uploadBody lifts the server's 30-second ReadTimeout off an upload's body,
+// which on a slow phone connection takes minutes: each read pushes the
+// connection's read deadline to idle from now, so the upload lasts as long
+// as bytes keep arriving and a stalled one is still cut off. Its size limit
+// stays the caller's, and only signed-in requests get here.
+func uploadBody(w http.ResponseWriter, body io.ReadCloser, idle time.Duration) io.ReadCloser {
+	return &progressBody{ReadCloser: body, rc: http.NewResponseController(w), idle: idle}
+}
+
+type progressBody struct {
+	io.ReadCloser
+	rc   *http.ResponseController
+	idle time.Duration
+}
+
+func (b *progressBody) Read(p []byte) (int, error) {
+	// A writer without deadlines (a test's recorder) keeps the server's.
+	_ = b.rc.SetReadDeadline(time.Now().Add(b.idle))
+	return b.ReadCloser.Read(p)
 }
 
 // dashboardCSP is the page's Content-Security-Policy. Its scripts and
