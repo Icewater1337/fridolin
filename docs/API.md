@@ -379,7 +379,10 @@ The Files and Wiki pages' routes (`/api/files/…`, `/api/wiki/…`) and
 
 A request body may be 1 MiB at most; a larger one is refused with `400`.
 Reading a request (headers and body) may take 30 seconds, and an idle
-connection is closed after two minutes.
+connection is closed after two minutes. An upload (`POST
+/api/files/upload`, the app's `POST /api/app/attach` and `POST
+/api/app/voice`) may take as long as it needs while its bytes keep
+arriving; it is cut off after 60 seconds without any.
 
 ## Nodes
 
