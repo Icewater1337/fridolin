@@ -85,15 +85,15 @@ RUN set -eu; \
       amd64) restic_sha=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7; \
              rclone_sha=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31; \
              ls_arch=x86_64; ls_sha=c6bf22d41d4d33a1b7bdcab72babba74f412d20b3404ac4079dd32902c914cb6; \
-             gh_sha=3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270; \
-             cf_sha=55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef; \
+             gh_sha=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e; \
+             cf_sha=0b11d07d65a43a66da5f9a883a8defe8aa5da0d69b4cfcf461601cd32cbf7657; \
              agy_path=linux-x64/cli_linux_x64; \
              agy_sha=83311d3f354567612dc16c1ae2ea9b503d6f6833aa4e138d39aa229da3f3bb99b0e4d7cca0bce4796b0060d6a51d8113eb7449ed5dc0e7900bf217107ea5bff9 ;; \
       arm64) restic_sha=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef; \
              rclone_sha=3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698; \
              ls_arch=arm64; ls_sha=9633042e7586712b44412c8e4326175cb27ffd23f44696a2cea82100685be066; \
-             gh_sha=2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f; \
-             cf_sha=113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373; \
+             gh_sha=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02; \
+             cf_sha=b577984c074b37547753266775915340caf31b43893d26f62093bec172b89ae9; \
              agy_path=linux-arm/cli_linux_arm64; \
              agy_sha=c9b29bba475f63a1a80161ae93ba72b221c7a586d9851e4d0061546704bab66d6b2760b25d716d191724fc7564f3246456ee151e28aa37af48dbcd72bdc6c463 ;; \
       *) echo "unsupported architecture ${TARGETARCH}" >&2; exit 1 ;; \
