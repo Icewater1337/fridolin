@@ -247,6 +247,13 @@ for compatibility.
 
 ### Fixed
 
+- **A live session that lost its sign-in says so.** A live turn that
+  ended on `authentication_failed` told the chat to send the message
+  again; it now says Claude is not signed in on the bridge machine, and
+  `billing_error` says the account has a billing problem. Neither, nor
+  `invalid_request`, is asked once more any longer, since waiting a few
+  seconds does not fix them.
+
 - **The Plaud Sync app builds again.** The quieter notification of the
   release before called a method Android's own notification builder does
   not have (`setSilent`), so every app build failed with only `exit
