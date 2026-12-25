@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Tests for dockerfile-go-version.sh, and holds the core image to a Go
-# release with the standard library's security fixes: 1.26.8 lacked those
-# of 1.26.9 and 1.26.10. Raise MIN_GO when a later release fixes more.
+# release with the standard library's security fixes: 1.26.10 lacked those
+# of 1.26.11 and 1.26.12. Raise MIN_GO when a later release fixes more.
 #
 #   scripts/test-dockerfile-go-version.sh
 #
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-MIN_GO=1.26.10
+MIN_GO=1.26.12
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failed=0
