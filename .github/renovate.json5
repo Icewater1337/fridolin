@@ -114,12 +114,15 @@
       allowedVersions: "<2.0.0",
     },
     // The core image builds the bridge with the go directive's release
-    // (container/Dockerfile); it moves with go.mod, not on its own.
+    // (container/Dockerfile); it moves with go.mod, not on its own. A
+    // regex, not "<1.27": docker versioning cannot read a range, so
+    // Renovate falls back to npm semver, which takes 1.26.11-bookworm for
+    // a prerelease and drops every tag (#1143).
     {
       matchFileNames: ["container/Dockerfile"],
       matchDatasources: ["docker"],
       matchPackageNames: ["golang"],
-      allowedVersions: "<1.27",
+      allowedVersions: "/^1\\.26\\./",
     },
     // Go patch releases carry the standard library's security fixes (1.26.8
     // missed 1.26.9 and 1.26.10): they come on their own, as soon as they
