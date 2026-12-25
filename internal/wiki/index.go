@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/Icewater1337/fridolin/internal/files"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 // The folders of a brain whose Markdown files are its wiki's pages.
@@ -227,11 +229,37 @@ func (m *Manager) forget() {
 	}
 }
 
-var (
-	wikiLinkRE = regexp.MustCompile(`!?\[\[([^\[\]\n|#]*)(?:#[^\[\]\n|]*)?(?:\|[^\[\]\n]*)?\]\]`)
-	mdLinkRE   = regexp.MustCompile(`\]\(([^)\s]+?\.(?i:md|markdown))(?:#[^)\s]*)?(?:\s+"[^"]*")?\)`)
-	h1RE       = regexp.MustCompile(`(?m)^#[ \t]+(.+?)[ \t#]*$`)
-)
+// maxRawLinks bounds the links read from one page.
+const maxRawLinks = 400
+
+// scan reads, from the parsed page, its first heading of level one and the
+// targets of its [[links]] and Markdown links to pages ("md:" and the path),
+// so that what sits in code is neither (#1145).
+func scan(body []byte) (h1 string, raw []string) {
+	r := &renderer{src: body, ids: map[string]int{}}
+	_ = ast.Walk(md.Parser().Parse(text.NewReader(body)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering || len(raw) >= maxRawLinks {
+			return ast.WalkContinue, nil
+		}
+		switch n := n.(type) {
+		case *ast.Heading:
+			if n.Level == 1 && h1 == "" {
+				h1 = strings.TrimSpace(plain(r.children(n)))
+			}
+		case *wikiLink:
+			if t, _, _ := strings.Cut(string(n.Target), "#"); strings.TrimSpace(t) != "" {
+				raw = append(raw, strings.TrimSpace(t))
+			}
+		case *ast.Link:
+			dest, _, _ := strings.Cut(string(n.Destination), "#")
+			if ext := strings.ToLower(path.Ext(dest)); (ext == ".md" || ext == ".markdown") && !strings.Contains(dest, ":") {
+				raw = append(raw, "md:"+dest)
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	return h1, raw
+}
 
 // read reads page p of root, or returns its cached copy when its size and
 // time are the same.
@@ -251,20 +279,9 @@ func (m *Manager) read(root files.Root, osRoot *os.Root, p string, info fs.FileI
 	}
 	mt, body := frontmatter(data)
 	c := &cached{mod: info.ModTime(), size: info.Size(), title: mt.title, tags: mt.tags, text: string(body)}
-	if c.title == "" {
-		if h := h1RE.FindSubmatch(body); h != nil {
-			c.title = strings.TrimSpace(stripInline(string(h[1])))
-		}
-	}
-	for _, l := range wikiLinkRE.FindAllStringSubmatch(c.text, 200) {
-		if t := strings.TrimSpace(l[1]); t != "" {
-			c.raw = append(c.raw, t)
-		}
-	}
-	for _, l := range mdLinkRE.FindAllStringSubmatch(c.text, 200) {
-		if !strings.Contains(l[1], ":") {
-			c.raw = append(c.raw, "md:"+l[1])
-		}
+	h1, raw := scan(body)
+	if c.raw = raw; c.title == "" {
+		c.title = h1
 	}
 	m.files[k] = c
 	return c
