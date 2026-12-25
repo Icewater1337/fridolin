@@ -228,6 +228,27 @@ func TestIndexResolvesLinksAndBacklinks(t *testing.T) {
 	}
 }
 
+// What sits in code is neither the page's title nor a link (#1145).
+func TestIndexSkipsCode(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "wiki/setup.md", "Intro text.\n\n```bash\n# install deps\nnpm ci # [[other]]\n```\n\nSee `[[other]]` and [x](other.md) in code: `[x](other.md)`.\n\n# Real title\n")
+	write(t, dir, "wiki/other.md", "# Other\n")
+	write(t, dir, "wiki/code.md", "# Code\n\n```\n[[other]]\n```\n\n    [x](other.md)\n\n`[[other]]`\n")
+	ix, err := NewManager().Index(files.BrainRoot("main", "Main", dir, true, nil, nil), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pg, _ := ix.Page("wiki/setup.md"); pg.Title != "Real title" {
+		t.Errorf("title %q", pg.Title)
+	}
+	if doc, _ := ix.Render("wiki/setup.md"); doc.Title != "Real title" {
+		t.Errorf("rendered title %q", doc.Title)
+	}
+	if back := ix.Backlinks("wiki/other.md"); len(back) != 1 || back[0].Path != "wiki/setup.md" {
+		t.Errorf("backlinks %v, want only setup.md's link outside code", back)
+	}
+}
+
 func TestIndexForASiteRole(t *testing.T) {
 	root := brainWiki(t)
 	ix, err := NewManager().Index(root, files.Scope{Brains: []string{"main"}, By: "site:sam"})
