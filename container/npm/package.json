@@ -3,8 +3,8 @@
   "private": true,
   "description": "The npm CLIs of the core image (container/Dockerfile), installed with npm ci from package-lock.json",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.351",
-    "@openai/codex": "0.178.0",
-    "@plaud-ai/cli": "0.3.20"
+    "@anthropic-ai/claude-code": "2.1.352",
+    "@openai/codex": "0.179.0",
+    "@plaud-ai/cli": "0.3.21"
   }
 }
