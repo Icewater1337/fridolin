@@ -207,7 +207,7 @@ lint-web: ## ESLint on the dashboard's JS (npx fetches it)
 # @types/node in npx's cache through --typeRoots. Renovate moves the pins
 # through the comments above them.
 # renovate: datasource=npm depName=typescript
-TYPESCRIPT_VERSION := 7.0.2
+TYPESCRIPT_VERSION := 7.1.2
 # renovate: datasource=npm depName=@types/node
 TYPES_NODE_VERSION := 26.6.12
 TSC_NPX ?= $(NPX) --yes -p typescript@$(TYPESCRIPT_VERSION) -p @types/node@$(TYPES_NODE_VERSION)
