@@ -340,16 +340,28 @@ func (ix *index) sync(ctx context.Context) (Stats, error) {
 		return st, err
 	}
 	st.Files = len(srcs)
+	// The history first, in transactions of its own: notes that cite a
+	// message take its class.
+	if i := slices.IndexFunc(srcs, func(s source) bool { return s.kind == "history" }); i >= 0 {
+		s := srcs[i]
+		srcs = slices.Delete(srcs, i, i+1)
+		k, ok := have[s.rel]
+		delete(have, s.rel)
+		if !ok || k.size != s.size || k.mtime != s.mtime {
+			changed, err := ix.syncHistory(ctx, s, k, ok)
+			if err != nil {
+				return st, fmt.Errorf("memory index: %s: %w", s.rel, err)
+			}
+			if changed {
+				st.Changed++
+			}
+		}
+	}
 	tx, err := ix.db.BeginTx(ctx, nil)
 	if err != nil {
 		return st, err
 	}
 	defer tx.Rollback()
-
-	// The history first: notes that cite a message take its class.
-	slices.SortStableFunc(srcs, func(a, b source) int {
-		return boolInt(a.kind != "history") - boolInt(b.kind != "history")
-	})
 	for _, s := range srcs {
 		if err := ctx.Err(); err != nil {
 			return st, err
@@ -359,12 +371,7 @@ func (ix *index) sync(ctx context.Context) (Stats, error) {
 		if ok && k.size == s.size && k.mtime == s.mtime {
 			continue
 		}
-		var changed bool
-		if s.kind == "history" {
-			changed, err = ix.syncHistory(tx, s, k, ok)
-		} else {
-			changed, err = ix.syncFile(tx, s, k, ok)
-		}
+		changed, err := ix.syncFile(tx, s, k, ok)
 		if err != nil {
 			return st, fmt.Errorf("memory index: %s: %w", s.rel, err)
 		}
@@ -382,13 +389,6 @@ func (ix *index) sync(ctx context.Context) (Stats, error) {
 		return st, err
 	}
 	return st, tx.Commit()
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // dropSource removes a source and its chunks.
@@ -542,15 +542,34 @@ func historyAnchor(s string) (string, bool) {
 // compares, to tell an append from a rewrite.
 const tailWindow = 4096
 
+// historyBatch is how many history lines a transaction holds: each batch
+// is committed with the offset it reached, so that a sync cut off by its
+// context resumes there next time instead of starting again. A var, and
+// afterHistoryBatch a hook, so that a test can cut a sync off between
+// batches.
+var (
+	historyBatch      = 1000
+	afterHistoryBatch = func() {}
+)
+
 // syncHistory indexes what was appended to the history since the last
-// sync, or all of it when what came before changed.
-func (ix *index) syncHistory(tx *sql.Tx, s source, k known, had bool) (bool, error) {
+// sync, or all of it when what came before changed. It commits in
+// batches of historyBatch lines.
+func (ix *index) syncHistory(ctx context.Context, s source, k known, had bool) (bool, error) {
+	tx, err := ix.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { tx.Rollback() }()
 	f, err := fsx.OpenInFolder(ix.root, HistoryFile, os.O_RDONLY, 0)
 	if err != nil {
-		if had {
-			return true, dropSource(tx, HistoryFile)
+		if !had {
+			return false, nil
 		}
-		return false, nil
+		if err := dropSource(tx, HistoryFile); err != nil {
+			return false, err
+		}
+		return true, tx.Commit()
 	}
 	defer f.Close()
 	from, lines := int64(0), 0
@@ -570,7 +589,35 @@ func (ix *index) syncHistory(tx *sql.Tx, s source, k known, had bool) (bool, err
 	// Up to the last whole line: one being appended is read next time.
 	r := bufio.NewReaderSize(f, 64<<10)
 	end := from
-	for {
+	// Recorded as read up to end: the size and time are the file's only
+	// once it read all of it, so that a line half written is read next time.
+	save := func() error {
+		h, err := tailHash(f, end)
+		if err != nil {
+			return err
+		}
+		size, mtime := s.size, s.mtime
+		if end != s.size {
+			size, mtime = end, 0
+		}
+		return putSource(tx, HistoryFile, size, mtime, h, lines)
+	}
+	for batch := 0; ; batch++ {
+		if batch > 0 && batch%historyBatch == 0 {
+			if err := save(); err != nil {
+				return false, err
+			}
+			if err := tx.Commit(); err != nil {
+				return false, err
+			}
+			afterHistoryBatch()
+			if err := ctx.Err(); err != nil {
+				return true, err
+			}
+			if tx, err = ix.db.BeginTx(ctx, nil); err != nil {
+				return false, err
+			}
+		}
 		line, err := readLine(r, maxHistoryLine)
 		if errors.Is(err, io.EOF) {
 			break // a line without its newline yet
@@ -589,17 +636,10 @@ func (ix *index) syncHistory(tx *sql.Tx, s source, k known, had bool) (bool, err
 			}
 		}
 	}
-	h, err := tailHash(f, end)
-	if err != nil {
+	if err := save(); err != nil {
 		return false, err
 	}
-	// Recorded as read up to end: the size and time are the file's only
-	// once it read all of it, so that a line half written is read next time.
-	size, mtime := s.size, s.mtime
-	if end != s.size {
-		size, mtime = end, 0
-	}
-	return true, putSource(tx, HistoryFile, size, mtime, h, lines)
+	return true, tx.Commit()
 }
 
 // maxHistoryLine is the longest history line the index reads, as the
