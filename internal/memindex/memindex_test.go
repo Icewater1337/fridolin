@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -360,5 +361,53 @@ func FuzzHistoryChunk(f *testing.F) {
 func TestSelfTest(t *testing.T) {
 	if err := SelfTest(context.Background(), t.TempDir()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A first sync cut off by the caller's context keeps what it read, and
+// the next one resumes from there instead of starting again (#1144).
+func TestCutOffSyncResumes(t *testing.T) {
+	b := testBrain(t)
+	historyBatch = 10
+	t.Cleanup(func() { historyBatch, afterHistoryBatch = 1000, func() {} })
+	const n = 45
+	entries := make([]history.Entry, n)
+	for i := range entries {
+		entries[i] = history.Entry{From: owner, Chat: owner + "@s.whatsapp.net", Type: history.In, ID: strconv.Itoa(i), Text: "plum " + strconv.Itoa(i)}
+	}
+	appendHistory(t, b, entries...)
+	read := func() int {
+		ix, err := open(b, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ix.close()
+		have, err := ix.known()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return have[history.FileName].lines
+	}
+	// Each sync is cut off after its first batch, as a slow first build
+	// runs out of recall's budget.
+	for want := historyBatch; want < n-historyBatch; want += historyBatch {
+		ctx, cancel := context.WithCancel(context.Background())
+		afterHistoryBatch = cancel
+		_, err := Sync(ctx, b)
+		cancel()
+		if err == nil {
+			t.Fatal("the sync was not cut off")
+		}
+		if got := read(); got != want {
+			t.Fatalf("after a cut-off sync %d lines recorded, want %d", got, want)
+		}
+	}
+	afterHistoryBatch = func() {}
+	st, err := Sync(context.Background(), b)
+	if err != nil || st.Chunks != n {
+		t.Fatalf("the last sync: %+v %v, want %d chunks", st, err, n)
+	}
+	if got := read(); got != n {
+		t.Errorf("%d lines recorded, want %d", got, n)
 	}
 }
