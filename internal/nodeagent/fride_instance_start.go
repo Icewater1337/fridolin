@@ -165,12 +165,18 @@ func (a *Agent) ensureInstance(ctx context.Context, o instanceOps, host *FrideHo
 		st.Caches = caches
 	}
 	newTemplate := terr == nil && st.Template != tpl && status != "running"
+	_, native := o.d.(nativeDriver)
 	switch {
 	case status == "" && terr != nil, st.MemoryMB != p.MemoryMB && terr != nil:
 		return st, terr
 	case status == "":
 		fresh()
 		return st, o.make(ctx, st, host)
+	case st.MemoryMB != p.MemoryMB && !newTemplate && native:
+		// Natively the size only counts room: a remake would gain nothing
+		// and wipe the home but the carry (~/.ssh, gh's login, ~/.local; #1157).
+		st.MemoryMB = p.MemoryMB
+		return st, saveFrideInstance(a.Dir, st)
 	case st.MemoryMB != p.MemoryMB || newTemplate:
 		why := fmt.Sprintf("memory %d MB, now %d MB", st.MemoryMB, p.MemoryMB)
 		if st.MemoryMB == p.MemoryMB {

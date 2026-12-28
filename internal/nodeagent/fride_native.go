@@ -159,6 +159,9 @@ func (n nativeDriver) command(ctx context.Context, sandbox string, argv []string
 	var c *exec.Cmd
 	if ctx != nil {
 		c = exec.CommandContext(ctx, "sh", "-c", nativeArgsPrefix+script, "fride-instance")
+		// When ctx ends, the whole script goes, also a git clone that holds
+		// the output pipes after sh is killed, and Run returns (#1156).
+		platform.IsolateProcessGroup(c)
 	} else {
 		c = exec.Command("sh", "-c", nativeArgsPrefix+script, "fride-instance")
 	}
