@@ -247,6 +247,19 @@ for compatibility.
 
 ### Fixed
 
+- **Fridolin no longer goes silent for half an hour when Claude stops
+  answering.** A call to Claude from a [live session](docs/BRAINS.md#live-session)
+  could hang with nothing coming back, and your message then waited for
+  `run_timeout_minutes`. The session now reports what it is at through its
+  hooks (`fridolin live-beat`, and the route `POST /brain/live/beat`): a
+  turn that has waited 4 minutes for Claude with no tool running is given
+  up, you are told in the chat, and a fresh session gets your message once
+  more, on the same node when the brain runs on one, never in the container
+  instead. It is told that the first try may have done part of the work.
+  When that stalls too, the chat is told. Long commands, subagents and
+  questions waiting for you never count. Update the node too: with an older
+  fridolin there, a stalled turn waits as before.
+
 - **Large uploads over a slow connection arrive.** An attachment or
   voice message from the app, or a file uploaded on the Files page, had
   30 seconds to arrive in full, so an 80 MB recording over mobile data

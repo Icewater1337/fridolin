@@ -373,6 +373,7 @@ func (a *BrainAPI) Handler() http.Handler {
 	mux.HandleFunc("GET /brain/live/next", a.brainCall(a.brainLiveNext))
 	mux.HandleFunc("POST /brain/live/turn-end", a.brainCallLimit(maxTurnEndBody, a.brainLiveTurnEnd))
 	mux.HandleFunc("POST /brain/live/guard", a.brainCallLimit(maxTurnEndBody, a.brainLiveGuard))
+	mux.HandleFunc("POST /brain/live/beat", a.brainCall(a.brainLiveBeat))
 	mux.HandleFunc("GET /brain/memory/search", a.brainCall(a.brainMemorySearch))
 	mux.HandleFunc("GET /brain/intents", a.brainCall(a.brainIntents))
 	mux.HandleFunc("POST /brain/intents", a.brainCall(a.brainAddIntent))

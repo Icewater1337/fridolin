@@ -60,6 +60,8 @@ otpCaughtNotice
 	🔐 That looks like the one-time code this chat was asked for, so I kept it out of the conversation: the assistant does not see it.
 workingNotice
 	⏳ Working on it...
+liveStalledNotice
+	🔁 Claude hasn't answered me for a few minutes, so I'm starting over in a fresh session. No need to send your message again.
 questionPrefix
 	❓ Which day?
 chatErrNotSignedIn
@@ -80,6 +82,8 @@ chatErrTimeout
 	⌛ That took too long and was stopped. Try again, perhaps with a smaller request.
 chatErrAPI
 	❌ My reply failed because of an error at Claude's API. Send your message again in a moment.
+chatErrStalled
+	❌ Claude stopped answering, and starting over in a fresh session didn't help. Part of what you asked for may already be done. Send your message again in a few minutes.
 chatErrGeneric
 	❌ Something went wrong — details on the bridge dashboard.
 chatErrSandbox

@@ -53,10 +53,11 @@ import (
 //
 // A session that dies while a turn waits ends that turn in an error, as a
 // run that failed would: the turn may have done something already, so it
-// is not run a second time. A session is started anew after liveTurns
-// turns, liveAge, or once it idled for liveIdle: Claude Code compacts
-// its context itself meanwhile, and a new session is told the chat's
-// history as a one-off run is.
+// is not run a second time. A turn whose call to Claude hangs does start
+// over, in a fresh session that is told so (live_stall.go). A session is
+// started anew after liveTurns turns, liveAge, or once it idled for
+// liveIdle: Claude Code compacts its context itself meanwhile, and a new
+// session is told the chat's history as a one-off run is.
 
 // liveMaxFails is how often the backoff after a session that did not come
 // up doubles. The limits are in waits (liveReady, liveIdle, liveBackoff,
@@ -91,6 +92,9 @@ type liveSession struct {
 	nodeSession string
 	hostNote    string
 	folder      string // the brain's folder, the guard's root
+	// nodeOnly says it may not run here instead when its node cannot take
+	// it: it starts over what a session on the node began.
+	nodeOnly bool
 
 	// For a session that runs here although nodes.brain_hosts names a
 	// node (it fell back): next is a session on the node, ready, that
@@ -120,6 +124,13 @@ type liveSession struct {
 	turns     int
 	started   time.Time
 	idleSince time.Time
+	// What its hooks say it is at (live_stall.go). beats says its fridolin
+	// reports it at all, lastBeat when it last did, zero while no turn is
+	// under way, and tools the turn's tool calls, by id: true for one that
+	// runs, false for one that is over or only waits for a subagent.
+	beats    bool
+	lastBeat time.Time
+	tools    map[string]bool
 }
 
 // liveFailure is how often a brain's session failed to come up, until
@@ -270,7 +281,11 @@ func (h *liveHost) run(r *commandRunner, ctx context.Context, spec brain.RunSpec
 	if s == nil {
 		return claudecli.Result{}, false
 	}
-	return h.turn(ctx, r, s, spec, cb, pol), true
+	res := h.turn(ctx, r, s, spec, cb, pol)
+	if errors.Is(res.Err, claudecli.ErrStalled) {
+		res = h.again(ctx, r, s, spec, cb, pol)
+	}
+	return res, true
 }
 
 // endIfAnswersInChat ends the brain's session when a one-off run is about
@@ -419,6 +434,9 @@ func (h *liveHost) launch(r *commandRunner, spec brain.RunSpec, s *liveSession) 
 			return err
 		}
 		why = err.Error()
+	}
+	if why != "" && s.nodeOnly {
+		return errors.New(why)
 	}
 	if why != "" {
 		log.Printf("brain %s: the live session runs here, not on its node: %s", spec.ID, why)
@@ -648,10 +666,7 @@ func (h *liveHost) turn(ctx context.Context, r *commandRunner, s *liveSession, s
 	// Stopped while the token was minted: nothing is begun, so no message
 	// reaches the session and no Stop hook has a turn to land in.
 	if ctx.Err() != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return claudecli.Result{Err: claudecli.TimedOut(spec.Settings.RunTimeout)}
-		}
-		return claudecli.Result{Err: claudecli.ErrInterrupted}
+		return claudecli.Result{Err: runStopped(ctx, spec)}
 	}
 	answer, err := s.hub.Begin()
 	if err != nil {
@@ -739,15 +754,20 @@ func (h *liveHost) retry(ctx context.Context, s *liveSession, proc liveProcess, 
 // ends as failed, as its StopFailure hook would have it: not every
 // version, nor every error, runs that hook. While the turn works, on a
 // tool call or on a retry of the API, the CLI's spinner keeps redrawing,
-// so only a CLI back at its prompt looks idle.
+// so only a CLI back at its prompt looks idle. A turn that waits for
+// Claude for liveStall ends as stalled, and its session with it.
 func (h *liveHost) await(ctx context.Context, s *liveSession, proc liveProcess, spec brain.RunSpec, answer <-chan claudecli.LiveAnswer) (claudecli.LiveAnswer, error) {
-	var tick <-chan time.Time // nil, which never fires, without liveTurnIdle
-	idle := h.b.waits.liveTurnIdle
-	if idle > 0 {
-		t := time.NewTicker(max(min(idle/6, 10*time.Second), 10*time.Millisecond))
-		defer t.Stop()
-		tick = t.C
+	idle, stall, every := h.b.waits.liveTurnIdle, h.b.waits.liveStall, 10*time.Second
+	for _, limit := range []time.Duration{idle, stall} {
+		if limit > 0 {
+			every = min(every, limit/6)
+		}
 	}
+	tick := time.NewTicker(max(every, 10*time.Millisecond))
+	defer tick.Stop()
+	h.mu.Lock()
+	s.lastBeat = time.Now() // the message was just delivered
+	h.mu.Unlock()
 	screen, since := proc.Screen(), time.Now()
 	for {
 		select {
@@ -755,11 +775,18 @@ func (h *liveHost) await(ctx context.Context, s *liveSession, proc liveProcess, 
 			return a, nil
 		case <-proc.Done():
 			return claudecli.LiveAnswer{}, errors.New("the live session ended before it answered; the next message starts a new one")
-		case <-tick:
+		case <-tick.C:
+			if h.stalled(s) {
+				log.Printf("brain %s: the live session has waited %s for Claude with no tool running: its turn stalled, stopping it", spec.ID, stall)
+				h.mu.Lock()
+				h.stopLocked(s)
+				h.mu.Unlock()
+				return claudecli.LiveAnswer{}, claudecli.ErrStalled
+			}
 			now := proc.Screen()
 			if now != screen {
 				screen, since = now, time.Now()
-			} else if time.Since(since) >= idle && liveShowsAPIError(now) {
+			} else if idle > 0 && time.Since(since) >= idle && liveShowsAPIError(now) {
 				log.Printf("brain %s: the live session shows an API error and has been idle for %s: its turn failed", spec.ID, idle)
 				return claudecli.LiveAnswer{Failed: "shown on the screen"}, nil
 			}
@@ -769,10 +796,7 @@ func (h *liveHost) await(ctx context.Context, s *liveSession, proc liveProcess, 
 			h.mu.Lock()
 			h.stopLocked(s)
 			h.mu.Unlock()
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return claudecli.LiveAnswer{}, claudecli.TimedOut(spec.Settings.RunTimeout)
-			}
-			return claudecli.LiveAnswer{}, claudecli.ErrInterrupted
+			return claudecli.LiveAnswer{}, runStopped(ctx, spec)
 		}
 	}
 }
@@ -864,6 +888,7 @@ func (h *liveHost) end(ctx context.Context, token string, e httpapi.LiveTurnEnd)
 	if s == nil {
 		return apperr.New(apperr.NotFound, "this token is no live session's")
 	}
+	h.turnOver(s, e.Beats)
 	s.hub.Ack(e.Turn)
 	if s.hub.End(claudecli.LiveAnswer{Text: e.Text, Failed: e.Error}) {
 		return nil
@@ -924,15 +949,33 @@ var liveTurnEndHook = []any{map[string]any{"hooks": []any{
 	map[string]any{"type": "command", "command": `"$FRIDOLIN_BIN" live-turn-end`, "timeout": 30},
 }}}
 
+// liveBeatHook tells the bridge what the session is at (liveHost.beat). It
+// runs in the background, where it holds nothing up and cannot refuse a
+// call, and fails without a word: Claude Code would pass what it says on to
+// the model, at each tool call on a node whose older fridolin does not know
+// the command.
+var liveBeatHook = map[string]any{"hooks": []any{
+	map[string]any{"type": "command", "command": `"$FRIDOLIN_BIN" live-beat 2>/dev/null || true`, "async": true, "timeout": 60},
+}}
+
+// liveHooks are the hooks every session has.
+func liveHooks() map[string][]any {
+	beat := []any{liveBeatHook}
+	return map[string][]any{
+		"Stop": liveTurnEndHook, "StopFailure": liveTurnEndHook,
+		"UserPromptSubmit": beat, "PreToolUse": beat, "PostToolBatch": beat, "PreCompact": beat,
+	}
+}
+
 // liveSettings are the session's --settings: what a run's are (the
-// instructions above the folder it does not read), the Stop and
-// StopFailure hooks that bring each turn's end to the bridge, and no warning about the
+// instructions above the folder it does not read), the hooks that bring
+// each turn's end and progress to the bridge, and no warning about the
 // permissions it runs without, which the bridge's setting already chose.
 func liveSettings(dir, home string) string {
 	data, err := json.Marshal(map[string]any{
 		"claudeMdExcludes":                  instructionsAbove(dir, home),
 		"skipDangerousModePermissionPrompt": true,
-		"hooks":                             map[string]any{"Stop": liveTurnEndHook, "StopFailure": liveTurnEndHook},
+		"hooks":                             liveHooks(),
 	})
 	if err != nil {
 		return ""

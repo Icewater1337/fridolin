@@ -3109,6 +3109,13 @@ start.
   reach the core refuses the call. Unless
   `nodes.full_access_skip_approval` is true, as for `node_exec`. A step
   the hook allows still meets the user's own permission rules.
+- **When Claude stops answering.** A turn that has waited 4 minutes for
+  Claude with no tool running is given up, you are told, and a fresh
+  session *on the node* gets the message once more (docs/BRAINS.md, "Live
+  session"). It never moves to the container for that: when the node does
+  not take a fresh session either, the chat is told. This needs the node's
+  fridolin to know `live-beat`: update the node too. With an older one the
+  turn waits for `run_timeout_minutes`, as before.
 - **Audit.** Every command the session runs, and every risky step, is a
   `node_exec` line marked `[brain session, <tool>]`.
 - **Fallback.** While the node cannot take the session (offline, full

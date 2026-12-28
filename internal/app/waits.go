@@ -92,6 +92,12 @@ type waits struct {
 	// error with nothing more written before it counts as failed; 0 waits
 	// for its hook alone.
 	liveTurnIdle time.Duration
+	// liveStall is how long a live session's turn may wait for Claude, with
+	// no tool running, before it counts as stalled and starts over in a
+	// fresh session; 0 never does. Of 27,676 calls on a sound network none
+	// took longer than 236 s to its next hook, and Claude Code tries a
+	// silent call again itself after about 3 minutes.
+	liveStall time.Duration
 	// liveMoveRetry is how long a session that runs here although its node
 	// is named waits before it tries the node again after a start there
 	// failed, doubling up to liveBackoff.
@@ -153,6 +159,7 @@ func defaultWaits() waits {
 		liveMoveRetry:       time.Minute,
 		liveSettle:          3 * time.Second,
 		liveTurnIdle:        3 * time.Minute,
+		liveStall:           4 * time.Minute,
 		liveTurns:           50,
 		liveAge:             12 * time.Hour,
 		errandGather:        20 * time.Second,

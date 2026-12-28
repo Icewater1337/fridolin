@@ -39,7 +39,12 @@ import (
 // --settings instead of Stop, with FRIDOLIN_FAKE_LIVE_FAIL_ERROR as its
 // error (default server_error); FRIDOLIN_FAKE_LIVE_SCREEN_FAIL_ON does the
 // same but runs no hook, only showing "API Error: …" on its screen, as a
-// CLI that does not run StopFailure for that error; FRIDOLIN_FAKE_LIVE_NO_DIALOG=1 never shows the dialog nor waits for the
+// CLI that does not run StopFailure for that error; FRIDOLIN_FAKE_LIVE_STALL_ON makes a call to Claude hang at a message
+// holding that text, unless it is told that it starts over ("*": at every
+// message, also then): no answer, no hook; FRIDOLIN_FAKE_LIVE_TOOL_ON
+// makes a message holding that text run a tool for
+// FRIDOLIN_FAKE_LIVE_TOOL_MS before it answers, with the hooks around it;
+// FRIDOLIN_FAKE_LIVE_NO_DIALOG=1 never shows the dialog nor waits for the
 // key; FRIDOLIN_FAKE_MCP steps play on a message holding #mcp, as in the
 // one-off fake.
 func fakeLive(args []string) {
@@ -141,6 +146,15 @@ func fakeLive(args []string) {
 			}
 			if on := os.Getenv("FRIDOLIN_FAKE_LIVE_HANG_ON"); on != "" && strings.Contains(msg, on) {
 				time.Sleep(time.Minute)
+			}
+			if holds(msg, "FRIDOLIN_FAKE_LIVE_STALL_ON") && (os.Getenv("FRIDOLIN_FAKE_LIVE_STALL_ON") == "*" || !strings.Contains(content, "<second_try>")) {
+				time.Sleep(time.Minute)
+			}
+			if holds(msg, "FRIDOLIN_FAKE_LIVE_TOOL_ON") {
+				runHook(stopHook(args, "PreToolUse"), map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "toolu_1"})
+				d, _ := time.ParseDuration(os.Getenv("FRIDOLIN_FAKE_LIVE_TOOL_MS") + "ms")
+				time.Sleep(d)
+				runHook(stopHook(args, "PostToolBatch"), map[string]any{"hook_event_name": "PostToolBatch", "tool_calls": []any{map[string]any{"tool_name": "Bash", "tool_use_id": "toolu_1"}}})
 			}
 			if ms := os.Getenv("FRIDOLIN_FAKE_SLEEP_MS"); ms != "" {
 				d, _ := time.ParseDuration(ms + "ms")
@@ -245,8 +259,8 @@ func runHook(hook string, input map[string]any) {
 	}
 }
 
-// stopHook is the command of the hook of event (Stop, StopFailure) in the
-// --settings argument.
+// stopHook is the command of the first hook of event (Stop, PreToolUse, …)
+// in the --settings argument.
 func stopHook(args []string, event string) string {
 	i := slices.Index(args, "--settings")
 	if i < 0 || i+1 >= len(args) {

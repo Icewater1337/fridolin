@@ -63,6 +63,7 @@ func TestLiveNodeSettings(t *testing.T) {
 			Hooks   []struct {
 				Command string `json:"command"`
 				Timeout int    `json:"timeout"`
+				Async   bool   `json:"async"`
 			} `json:"hooks"`
 		} `json:"hooks"`
 	}
@@ -79,8 +80,21 @@ func TestLiveNodeSettings(t *testing.T) {
 	if fail := s.Hooks["StopFailure"]; len(fail) != 1 || fail[0].Hooks[0].Command != `"$FRIDOLIN_BIN" live-turn-end` {
 		t.Errorf("StopFailure hook: %+v", fail)
 	}
-	if len(pre) != 1 || pre[0].Matcher != liveGuardTools || pre[0].Hooks[0].Command != `"$FRIDOLIN_BIN" live-guard` || pre[0].Hooks[0].Timeout != liveGuardHookTimeout {
+	if len(pre) != 2 || pre[0].Matcher != liveGuardTools || pre[0].Hooks[0].Command != `"$FRIDOLIN_BIN" live-guard` || pre[0].Hooks[0].Timeout != liveGuardHookTimeout {
 		t.Errorf("PreToolUse hook: %+v", pre)
+	}
+	for _, event := range []string{"UserPromptSubmit", "PreToolUse", "PostToolBatch", "PreCompact"} {
+		hooks := s.Hooks[event]
+		if len(hooks) == 0 {
+			t.Errorf("no %s hook", event)
+			continue
+		}
+		// For every tool, in the background and without a word: a node's
+		// older fridolin that does not know live-beat must not refuse the
+		// call, nor tell the model of it.
+		if beat := hooks[len(hooks)-1]; beat.Matcher != "" || beat.Hooks[0].Command != `"$FRIDOLIN_BIN" live-beat 2>/dev/null || true` || !beat.Hooks[0].Async {
+			t.Errorf("%s hook: %+v", event, beat)
+		}
 	}
 	joined := strings.Join(s.Excludes, "\n")
 	for _, want := range []string{filepath.Join("/Users/you", "CLAUDE.md"), filepath.Join("/", "CLAUDE.md")} {

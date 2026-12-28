@@ -64,6 +64,42 @@ type BrainAPI struct {
 	// (fridolin live-guard): whether it may make a call, which may wait
 	// for the owner's answer.
 	LiveGuard func(ctx context.Context, token string, req LiveGuardRequest) (LiveGuardAnswer, error)
+	// LiveBeat hears what a live session is at (fridolin live-beat).
+	LiveBeat func(token string, beat LiveBeat) error
+}
+
+// LiveBeat is the body of POST /brain/live/beat: what a live session just
+// began or ended, as one of Claude Code's hooks has it, so that the bridge
+// can tell a turn that waits for Claude from one that runs a tool.
+type LiveBeat struct {
+	// Event is the hook's name: UserPromptSubmit, PreToolUse,
+	// PostToolBatch or PreCompact.
+	Event string `json:"event"`
+	// Tool is the tool of a PreToolUse, and IDs its call, or the calls a
+	// PostToolBatch says are over.
+	Tool string   `json:"tool,omitempty"`
+	IDs  []string `json:"ids,omitempty"`
+	// Agent is the subagent it happened in, "" for the session itself.
+	Agent string `json:"agent,omitempty"`
+}
+
+// brainLiveBeat answers POST /brain/live/beat.
+func (a *BrainAPI) brainLiveBeat(w http.ResponseWriter, r *http.Request, _ *brainruntime.Brain) {
+	var req LiveBeat
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Event == "" {
+		WriteErr(w, http.StatusBadRequest, `the body is {"event": "<hook>", "tool": "<tool>", "ids": ["<call>"], "agent": "<subagent>"}`)
+		return
+	}
+	if a.LiveBeat == nil {
+		WriteErr(w, http.StatusNotFound, "no live session")
+		return
+	}
+	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if err := a.LiveBeat(tok, req); err != nil {
+		WriteErr(w, statusFor(apperr.KindOf(err)), err.Error())
+		return
+	}
+	WriteJSON(w, http.StatusOK, OperationResponse{Status: "ok"})
 }
 
 // LiveGuardRequest is the body of POST /brain/live/guard: the tool call as
@@ -115,6 +151,9 @@ type LiveTurnEnd struct {
 	// StopFailure hook names it ("rate_limit", "unknown", …); "" for a
 	// turn that ended with an answer (Stop).
 	Error string `json:"error,omitempty"`
+	// Beats says the fridolin that posts this also has live-beat: one on
+	// a node may be older than the bridge.
+	Beats bool `json:"beats,omitempty"`
 }
 
 // brainLiveNext answers GET /brain/live/next?wait=SECONDS with the next

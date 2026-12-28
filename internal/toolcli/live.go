@@ -108,7 +108,7 @@ func LiveTurnEnd(ctx context.Context, stdin io.Reader, t IO) int {
 	if err != nil {
 		fmt.Fprintf(t.Stderr, "fridolin live-turn-end: reading the transcript: %v\n", err)
 	}
-	body := map[string]string{"text": hook.Text, "turn": turn}
+	body := map[string]any{"text": hook.Text, "turn": turn, "beats": true}
 	if hook.Event == "StopFailure" {
 		body["error"] = cmp.Or(hook.Error, "unknown")
 	}
@@ -118,6 +118,58 @@ func LiveTurnEnd(ctx context.Context, stdin io.Reader, t IO) int {
 		return 1
 	}
 	return 0
+}
+
+// LiveBeat is `fridolin live-beat`, the hook that tells the bridge what a
+// live session is at: a prompt went in, a tool call starts, a batch of them
+// is over. With that the bridge tells a turn that waits for Claude from one
+// that runs a long command. Claude Code runs it in the background, so it
+// takes its time to get through: a start the bridge misses would make a
+// long command look like a call that hangs.
+func LiveBeat(ctx context.Context, stdin io.Reader, t IO) int {
+	var hook struct {
+		Event string `json:"hook_event_name"`
+		Tool  string `json:"tool_name"`
+		ID    string `json:"tool_use_id"`
+		Agent string `json:"agent_id"`
+		Calls []struct {
+			ID string `json:"tool_use_id"`
+		} `json:"tool_calls"`
+	}
+	// A PostToolBatch holds what its tools returned.
+	if err := json.NewDecoder(io.LimitReader(stdin, 64<<20)).Decode(&hook); err != nil {
+		fmt.Fprintf(t.Stderr, "fridolin live-beat: reading the hook's input: %v\n", err)
+		return 1
+	}
+	c, err := BrainClientFor(t)
+	if err != nil {
+		fmt.Fprintf(t.Stderr, "fridolin live-beat: %v\n", err)
+		return 1
+	}
+	c.http.Timeout = 10 * time.Second
+	var ids []string
+	if hook.ID != "" {
+		ids = append(ids, hook.ID)
+	}
+	for _, call := range hook.Calls {
+		ids = append(ids, call.ID)
+	}
+	body := map[string]any{"event": hook.Event, "tool": hook.Tool, "ids": ids, "agent": hook.Agent}
+	for try := range 3 {
+		if try > 0 {
+			select {
+			case <-time.After(time.Second):
+			case <-ctx.Done():
+				return 1
+			}
+		}
+		var out struct{}
+		if err = c.call(ctx, http.MethodPost, "/brain/live/beat", body, &out); err == nil {
+			return 0
+		}
+	}
+	fmt.Fprintf(t.Stderr, "fridolin live-beat: %v\n", err)
+	return 1
 }
 
 // LiveGuard is `fridolin live-guard`, the PreToolUse hook of a live session

@@ -164,6 +164,20 @@ a Claude Code *channel*.
   next message runs as a one-off while a new session starts. A session that
   dies in the middle of a turn ends that message in an error, as a failed run
   would, and is not run again: it may have done something already.
+- **When Claude stops answering.** A call to Claude can hang: it went out,
+  and nothing comes back, as on a network that drops connections that stay
+  quiet for a few seconds. Claude Code then waits and retries for many
+  minutes without a word. The session's hooks (`fridolin live-beat`) tell
+  the bridge when a message goes in, a tool starts and a batch of tools is
+  over; a turn that has waited 4 minutes for Claude with no tool running
+  counts as stalled. The bridge then stops the session, tells you so in the
+  chat, starts a fresh session where the stalled one ran (on its
+  [node](NODES.md#the-brain-on-its-node), never in the container instead)
+  and gives it your message once more, with the chat's history and the word
+  that the first try may have done part of the work, so that it checks
+  before it does anything twice. When that stalls too, or no fresh session
+  comes up in two tries, the chat is told. A long command, a subagent at
+  work and a question that waits for you are tools, and never count.
 - **A turn that ends on an API error** (a stream that stalled, an
   overloaded API) ends at once, not at `run_timeout_minutes`: the
   session's `StopFailure` hook (the same `fridolin live-turn-end`) tells
