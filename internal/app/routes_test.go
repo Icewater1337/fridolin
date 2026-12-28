@@ -113,6 +113,7 @@ var routeInventory = []httpRoute{
 	{"GET", "/brain/live/next", classBrainRun, ""},
 	{"POST", "/brain/live/turn-end", classBrainRun, ""},
 	{"POST", "/brain/live/guard", classBrainRun, ""},
+	{"POST", "/brain/live/beat", classBrainRun, ""},
 	{"GET", "/brain/memory/search", classBrainRun, ""},
 	{"GET", "/brain/intents", classBrainRun, ""},
 	{"POST", "/brain/intents", classBrainRun, ""},

@@ -241,7 +241,7 @@ wait for the owner's answer up to their `wait_seconds` (at most 600), then
 answer `pending` with the approval's id. Every call is a `tool_call` line
 of the audit log, its arguments left out.
 
-A brain with a [live session](BRAINS.md#live-session) also uses two routes
+A brain with a [live session](BRAINS.md#live-session) also uses three routes
 with the session's token: `GET /brain/live/next?wait=SECONDS` (at most 60)
 answers the next message for the session as `{"content": "…", "meta": {…}}`,
 or `204` when none came in time (`fridolin mcp --live` passes it on as a
@@ -252,8 +252,14 @@ and the `turn` meta of the last message its model read (its Stop hook,
 `turn`, and otherwise goes to the chat as what the session said after its turn.
 From its StopFailure hook the body also has `"error": "…"`, the API error
 the turn ended on (`server_error`, `rate_limit`, `unknown`, …): the turn
-then failed, and the bridge asks the session once more.
-Both answer `404` for a token that is no live
+then failed, and the bridge asks the session once more. `"beats": true` says
+that the `fridolin` which posts it has `live-beat` too: `POST /brain/live/beat`
+takes `{"event": "…", "tool": "…", "ids": ["…"], "agent": "…"}`, what the
+session just began or ended, from its UserPromptSubmit, PreToolUse,
+PostToolBatch and PreCompact hooks (the tool, the ids of the tool calls and the
+subagent, where there are any), which is how the bridge notices a call to
+Claude that hangs.
+All answer `404` for a token that is no live
 session's.
 
 | Status | When |

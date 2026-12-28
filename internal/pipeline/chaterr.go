@@ -29,6 +29,9 @@ func ChatErrorText(err error, inDM bool) string {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, claudecli.ErrTimedOut) {
 		return outboundmsg.ChatErrTimeout
 	}
+	if errors.Is(err, claudecli.ErrStalled) {
+		return outboundmsg.ChatErrStalled
+	}
 	text := strings.ToLower(err.Error())
 	var ce *claudecli.Error
 	fromCLI := errors.As(err, &ce)

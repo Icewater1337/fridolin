@@ -30,3 +30,11 @@ func liveGuardCmd() int {
 	defer stop()
 	return toolcli.LiveGuard(ctx, os.Stdin, processToolIO())
 }
+
+// liveBeatCmd is `fridolin live-beat`, the hook that tells the bridge what
+// a brain's live session is at.
+func liveBeatCmd() int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return toolcli.LiveBeat(ctx, os.Stdin, processToolIO())
+}

@@ -152,6 +152,8 @@ func Main() {
 		os.Exit(liveTurnEndCmd())
 	case "live-guard":
 		os.Exit(liveGuardCmd())
+	case "live-beat":
+		os.Exit(liveBeatCmd())
 	case "mcp-site":
 		mcpSiteCmd()
 	case "service":

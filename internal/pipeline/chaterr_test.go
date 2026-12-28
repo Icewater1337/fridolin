@@ -37,6 +37,7 @@ func TestChatErrorText(t *testing.T) {
 		{"run_timeout_minutes", claudecli.TimedOut(30 * time.Minute), false, outboundmsg.ChatErrTimeout},
 		// By the error, not by a word its text happens to hold.
 		{"run timeout in other words", fmt.Errorf("%w after 90s", claudecli.ErrTimedOut), true, outboundmsg.ChatErrTimeout},
+		{"live turn stalled twice", fmt.Errorf("%w, and a fresh session did not come up (claude's API timed out)", claudecli.ErrStalled), true, outboundmsg.ChatErrStalled},
 		{"sandbox", brain.ErrSandboxUnavailable, false, "❌ The sandbox could not be set up, so this message was not run (details in the bridge log)."},
 		{"the CLI's own words in a DM", &claudecli.Error{Message: "Credit balance is too low"}, true, "❌ Claude: Credit balance is too low"},
 		{"but not in a group", &claudecli.Error{Message: "Credit balance is too low"}, false, outboundmsg.ChatErrGeneric},

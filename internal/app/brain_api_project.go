@@ -32,6 +32,7 @@ func (b *App) brainAPIHandler() http.Handler {
 		LiveNext:       b.live.next,
 		LiveEnd:        b.live.end,
 		LiveGuard:      b.live.guard,
+		LiveBeat:       b.live.beat,
 		Memory:         brainMemory{b},
 	}).Handler()
 }

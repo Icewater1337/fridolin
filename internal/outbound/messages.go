@@ -92,6 +92,10 @@ const (
 	QuestionPrefix = "❓ "
 )
 
+// LiveStalledNotice tells the owner that the call to Claude their message
+// waits on hangs, and that it starts over (liveHost.again).
+const LiveStalledNotice = "🔁 Claude hasn't answered me for a few minutes, so I'm starting over in a fresh session. No need to send your message again."
+
 // What a chat is told about a run that failed (see chatErrorText). The
 // error itself goes to the log and the dashboard: wrapped, it can hold the
 // CLI's stderr, with local paths and sandbox denials, and in a group every
@@ -106,6 +110,7 @@ const (
 	ChatErrBilling                = "💳 Claude's account on the bridge machine has a billing problem. Check its plan or credits, then send your message again."
 	ChatErrTimeout                = "⌛ That took too long and was stopped. Try again, perhaps with a smaller request."
 	ChatErrAPI                    = "❌ My reply failed because of an error at Claude's API. Send your message again in a moment."
+	ChatErrStalled                = "❌ Claude stopped answering, and starting over in a fresh session didn't help. Part of what you asked for may already be done. Send your message again in a few minutes."
 	ChatErrGeneric                = "❌ Something went wrong — details on the bridge dashboard."
 )
 

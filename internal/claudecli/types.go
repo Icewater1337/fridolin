@@ -72,4 +72,7 @@ var (
 	// ErrAPI is a live session's turn that ended on an error of Claude's
 	// API instead of an answer.
 	ErrAPI = errors.New("the reply ended on an API error")
+	// ErrStalled is a live session's turn whose call to Claude got no
+	// answer for minutes.
+	ErrStalled = errors.New("no answer from Claude for minutes")
 )

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,7 +31,10 @@ func liveEnv(t *testing.T, url string) IO {
 
 // The Stop hook posts the turn's last text with the session's token.
 func TestLiveTurnEndPostsTheAnswer(t *testing.T) {
-	var got struct{ Text, Turn, Error string }
+	var got struct {
+		Text, Turn, Error string
+		Beats             bool
+	}
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/brain/live/turn-end" {
@@ -55,7 +59,7 @@ func TestLiveTurnEndPostsTheAnswer(t *testing.T) {
 		if code := LiveTurnEnd(context.Background(), strings.NewReader(hook), liveEnv(t, srv.URL)); code != 0 {
 			t.Fatalf("exit %d", code)
 		}
-		if got.Text != "Tuesday at 3 works." || got.Turn != "4" || auth != "Bearer tok" {
+		if got.Text != "Tuesday at 3 works." || got.Turn != "4" || auth != "Bearer tok" || !got.Beats {
 			t.Errorf("posted %+v with %q", got, auth)
 		}
 	})
@@ -90,6 +94,55 @@ func TestLiveTurnEndPostsTheAnswer(t *testing.T) {
 			t.Error("exit 0 with no bridge to tell")
 		}
 	})
+}
+
+// live-beat posts what the hook says, and tries again when the bridge does
+// not take it at once: a tool call it never hears of looks like a hang.
+func TestLiveBeatPostsWhatTheSessionIsAt(t *testing.T) {
+	type beat struct {
+		Event, Tool, Agent string
+		IDs                []string
+	}
+	var got beat
+	var calls atomic.Int32
+	fails := int32(0)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/brain/live/beat" || r.Header.Get("Authorization") != "Bearer tok" {
+			http.NotFound(w, r)
+			return
+		}
+		if calls.Add(1) <= fails {
+			http.Error(w, `{"error":"busy"}`, http.StatusServiceUnavailable)
+			return
+		}
+		got = beat{}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		name, hook string
+		fails      int32
+		want       beat
+	}{
+		{"prompt", `{"hook_event_name":"UserPromptSubmit","prompt":"hi"}`, 0, beat{Event: "UserPromptSubmit"}},
+		{"tool", `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1","agent_id":"a1","tool_input":{"command":"ls"}}`, 0, beat{Event: "PreToolUse", Tool: "Bash", Agent: "a1", IDs: []string{"t1"}}},
+		{"batch, at the second try", `{"hook_event_name":"PostToolBatch","tool_calls":[{"tool_use_id":"t1","tool_response":"x"},{"tool_use_id":"t2"}]}`, 1, beat{Event: "PostToolBatch", IDs: []string{"t1", "t2"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls.Store(0)
+			fails = tc.fails
+			if code := LiveBeat(context.Background(), strings.NewReader(tc.hook), liveEnv(t, srv.URL)); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("posted %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+	if code := LiveBeat(context.Background(), strings.NewReader("nonsense"), liveEnv(t, srv.URL)); code == 0 {
+		t.Error("exit 0 for input that is no hook's")
+	}
 }
 
 // pumpLive turns the bridge's events into channel notifications, asks

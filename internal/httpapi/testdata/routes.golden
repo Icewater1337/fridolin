@@ -167,6 +167,7 @@ POST /brain/gmail/messages/{id}/labels
 POST /brain/gmail/messages/{id}/trash
 POST /brain/gmail/send
 POST /brain/intents
+POST /brain/live/beat
 POST /brain/live/guard
 POST /brain/live/turn-end
 POST /brain/mcp/call
