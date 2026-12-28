@@ -210,3 +210,27 @@ func TestNativeArgumentsAreData(t *testing.T) {
 		t.Fatal("an argument ran as a command")
 	}
 }
+
+// Natively a size change only records the size: the home keeps what is
+// outside the carry, such as ~/.ssh (#1157).
+func TestNativeSizeChangeKeepsTheHome(t *testing.T) {
+	n, dir := nativeFixture(t)
+	if err := saveFrideInstance(dir, &FrideInstanceState{Name: "a", Sandbox: "fride-a", MemoryMB: 3072, Template: "native", Port: 17999, WebhookPort: 17998}); err != nil {
+		t.Fatal(err)
+	}
+	_, home, _ := n.home("fride-a")
+	kept := filepath.Join(home, ".ssh", "known_hosts")
+	writeTestFile(t, kept, "github.com ssh-ed25519 AAAA")
+	a := &Agent{Dir: dir, Logf: func(string, ...any) {}}
+	o := instanceOps{dir: dir, d: n, out: &bytes.Buffer{}}
+	st, err := a.ensureInstance(context.Background(), o, &FrideHostState{Native: true, FrideBin: n.fride}, nodeproto.FrideInstanceStartParams{Name: "a", MemoryMB: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(kept); err != nil || string(got) != "github.com ssh-ed25519 AAAA" {
+		t.Fatalf("the size change took ~/.ssh: %v %q", err, got)
+	}
+	if saved, _ := loadFrideInstance(dir, "a"); st.MemoryMB != 4096 || saved.MemoryMB != 4096 {
+		t.Fatalf("size not recorded: %d, saved %+v", st.MemoryMB, saved)
+	}
+}
