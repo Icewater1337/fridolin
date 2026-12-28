@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -232,5 +234,52 @@ func TestNativeSizeChangeKeepsTheHome(t *testing.T) {
 	}
 	if saved, _ := loadFrideInstance(dir, "a"); st.MemoryMB != 4096 || saved.MemoryMB != 4096 {
 		t.Fatalf("size not recorded: %d, saved %+v", st.MemoryMB, saved)
+	}
+}
+
+// A clone that stalls ends with its context, git and all, though git
+// holds the script's output once sh is killed (#1156).
+func TestNativeScriptEndsWithItsContext(t *testing.T) {
+	n, _ := nativeFixture(t)
+	// A server that takes the connection and never answers.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conns []net.Conn
+	var mu sync.Mutex
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, c)
+			mu.Unlock()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = l.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := n.run(ctx, nil, nil, append([]string{"exec", "fride-a"}, frideInstanceScript(frideInstanceClone, "http://"+l.Addr().String()+"/x.git", "x")...)...)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("the stalled clone succeeded")
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the clone outlived its context by 14 s")
 	}
 }
