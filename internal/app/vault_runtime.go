@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/fsx"
 	"github.com/Icewater1337/fridolin/internal/manifest"
+	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/platform"
 	"github.com/Icewater1337/fridolin/internal/snapshot"
 	"github.com/Icewater1337/fridolin/internal/vault"
@@ -210,6 +212,8 @@ type vaultService struct {
 	// usage counts the B2 transactions of the cold tier, restic and
 	// Litestream; nil counts nothing.
 	usage *cloud.Usage
+	// tell sends the owner the vault's news; nil tells nobody.
+	tell func(text string)
 	// targets are the node targets, whose state Status shows too; nil
 	// for none.
 	targets *targetService
@@ -227,6 +231,9 @@ type vaultService struct {
 	settings config.VaultConfig
 	status   vaultStatus
 	job      string
+	// toldUnreadable are the brain folders the owner was told about since
+	// their backup settings could last be read (tellUnreadable).
+	toldUnreadable map[string]bool
 }
 
 // vaultRun is one start of the vault, until a stop or a settings change.
@@ -376,6 +383,42 @@ func (s *vaultService) noteSkipped(prev *vaultLayout, l vaultLayout) {
 	s.status.Snapshots.SkippedBrains = skipped
 	if s.status.Enabled {
 		s.saveLocked()
+	}
+}
+
+// tellOwner tells the owner text, when somebody listens.
+func (s *vaultService) tellOwner(text string) {
+	if s.tell != nil {
+		s.tell(text)
+	}
+}
+
+// tellUnreadable tells the owner, once each, of the brain folders a
+// snapshot just left out because their backup settings cannot be read: to
+// look at, nothing else is wrong with the brain, which runs on with its
+// approved manifest while its folder has no new backup.
+func (s *vaultService) tellUnreadable() {
+	var texts []string
+	l := s.currentLayout()
+	s.mu.Lock()
+	for _, dir := range slices.Sorted(maps.Keys(l.backups)) {
+		b := l.backups[dir]
+		if !b.Unreadable {
+			delete(s.toldUnreadable, dir)
+			continue
+		}
+		if s.toldUnreadable[dir] {
+			continue
+		}
+		if s.toldUnreadable == nil {
+			s.toldUnreadable = map[string]bool{}
+		}
+		s.toldUnreadable[dir] = true
+		texts = append(texts, outboundmsg.BrainNotBackedUp(b.ID, b.Skip))
+	}
+	s.mu.Unlock()
+	for _, text := range texts {
+		s.tellOwner(text)
 	}
 }
 

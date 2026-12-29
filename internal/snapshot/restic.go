@@ -460,6 +460,44 @@ func (r *Restic) Copy(ctx context.Context, from *Restic) error {
 	return err
 }
 
+// FilesGone lists the files of snapshot from that snapshot to does not have
+// at their path. One that moved is listed, one that changed is not.
+func (r *Restic) FilesGone(ctx context.Context, from, to string) ([]string, error) {
+	for _, id := range []string{from, to} {
+		if id == "" || strings.HasPrefix(id, "-") {
+			return nil, fmt.Errorf("snapshot: invalid snapshot id %q", id)
+		}
+	}
+	var gone []string
+	var done bool
+	_, err := r.exec(ctx, r.newRun("diff", "--json", from, to), func(line []byte) {
+		var msg struct {
+			MessageType string `json:"message_type"`
+			Path        string `json:"path"`
+			Modifier    string `json:"modifier"`
+		}
+		if json.Unmarshal(line, &msg) != nil {
+			return
+		}
+		switch msg.MessageType {
+		case "change":
+			// A folder's path ends in a slash.
+			if msg.Modifier == "-" && !strings.HasSuffix(msg.Path, "/") {
+				gone = append(gone, msg.Path)
+			}
+		case "statistics": // the last line
+			done = true
+		}
+	})
+	if err == nil && !done {
+		err = errors.New("snapshot: restic diff ended without its statistics")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return gone, nil
+}
+
 // Lock is one lock in a restic repository: which restic run on which
 // host holds it, and since when (restic refreshes the time of a lock
 // every few minutes while its run lasts).

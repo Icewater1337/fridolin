@@ -212,6 +212,33 @@ func orDefault(a, b []string) []string {
 	return b
 }
 
+func TestResticFilesGone(t *testing.T) {
+	f := newFake(t)
+	r := &Restic{Binary: f.bin, Repo: "/repo"}
+	f.set("stdout", `{"message_type":"change","path":"/dir/","modifier":"-"}
+{"message_type":"change","path":"/dir/a","modifier":"-"}
+{"message_type":"change","path":"/b","modifier":"-"}
+{"message_type":"change","path":"/c","modifier":"M"}
+{"message_type":"change","path":"/d","modifier":"+"}
+{"message_type":"statistics","changed_files":1,"added":{"files":1},"removed":{"files":2,"dirs":1}}
+`)
+	if gone, err := r.FilesGone(context.Background(), "aa", "bb"); err != nil || !slices.Equal(gone, []string{"/dir/a", "/b"}) {
+		t.Errorf("FilesGone = %q, %v", gone, err)
+	}
+	if got := f.args(); !slices.Equal(got[len(got)-4:], []string{"diff", "--json", "aa", "bb"}) {
+		t.Errorf("args = %q", got)
+	}
+	for _, id := range []string{"", "--repo=x"} {
+		if _, err := r.FilesGone(context.Background(), id, "bb"); err == nil {
+			t.Errorf("took snapshot id %q", id)
+		}
+	}
+	f.set("stdout", `{"message_type":"change","path":"/b","modifier":"-"}`)
+	if gone, err := r.FilesGone(context.Background(), "aa", "bb"); err == nil {
+		t.Errorf("an answer without its statistics is cut short, not %q", gone)
+	}
+}
+
 func TestResticCacheDirAndRefusals(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

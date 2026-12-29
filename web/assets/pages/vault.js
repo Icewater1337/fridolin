@@ -324,7 +324,7 @@ export default /** @satisfies {PageModule} */ ({
       return callout('warn', 'Pruning is on hold',
         h('p', `${what} `, mono(hold.snapshot || ''), ` holds ${plural(hold.files || 0, 'file')}, down from ${hold.prev_files || 0} in the one before`,
           hold.since ? [' (held ', timeAgo(hold.since), ')'] : null,
-          '. Older snapshots are kept until you allow pruning, so nothing deleted by mistake is lost.'),
+          `. Older snapshots are kept until ${(hold.lost || []).length ? 'the files are back or ' : ''}you allow pruning, so nothing deleted by mistake is lost.`),
         h('div.actions', btn('Allow pruning…', {
           icon: 'trash', disabled: running,
           onClick: async () => {

@@ -81,6 +81,18 @@ func (b *App) hostFileReplaced(paths []string) {
 	}
 }
 
+// vaultNews tells the owner what is wrong with the vault's backups, which
+// nobody sees who does not open the Vault page.
+func (b *App) vaultNews(text string) {
+	target := ownerChat(b.cfgs.Get())
+	if target == "" {
+		return
+	}
+	if err := b.notifyOwner(context.Background(), target, store.Update{Kind: updateBridge, Source: "backups", Text: text, Alert: true}); err != nil {
+		log.Printf("vault: telling the owner about the backups: %v", err)
+	}
+}
+
 // brainMgrGet is b.brainMgr.Get, or nil before the brains are loaded.
 func (b *App) brainMgrGet(id string) *brain.Brain {
 	if b.brainMgr == nil {
