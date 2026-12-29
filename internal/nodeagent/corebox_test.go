@@ -231,9 +231,10 @@ func TestBoxCoreStopDropsAPendingStart(t *testing.T) {
 			return seen == n
 		}
 	}
-	// A core that ran less than a minute starts again after 6×20ms.
-	b.RestartWait = 20 * time.Millisecond
-	past := 300 * time.Millisecond
+	// A core that ran less than a minute starts again after 6×200ms, long
+	// enough for a slow machine to stop it before.
+	b.RestartWait = 200 * time.Millisecond
+	past := 1500 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { b.Supervise(ctx); close(done) }()

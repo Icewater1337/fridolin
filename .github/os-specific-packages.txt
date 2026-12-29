@@ -19,6 +19,7 @@ darwin internal/nodeagent     # launchd, exec and PATH lookup of the node agent
 darwin internal/cli           # fridolin core / node / service on the host
 darwin internal/sandbox       # the sandbox-exec profiles
 darwin internal/site          # the site process under sandbox-exec
+darwin internal/gitrepo       # Apple's git, with its own sh and hooks
 darwin internal/fsx           # case-insensitive and symlinked paths
 darwin internal/version
 # The bridge's runtime is too big to run whole on every pull request: its
@@ -46,6 +47,7 @@ windows internal/apperr
 windows internal/archtest
 windows internal/chat
 windows internal/devchat
+windows internal/gitrepo       # git for Windows, its sh and paths in the push hook
 windows internal/google
 windows internal/history
 windows internal/hostsecrets
