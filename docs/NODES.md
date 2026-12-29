@@ -2819,7 +2819,7 @@ target, gone with a revocation). A folder must lie under a lent root.
 | `fs.browse` | the names of the folders in a folder under a lent root (hidden ones on request), and whether it holds a restic repository; never a file, never content |
 | `backup.info` | whether a backup folder exists and holds a repository, its size and the space left |
 | `backup.create` | make a backup folder and restic's subfolders |
-| `backup.stat`, `backup.list`, `backup.read`, `backup.write`, `backup.delete` | restic's files in an approved folder, by restic's own names only (`config`, or `data`, `keys`, `locks`, `snapshots`, `index` with a 64-digit hex name), in chunks of up to 8 MiB; a write lands in `.fridolin-uploads/` and appears under its name only after its size and SHA-256 check out, never replacing a file with other content; `config` is never deleted |
+| `backup.stat`, `backup.list`, `backup.read`, `backup.write`, `backup.delete` | restic's files in an approved folder, by restic's own names only (`config`, or `data`, `keys`, `locks`, `snapshots`, `index` with a 64-digit hex name), in chunks of up to 8 MiB, of which the core writes 512 KiB at a time for slow lines; a write lands in `.fridolin-uploads/` and appears under its name only after its size and SHA-256 check out, never replacing a file with other content; `config` is never deleted |
 
 The node never runs restic and never sees a repository's password: the
 core runs restic and sends restic's encrypted files. The repository
@@ -2853,8 +2853,8 @@ core looks for `node-binaries` beside its own binary, so for the service
 or name the folder in `$FRIDOLIN_NODE_BINARIES`). Builds of another version than the core's are
 not sent.
 
-**What the node checks.** The core streams the binary in chunks of up to
-8 MiB and signs `(version, os, arch, sha256)` with its update key
+**What the node checks.** The core streams the binary in chunks of
+512 KiB and signs `(version, os, arch, sha256)` with its update key
 (`nodes/update.key` on the core, an ed25519 key made the first time a
 node connects). The node pins the core's public key when it joins
 (`core.pub` in its state folder); a node that joined before keeps the key

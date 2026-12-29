@@ -24,6 +24,7 @@ import (
 
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/nodes"
+	"github.com/Icewater1337/fridolin/internal/testutil"
 )
 
 // fakeBinary is what a test's "fridolin" of version v holds: the update
@@ -70,6 +71,22 @@ func writeBinaries(t *testing.T, version string, content []byte) string {
 
 func startCoreWith(t *testing.T, o nodes.Options) *core {
 	t.Helper()
+	return startCoreOver(t, o, func(ln net.Listener) net.Listener { return ln })
+}
+
+// startSlowCore is a core whose line to its nodes is one of 2 Mbit/s,
+// where the real time limit of 15 seconds holds, with both five times as
+// fast.
+func startSlowCore(t *testing.T, o nodes.Options) *core {
+	t.Helper()
+	const faster = 5
+	o.WriteTimeout = 15 * time.Second / faster
+	return startCoreOver(t, o, func(ln net.Listener) net.Listener { return testutil.SlowLine(ln, faster*2_000_000/8) })
+}
+
+// startCoreOver is startCoreWith over a line made of its listener.
+func startCoreOver(t *testing.T, o nodes.Options, line func(net.Listener) net.Listener) *core {
+	t.Helper()
 	if o.Dir == "" {
 		o.Dir = t.TempDir()
 	}
@@ -82,7 +99,7 @@ func startCoreWith(t *testing.T, o nodes.Options) *core {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Serve(ln); err != nil {
+	if err := svc.Serve(line(ln)); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.Stop)
@@ -254,6 +271,39 @@ func TestUpdateEndToEnd(t *testing.T) {
 	}
 	if err := c.svc.Update(ctx, id, nodes.UpdateOptions{}); !errors.Is(err, nodes.ErrUpdate) {
 		t.Fatalf("updating a node that runs the core's version: %v", err)
+	}
+}
+
+// A slow line carries an update: none of it is a message so long that the
+// node loses its connection.
+func TestUpdateOverASlowLine(t *testing.T) {
+	t.Parallel()
+	const vA, vB = "v1.0.0", "v1.1.0"
+	big := make([]byte, 4<<20)
+	_, _ = rand.Read(big)
+	content := append(fakeBinary(vB), big...)
+	c := startSlowCore(t, nodes.Options{Version: vB, BinariesDir: writeBinaries(t, vB, content)})
+	n := newUpdNode(t, c, vA)
+	n.tweak = func(a *Agent) {
+		a.CheckBinary = func(_ context.Context, path, _ string) error {
+			if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, content) {
+				return fmt.Errorf("%s is not what the core sent (%v)", path, err)
+			}
+			return nil
+		}
+	}
+	a := n.start()
+	id := a.ID()
+	approveUpd(t, c, id)
+	// Not Online: the connection that joined may still count.
+	waitFor(t, "the approval", func() bool { return a.State().Approved.Update != nil })
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := c.svc.Update(ctx, id, nodes.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := n.installedVersion(); got != vB {
+		t.Fatalf("the binary in place is %s, want %s", got, vB)
 	}
 }
 

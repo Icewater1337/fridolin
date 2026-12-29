@@ -142,7 +142,8 @@ var FrideMethods = []string{
 }
 
 // FrideChunkBytes is the most one fride.read returns and one fride.write
-// takes: a bundle travels in chunks, each inside one message.
+// takes: a bundle travels in chunks, each inside one message. The core
+// writes SendPiece at a time.
 const FrideChunkBytes = 8 << 20
 
 // FrideTaskParams hands FrIDE's inbox a message.

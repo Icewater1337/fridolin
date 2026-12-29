@@ -236,7 +236,7 @@ func TestSendInPartsFailsOnAReadError(t *testing.T) {
 		})
 		return parts, there, err
 	}
-	chunk := nodeproto.MaxBrainFileChunk
+	chunk := nodeproto.SendPiece
 	parts, there, err := copyOf(bytes.NewReader(make([]byte, chunk+5)))
 	if err != nil || there != "/inbox/f" || !slices.Equal(parts, []sent{{chunk, false}, {5, true}}) {
 		t.Errorf("a whole file: %v %q %v", parts, there, err)

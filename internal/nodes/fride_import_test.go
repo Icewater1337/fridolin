@@ -94,7 +94,7 @@ func fakeFrideNode(t *testing.T, onWrite func(n int) *nodeproto.Error) (*Service
 // An import that fails after the node staged its first chunk drops the
 // staged copy, whatever ended it (#502).
 func TestFrideImportDropsTheStagedCopyWhenItFails(t *testing.T) {
-	big := bytes.Repeat([]byte{1}, 2*nodeproto.FrideChunkBytes+1)
+	big := bytes.Repeat([]byte{1}, 2*nodeproto.SendPiece+1)
 	for _, tc := range []struct {
 		name string
 		src  func(cancel context.CancelFunc) io.Reader
@@ -108,7 +108,7 @@ func TestFrideImportDropsTheStagedCopyWhenItFails(t *testing.T) {
 				return nil
 			}},
 		{"a source that fails part-way", func(context.CancelFunc) io.Reader {
-			return io.MultiReader(bytes.NewReader(big[:nodeproto.FrideChunkBytes]), errReader{})
+			return io.MultiReader(bytes.NewReader(big[:nodeproto.SendPiece]), errReader{})
 		}, func(int, context.CancelFunc) *nodeproto.Error { return nil }},
 		{"a context cancelled part-way", func(context.CancelFunc) io.Reader { return bytes.NewReader(big) },
 			func(n int, cancel context.CancelFunc) *nodeproto.Error {

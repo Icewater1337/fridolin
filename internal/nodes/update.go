@@ -355,8 +355,8 @@ func (s *Service) prepareUpdate(id string, o UpdateOptions) (*Node, Binary, stri
 }
 
 func init() {
-	// A chunk of 8 MiB over a slow link; unpacking, checking and trying
-	// the new binary on the node.
+	// A chunk over a slow link; unpacking, checking and trying the new
+	// binary on the node.
 	slowCalls[nodeproto.MethodUpdateWrite] = 5 * time.Minute
 	slowCalls[nodeproto.MethodUpdateApply] = 3 * time.Minute
 }
@@ -453,7 +453,7 @@ func (s *Service) sendFile(ctx context.Context, id, method, path string) (nodepr
 	}
 	defer f.Close()
 	h := sha256.New()
-	buf := make([]byte, nodeproto.FrideChunkBytes)
+	buf := make([]byte, nodeproto.SendPiece)
 	for {
 		k, rerr := io.ReadFull(f, buf)
 		if k > 0 || tr.ID == "" {

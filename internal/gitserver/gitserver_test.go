@@ -25,6 +25,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/nodeagent"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/nodes"
+	"github.com/Icewater1337/fridolin/internal/testutil"
 )
 
 const originURL = "https://github.com/you/Project.git"
@@ -695,39 +696,6 @@ func TestAddresses(t *testing.T) {
 	}
 }
 
-// slowLine is a listener whose connections send only so many bytes a
-// second, with little of it buffered on the way.
-type slowLine struct {
-	net.Listener
-	perSecond int
-}
-
-func (l slowLine) Accept() (net.Conn, error) {
-	c, err := l.Listener.Accept()
-	if err != nil {
-		return nil, err
-	}
-	return &slowConn{Conn: c, perSecond: l.perSecond}, nil
-}
-
-type slowConn struct {
-	net.Conn
-	perSecond int
-}
-
-func (c *slowConn) Write(p []byte) (int, error) {
-	n := 0
-	for len(p) > 0 {
-		k, err := c.Conn.Write(p[:min(len(p), 16<<10)])
-		n, p = n+k, p[k:]
-		if err != nil {
-			return n, err
-		}
-		time.Sleep(time.Duration(k) * time.Second / time.Duration(c.perSecond))
-	}
-	return n, nil
-}
-
 // node connects a node agent of this process to the core.
 func (c *core) node() (*nodeagent.Agent, context.CancelFunc) {
 	return c.nodeOver(nodes.Options{}, func(ln net.Listener) net.Listener { return ln })
@@ -869,7 +837,7 @@ func TestPushesOverASlowLine(t *testing.T) {
 	c := newCore(t)
 	const faster = 5
 	a, _ := c.nodeOver(nodes.Options{WriteTimeout: 15 * time.Second / faster}, func(ln net.Listener) net.Listener {
-		return slowLine{Listener: ln, perSecond: faster * 2_000_000 / 8}
+		return testutil.SlowLine(ln, faster*2_000_000/8)
 	})
 	c.add(Repo{Name: "notes"})
 	tok := c.token(true)

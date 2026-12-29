@@ -262,6 +262,13 @@ for compatibility.
 
 ### Fixed
 
+- **A slow connection to a node no longer breaks it off.** The core sent a
+  node's update, backups to a node, FrIDE bundles and files for a brain on
+  a node in pieces of 8 MB, and each had 15 seconds to arrive. Below about
+  6 Mbit/s, or with several under way at once, the transfer failed and the
+  node lost its connection. They now go in pieces of 512 KB, which about
+  2 Mbit/s carry even with five at once. Only the core needs this version.
+
 - **A mistake in brain.json no longer stops a brain's backups.** The vault
   reads only `backup` and `node_policy` from the `brain.json` on disk, so
   a wrong value in another setting no longer leaves the whole folder out of

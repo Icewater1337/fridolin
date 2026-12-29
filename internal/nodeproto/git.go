@@ -39,12 +39,9 @@ const (
 var GitMethods = []string{MethodGitOpen, MethodGitWrite, MethodGitRead, MethodGitClose}
 
 const (
-	// GitPiece is the most one GitWrite or GitRead carries. It is small
-	// for a slow line: a message has seconds to go out, its wait for those
-	// before it included, or the node loses its connection, and
-	// GitSessions pieces may go at once, a third larger as base64. Each
-	// side takes a larger one, which versions before this one send.
-	GitPiece = 512 << 10
+	// GitPiece is the most one GitWrite or GitRead carries. Each side
+	// takes a larger one, which versions before this one send.
+	GitPiece = SendPiece
 	// GitSessions is how many the core runs on one node at once: each may
 	// have two calls waiting there, and the node serves eight.
 	GitSessions = 3
