@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/apperr"
@@ -50,17 +51,22 @@ func (h *liveHost) beat(token string, b httpapi.LiveBeat) error {
 		s.lastBeat = time.Now()
 	}
 	if s.tools == nil {
-		s.tools = map[string]bool{}
+		s.tools, s.ended = map[string]bool{}, map[string]time.Time{}
 	}
 	for _, id := range b.IDs {
-		if _, known := s.tools[id]; b.Event != "PreToolUse" {
-			s.tools[id] = false
-		} else if !known {
+		if b.Event != "PreToolUse" {
+			delete(s.tools, id)
+			s.ended[id] = time.Now()
+		} else if _, over := s.ended[id]; !over {
 			s.tools[id] = !liveSubagentTools[b.Tool]
 		}
 	}
 	return nil
 }
+
+// liveEndedKeep is how long a session remembers a tool call that ended,
+// so that its start, coming in late, even after the turn, is ignored.
+const liveEndedKeep = 10 * time.Minute
 
 // turnOver notes that a turn of s ended, as its Stop hook says: the
 // session is in no call to Claude until the next beat. beats says its
@@ -71,6 +77,7 @@ func (h *liveHost) turnOver(s *liveSession, beats bool) {
 	s.beats = s.beats || beats
 	s.lastBeat = time.Time{}
 	clear(s.tools)
+	maps.DeleteFunc(s.ended, func(_ string, at time.Time) bool { return time.Since(at) > liveEndedKeep })
 }
 
 // stalled says whether the turn of s has waited for Claude, with no tool
