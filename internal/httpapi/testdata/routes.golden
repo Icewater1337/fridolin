@@ -4,6 +4,7 @@
 /brain/
 /brain/
 /builder/
+/git/
 DELETE /api/backup/drive-client
 DELETE /api/brain-dirs
 DELETE /api/brains/{id}

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/chat"
 	"github.com/Icewater1337/fridolin/internal/ghapp"
+	"github.com/Icewater1337/fridolin/internal/gitserver"
 	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/store"
 )
@@ -17,7 +19,8 @@ import (
 // FrIDE's news says nothing reliable about pull requests, so the core asks
 // GitHub, through its GitHub app, for the pull requests of each open
 // thread's branches, and closes the thread the way fride_close does once
-// they merged.
+// they merged. For a repository on the git server whose original is not on
+// GitHub it asks the server instead (docs/GITSERVER.md).
 
 // mergeLoop runs closeMerged every waits.frideMergeCheck.
 func (f *frideRuntime) mergeLoop() {
@@ -34,15 +37,16 @@ func (f *frideRuntime) mergeLoop() {
 }
 
 // closeMerged closes each open thread whose task's pull requests merged
-// (closeIfMerged). Without a GitHub app it does nothing: it cannot see a
-// merge.
+// (closeIfMerged). With neither a GitHub app nor a repository on the git
+// server it does nothing: it cannot see a merge.
 func (f *frideRuntime) closeMerged() {
-	g := f.b.github
-	if g == nil {
-		return
+	var owner string
+	if g := f.b.github; g != nil {
+		if creds, ok, err := g.secrets.load(); err == nil && ok {
+			owner = creds.Owner
+		}
 	}
-	creds, ok, err := g.secrets.load()
-	if err != nil || !ok {
+	if st := f.b.git.State(); owner == "" && (!st.Enabled || len(st.Repos) == 0) {
 		return
 	}
 	threads, err := f.b.store.FrideThreads(f.ctx, store.FrideSent)
@@ -54,7 +58,7 @@ func (f *frideRuntime) closeMerged() {
 		if f.ctx.Err() != nil {
 			return
 		}
-		f.closeIfMerged(t, creds.Owner)
+		f.closeIfMerged(t, owner)
 	}
 }
 
@@ -75,14 +79,13 @@ func (f *frideRuntime) closeIfMerged(t store.FrideThread, owner string) {
 	if err != nil || !task.Exists || task.AgentRunning && !task.AgentWaiting {
 		return
 	}
-	prs, err := f.pullsOf(ctx, owner, task.Branches, t.CreatedAt)
+	links, merged, err := f.workMerged(ctx, owner, t, task.Branches)
 	if err != nil {
 		if f.mergeSeen(t.ID, err.Error()) {
-			log.Printf("fride: FrIDE #%d: asking GitHub whether its pull requests merged: %v", t.ID, err)
+			log.Printf("fride: FrIDE #%d: asking whether its work merged: %v", t.ID, err)
 		}
 		return
 	}
-	links, merged := mergedPulls(prs)
 	if !merged {
 		return
 	}
@@ -102,6 +105,49 @@ func (f *frideRuntime) closeIfMerged(t store.FrideThread, owner string) {
 	}
 	f.mergeSeen(t.ID, "")
 	f.say(t, outboundmsg.FrideAutoClosedNotice(t.ID, links, text))
+}
+
+// workMerged reports whether the work of thread t on branches (FrIDE's
+// repository name → the task's branch there) is in, and names where: one
+// merged at least, and none still open. GitHub's pull requests say so, or
+// the git server for a repository of its that GitHub does not hold.
+func (f *frideRuntime) workMerged(ctx context.Context, owner string, t store.FrideThread, branches map[string]string) (links []string, merged bool, err error) {
+	var urls []string
+	if t.Instance != "" {
+		urls = f.b.cfgs.Get().Fride.Instances[t.Instance].Repos
+	}
+	onGitHub := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(branches)) {
+		branch := branches[name]
+		if branch == "" {
+			continue
+		}
+		r, ok := f.b.git.Called(urls, name)
+		if !ok || r.Origin != nil && r.Origin.Kind == gitserver.GitHub {
+			onGitHub[name] = branch
+			continue
+		}
+		in, open, err := f.b.git.Merged(ctx, r.Name, branch, t.CreatedAt)
+		if err != nil || open {
+			return nil, false, err
+		}
+		if in {
+			links = append(links, r.Name+" ("+branch+")")
+		}
+	}
+	if len(onGitHub) == 0 || owner == "" {
+		// Work on GitHub that nobody can ask about is not in.
+		return links, len(links) > 0 && len(onGitHub) == 0, nil
+	}
+	prs, err := f.pullsOf(ctx, owner, onGitHub, t.CreatedAt)
+	if err != nil {
+		return nil, false, err
+	}
+	pulls, in := mergedPulls(prs)
+	if !in && (len(links) == 0 || slices.ContainsFunc(prs, func(p ghapp.PullRequest) bool { return p.State != "closed" })) {
+		return nil, false, nil
+	}
+	return append(links, pulls...), true, nil
 }
 
 // mergeSeen records what closeIfMerged last met for thread id ("" for

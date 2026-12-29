@@ -106,6 +106,8 @@ func fakeFrideScript(dir, sandbox, script string, args []string) int {
 		appendFile(at("clones.log"), args[0]+"\n")
 		_ = os.MkdirAll(filepath.Join(d, ".git"), 0o755)
 		fmt.Println("clone=done")
+	case "git-push":
+		_ = os.WriteFile(at("git-push"), []byte(strings.Join(args, " ")), 0o600)
 	case "repo-new":
 		d := filepath.Join(home, "fride-companion", "repos", args[0])
 		if _, err := os.Stat(d); err == nil {

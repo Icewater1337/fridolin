@@ -40,6 +40,9 @@ type Deps struct {
 	// session that runs on a node (docs/NODES.md, "The brain on its node")
 	// and no other; nil serves none there.
 	RemoteBrain func() http.Handler
+	// Git is the git server for git clients (docs/GITSERVER.md), which
+	// asks each request for an access token of its own; nil for none.
+	Git http.Handler
 }
 
 // newHTTPHandler builds the whole HTTP surface.
@@ -67,6 +70,10 @@ func New(d Deps) http.Handler {
 		mux.Handle("/brain/", d.Brain())
 	} else if d.RemoteBrain != nil {
 		mux.Handle("/brain/", d.RemoteBrain())
+	}
+
+	if d.Git != nil {
+		mux.Handle("/git/", d.Git)
 	}
 
 	if !d.DashboardDisabled() {
@@ -134,6 +141,8 @@ type APIDeps struct {
 	Connections func() *ConnectionsAPI
 	// GitIdentities are the GitLab connection and what the FrIDEs get.
 	GitIdentities func() *GitIdentitiesAPI
+	// GitServer is the git server's page.
+	GitServer func() *GitServerAPI
 	// Errands are the errands' page.
 	Errands func() *ErrandsAPI
 	// App is the Fridolin app's (docs/APP.md).
@@ -271,6 +280,7 @@ func NewAPIMux(d APIDeps) http.Handler {
 	d.Schedules().Register(mux)
 	d.Connections().Register(mux)
 	d.GitIdentities().Register(mux)
+	d.GitServer().Register(mux)
 	d.Errands().Register(mux)
 	d.App().Register(mux)
 

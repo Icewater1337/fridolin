@@ -92,7 +92,9 @@ restic, to the repository `b2:<snapshots_bucket>:restic`:
   `core/local-secrets/`, the GitLab connection, which never goes to the
   cloud: [CONNECTIONS.md](CONNECTIONS.md#gitlab); and less `run-files/`,
   the runs' records of their files, which hold copies of brain folders
-  whose backup may be off: [BRAINS.md](BRAINS.md#what-a-run-changed)), every brain folder
+  whose backup may be off: [BRAINS.md](BRAINS.md#what-a-run-changed); and
+  less the git server's repositories, of which it takes the copies that may
+  go to the cloud: [GITSERVER.md](GITSERVER.md#backups)), every brain folder
   outside it (each as its backup settings say, below), and `VACUUM INTO` copies of `bridge.db` and `vault.db` in
   `core/snapshot-staging/`; never the live database files;
 - every hour, the brain folders and `audit/`;

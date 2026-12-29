@@ -617,6 +617,7 @@ another. `fridolin node status` shows it.
 | `backup` | `fs.roots`, `fs.browse`, `backup.*` | keeps the core's restic repositories in folders the owner picks: see [Backups](#backups) below |
 | `agent`, `terminal` | `agent.*`, `terminal.*` | a Claude Code, Codex or Antigravity session, and a shell, in folders the owner granted: see [Workstation](#workstation) below |
 | `core-host` (`core_host`) | `core.check`, `core.secrets.*` | a machine the core may move to, which holds host secrets for it; on unless `core-host.json` turns it off (not `node.json`), and needs no approval: see [core-host](#core-host) below |
+| `git-host` (`git_host`) | `git.*` | holds the repositories of the core's git server ([GITSERVER.md](GITSERVER.md)); offered where git 2.31 or newer is installed, unless `node.json` says `"git_host": false` beside `capabilities`. Choosing the node on the Git page approves it, nothing else does |
 
 **exec rules.** `name` is `argv[0]` exactly: a bare program name, which
 the node looks up in its `PATH`, or an absolute path. `args` `null` allows
@@ -1404,7 +1405,11 @@ scheduled agent's history) that it closed by itself, with the pull
 requests' links. If closing fails, the workspace stays on the node and
 the thread open; the chat is told once (an alert), and the next round
 tries again. Only threads fridolin handed to FrIDE (`fride_task`) are
-looked at: work opened in FrIDE directly is not fridolin's. Without a
+looked at: work opened in FrIDE directly is not fridolin's. A repository
+of the git server without pull requests of its own there, one that lives
+only here or is linked to GitLab, counts as merged once the commits of the
+task's branch are in its default branch
+([GITSERVER.md](GITSERVER.md#fride)). Otherwise, without a
 GitHub app, or for a repository the app does not reach or of another
 owner, nothing closes by itself, and `fride_close`, the keep-in-order and
 fix-bugs schedules close it as before; closing a closed thread does

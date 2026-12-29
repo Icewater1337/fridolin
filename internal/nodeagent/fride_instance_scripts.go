@@ -178,6 +178,35 @@ mv "$d.part" "$d"
 echo clone=done
 `
 
+// frideInstanceGitPush takes pairs, the address a clone came from and
+// where it pushes to, and sets that on each clone in the base folder; it
+// takes back what it set on one that is in no pair any more, and leaves a
+// push address someone else set. It exits 1 when a clone would not take it.
+const frideInstanceGitPush = `# fride-instance: git-push
+set -eu
+bad=0
+for d in "$HOME/fride-companion/repos"/*/; do
+	[ -e "$d.git" ] || continue
+	from=$(git -C "$d" config --local --get remote.origin.url) || continue
+	from=${from%/}; from=${from%.git}
+	want= url=
+	for a in "$@"; do
+		if [ -z "$url" ]; then url=${a%/}; url=${url%.git}; continue; fi
+		if [ "$url" = "$from" ]; then want=$a; fi
+		url=
+	done
+	have=$(git -C "$d" config --local --get-all remote.origin.pushurl) || have=
+	ours=$(git -C "$d" config --local --get fridolin.pushurl) || ours=
+	if [ "$have" != "$ours" ] || [ "$want" = "$ours" ]; then continue; fi
+	if [ -n "$want" ]; then
+		git -C "$d" config --local fridolin.pushurl "$want" && git -C "$d" config --local remote.origin.pushurl "$want" || bad=1
+	else
+		git -C "$d" config --local --unset-all remote.origin.pushurl && git -C "$d" config --local --unset-all fridolin.pushurl || bad=1
+	fi
+done
+exit $bad
+`
+
 // frideInstanceRepoNew makes the repository $1 in the base folder: git
 // init on main and a first commit, a README. It exits 3 when $1 is
 // there already.
@@ -237,7 +266,7 @@ rm -f "$h/fride-companion/home"/fride.pid
 // frideInstanceScripts are all the scripts, for the test that they are
 // sh.
 var frideInstanceScripts = []string{frideInstancePrepare, frideInstanceGit, frideInstanceServe, frideInstanceStop,
-	frideInstancePairCode, frideInstanceLogin, frideInstanceCredential, frideInstanceUncredential, frideInstanceClone,
+	frideInstancePairCode, frideInstanceLogin, frideInstanceCredential, frideInstanceUncredential, frideInstanceClone, frideInstanceGitPush,
 	frideInstanceRepoNew, frideInstanceGitHubCreate, frideInstanceLogs, frideInstanceList, frideInstanceMkdirs, frideInstanceOwn}
 
 // frideInstanceScript is the argv of `sbx exec` for script with args.

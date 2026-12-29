@@ -191,6 +191,15 @@ on the installation. Until then FrIDE gets no GitHub token, and its
 node's own git login keeps pushing. Without an app, FrIDE gets the typed
 token as it is.
 
+## The git server
+
+A repository linked on the Git page ([GITSERVER.md](GITSERVER.md)) is
+fetched from and pushed to with an installation token for that one
+repository. The app needs *Contents: Read and write* for it, and
+*Workflows: Read and write* for pushes that change `.github/workflows`,
+which GitHub refuses otherwise. Set both in the app's settings on GitHub
+and accept the change on the installation.
+
 To rerun a check that failed for a reason of GitHub's own (a release
 download that timed out, a runner that went away: `gh run rerun
 --failed`), the token needs *Actions* set to *Read and write*. The app

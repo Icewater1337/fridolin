@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -609,6 +610,18 @@ func FrideHostNoLoginNotice(node, why string) string {
 	return fmt.Sprintf("⚠️ FrIDE instances on %s cannot log in to Claude, so the core starts none there and hands them no work: %s.\nOnce the token is stored, the core logs in the instance running there within a few minutes.", node, strings.TrimSuffix(why, "."))
 }
 
+// GitConflictNotice tells the owner that a branch of a repository on the
+// git server changed both there and on its original (docs/GITSERVER.md).
+func GitConflictNotice(repo, branch string) string {
+	return fmt.Sprintf("🔀 *%s*: the branch %s changed both on Fridolin's git server and on the original. Neither side was overwritten, and the branch waits for you: choose on the dashboard's Git page how it goes on.", repo, branch)
+}
+
+// GitExchangeFailingNotice tells the owner that a linked repository cannot
+// be exchanged with its original, and why.
+func GitExchangeFailingNotice(repo, why string) string {
+	return fmt.Sprintf("⚠️ *%s* on Fridolin's git server cannot be exchanged with its original: %s", repo, why)
+}
+
 // NodeTailscaleOnNotice tells the owner that node is connected again
 // after it switched its machine's Tailscale back on, which was off for
 // down while the core was out of its reach.
@@ -661,16 +674,20 @@ func FrideMoveFailedNotice(thread int64, why string) string {
 }
 
 // FrideAutoClosedNotice says the core closed thread's task by itself
-// because its pull requests (prs, their links) merged; closed is what the
-// close said.
+// because its work merged: prs are its pull requests' links, or branches on
+// the git server; closed is what the close said.
 func FrideAutoClosedNotice(thread int64, prs []string, closed string) string {
-	return fmt.Sprintf("📦 *FrIDE #%d* closed by itself: its pull requests merged (%s). %s", thread, strings.Join(prs, ", "), closed)
+	what := "its work merged"
+	if slices.ContainsFunc(prs, func(p string) bool { return strings.HasPrefix(p, "https://") }) {
+		what = "its pull requests merged"
+	}
+	return fmt.Sprintf("📦 *FrIDE #%d* closed by itself: %s (%s). %s", thread, what, strings.Join(prs, ", "), closed)
 }
 
 // FrideAutoCloseFailedNotice says thread's pull requests merged but
 // closing it failed, and why: its workspace stays.
 func FrideAutoCloseFailedNotice(thread int64, why string) string {
-	return fmt.Sprintf("⚠️ *FrIDE #%d*: its pull requests merged, but closing it failed, so its workspace stays on the machine and the thread open (tried again in a few minutes; fride_close closes it by hand): %s", thread, why)
+	return fmt.Sprintf("⚠️ *FrIDE #%d*: its work merged, but closing it failed, so its workspace stays on the machine and the thread open (tried again in a few minutes; fride_close closes it by hand): %s", thread, why)
 }
 
 // HousekeepingSummary tells the owner what the housekeeping job did

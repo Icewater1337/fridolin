@@ -438,6 +438,8 @@ func (vs *vaultSnapshots) paths(kind string) (paths, excludes []string) {
 	} else {
 		paths = append(append(paths, data), outside...)
 	}
+	// Repositories that must stay on the machines: these go to the cloud.
+	excludes = append(excludes, config.Layout{Root: data}.GitMachineCopies())
 	return paths, append(excludes, dataDirExcludes(data, vs.databases())...)
 }
 
@@ -452,6 +454,8 @@ func dataDirExcludes(data string, dbs map[string]string) []string {
 		}
 	}
 	slices.Sort(excludes)
+	// The git server's repositories; their copies go (docs/GITSERVER.md).
+	excludes = append(excludes, config.Layout{Root: data}.GitWork()...)
 	return append(excludes,
 		"*.lock", ".*-litestream", "node_modules", ".DS_Store",
 		filepath.Join(data, runTokensDirName),

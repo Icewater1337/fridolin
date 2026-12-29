@@ -833,6 +833,8 @@ export interface NodeCapabilities {
   agent?: WorkstationCap;
   terminal?: WorkstationCap;
   core_host?: CoreHostCap;
+  /** It may hold the git server's repositories (docs/GITSERVER.md). */
+  git_host?: { version: string };
   /** Any command, terminals without the sandbox, for the brains the core trusts with it. */
   full_access?: boolean;
 }
@@ -3090,6 +3092,126 @@ export interface GitIdentities {
 }
 
 // ---------------------------------------------------------------------------
+// The git server (docs/GITSERVER.md)
+
+export type GitOriginKind = 'github' | 'gitlab';
+
+/** Where a repository's backup copy goes. */
+export type GitBackup = 'everywhere' | 'machines' | 'off';
+
+/** The project a repository is linked to. */
+export interface GitOrigin {
+  kind: GitOriginKind;
+  /** owner/name, on GitLab with every group. */
+  project: string;
+  url: string;
+}
+
+/** A branch or tag that both sides changed; a side that removed it has ''. */
+export interface GitConflict {
+  /** refs/heads/… or refs/tags/… */
+  ref: string;
+  here: string;
+  there: string;
+}
+
+/** The last exchange with the original. */
+export interface GitSync {
+  at: string;
+  changed?: number;
+  sent?: string[];
+  waiting?: { ref: string; why?: string }[];
+  conflicts?: GitConflict[];
+  /** Why the original could not be asked. */
+  unreachable?: string;
+}
+
+export interface GitRepo {
+  name: string;
+  description?: string;
+  /** '' while the server has no address. */
+  url: string;
+  origin?: GitOrigin;
+  /** Patterns of branches that never go to the original. */
+  keep: string[];
+  /** Emails this repository may have though the server's list refuses them. */
+  allow_emails: string[];
+  secrets_ok: boolean;
+  backup: GitBackup;
+  copy?: { digest: string; at: string; bytes: number };
+  copy_error?: string;
+  branches: number;
+  tags: number;
+  bytes: number;
+  head: string;
+  last?: string;
+  /** What is going on with it now. */
+  busy?: string;
+  /** Why its machine does not have it. */
+  missing?: string;
+  /** Why the last exchange failed. */
+  error?: string;
+  sync?: GitSync;
+}
+
+export interface GitToken {
+  id: string;
+  name: string;
+  /** Empty: every repository. */
+  repos: string[];
+  write: boolean;
+  created: string;
+  last_used?: string;
+}
+
+export interface GitHost {
+  id: string;
+  name: string;
+  online: boolean;
+  /** Why it cannot hold the repositories now. */
+  why?: string;
+}
+
+/** A move of the repositories to another machine. */
+export interface GitMove {
+  /** The node's id, '' for the core. */
+  to: string;
+  name: string;
+  start: string;
+  step: string;
+  done: number;
+  all: number;
+}
+
+/** GET /api/git */
+export interface GitServer {
+  enabled: boolean;
+  address: string;
+  /** The node that holds the repositories, '' for the core. */
+  host: string;
+  host_name: string;
+  host_online: boolean;
+  host_error?: string;
+  hosts: GitHost[];
+  moving?: GitMove;
+  /** How the last move ended. */
+  move_end?: string;
+  /** A node target takes the copies that stay on the machines. */
+  machine_target: boolean;
+  emails: string[];
+  words: string[];
+  repos: GitRepo[];
+  tokens: GitToken[];
+}
+
+/** GET /api/git/projects: what can be linked. */
+export interface GitProjects {
+  projects: { kind: GitOriginKind; project: string; linked?: string }[];
+  github_error?: string;
+  gitlab_error?: string;
+}
+
+// ---------------------------------------------------------------------------
 // Paths
 
 /** GET /api/schedules/preview?when=: when a schedule would run next, without jitter. */
@@ -3116,6 +3238,8 @@ export interface ApiGet {
   '/api/connections': Connections;
   '/api/gitlab': GitLabConnection;
   '/api/git-identities': GitIdentities;
+  '/api/git': GitServer;
+  '/api/git/projects': GitProjects;
   '/api/audit': AuditEntry[];
   '/api/run-files': RunFilesItem[];
   '/api/approvals': Approvals;

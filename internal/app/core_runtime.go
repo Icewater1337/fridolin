@@ -22,6 +22,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/cloud"
 	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/fsx"
+	"github.com/Icewater1337/fridolin/internal/gitserver"
 	"github.com/Icewater1337/fridolin/internal/httpapi"
 	"github.com/Icewater1337/fridolin/internal/lease"
 	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
@@ -641,8 +642,9 @@ func (b *App) tailnetIdentity(node tailnet.Node, next http.Handler) http.Handler
 		}
 		// The brain API of a session on a node (live_node.go) answers to the
 		// session's token alone, and what the session does is audited as it
-		// does it: a line for each of its calls would only bury the rest.
-		if r.Method == http.MethodGet || r.Method == http.MethodHead || strings.HasPrefix(r.URL.Path, "/brain/") {
+		// does it: a line for each of its calls would only bury the rest. So
+		// does the git server, whose clients POST to read too.
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || strings.HasPrefix(r.URL.Path, "/brain/") || strings.HasPrefix(r.URL.Path, gitserver.Prefix) {
 			next.ServeHTTP(w, r)
 			return
 		}

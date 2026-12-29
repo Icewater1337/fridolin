@@ -1,0 +1,17 @@
+GET /api/git
+200 OK
+Content-Type: application/json
+
+{
+  "address": "http://127.0.0.1:8765/git/",
+  "emails": [],
+  "enabled": false,
+  "host": "",
+  "host_name": "the core",
+  "host_online": true,
+  "hosts": [],
+  "machine_target": false,
+  "repos": [],
+  "tokens": [],
+  "words": []
+}

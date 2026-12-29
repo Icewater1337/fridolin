@@ -23,6 +23,7 @@ export const ROUTES = [
   { id: 'settings', path: 'settings/:section?', nav: { label: 'Settings', icon: 'settings' }, load: () => import('../pages/settings.js') },
   { id: 'fride', path: 'fride/:thread?', nav: { label: 'FrIDE', icon: 'git' }, load: () => import('../pages/fride.js') },
   { id: 'nodes', path: 'nodes', nav: { label: 'Nodes', icon: 'server' }, load: () => import('../pages/nodes.js') },
+  { id: 'git', path: 'git', nav: { label: 'Git', icon: 'git' }, load: () => import('../pages/git.js') },
   { id: 'backup', path: 'backup', nav: { label: 'Backup', icon: 'backup' }, load: () => import('../pages/backup.js') },
   { id: 'vault', path: 'vault', nav: { label: 'Vault', icon: 'lock' }, load: () => import('../pages/vault.js') },
   { id: 'integrations', path: 'integrations', nav: { label: 'Integrations', icon: 'inbox' }, load: () => import('../pages/integrations.js') },

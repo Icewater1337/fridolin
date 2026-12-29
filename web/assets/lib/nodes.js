@@ -41,6 +41,7 @@ export function capSummary(c) {
     if (n) parts.push(`${k} (${n} folder${n === 1 ? '' : 's'})`);
   }
   if (c && c.core_host) parts.push('core-host');
+  if (c && c.git_host) parts.push('git-host');
   return parts.length ? parts.join(', ') : 'nothing';
 }
 

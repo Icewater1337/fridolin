@@ -556,6 +556,14 @@ repositories and permissions, which lasts at most an hour and is revoked
 when the run ends. No personal access token is kept. See
 [docs/GITHUB.md](docs/GITHUB.md).
 
+### Your own git server
+
+Dashboard → *Git* → *Turn on* makes Fridolin a git server on your tailnet:
+for repositories that live only there, and for projects on GitHub or
+GitLab, whose pushes it checks and sends on, never overwriting anything
+there. You pick which of your machines holds them, and they are part of
+the backups. See [docs/GITSERVER.md](docs/GITSERVER.md).
+
 ### Plaud recorder
 
 Record conversations with a Plaud? Dashboard → *Integrations → Plaud* signs in

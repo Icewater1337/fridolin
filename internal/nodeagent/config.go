@@ -51,6 +51,9 @@ type Config struct {
 	// Update false keeps the node from offering update, so the core never
 	// replaces its fridolin; unset or true offers it (update.go).
 	Update *bool `json:"update,omitempty"`
+	// GitHost false keeps the node from offering to hold the git server's
+	// repositories (git-host); unset or true offers it where git is.
+	GitHost *bool `json:"git_host,omitempty"`
 	// Box is set for a node in a box (box.go); nil for a native node.
 	Box *BoxConfig `json:"box,omitempty"`
 	// Service names the service of a second node on this machine:
@@ -96,6 +99,9 @@ func (c Config) Check() error {
 	}
 	if c.Capabilities.FrideHost != nil {
 		return errors.New(`capabilities.fride_host: the agent declares it once fridolin node fride host setup ran; node.json's "fride_host" section only tunes it (reserve_mb)`)
+	}
+	if c.Capabilities.GitHost != nil {
+		return errors.New(`capabilities.git_host: the agent declares it where git is; "git_host": false turns it off`)
 	}
 	if c.Capabilities.Update != nil {
 		return errors.New(`capabilities.update: the agent declares it; "update": false turns it off`)

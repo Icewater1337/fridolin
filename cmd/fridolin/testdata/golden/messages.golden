@@ -627,6 +627,10 @@ frideNotLoggedInNotice(moved)
 frideNotLoggedInNotice(stays)
 	⚠️ *FrIDE #3* could not start on box: FrIDE's Claude there is not logged in, and no other node can take it now.
 	To fix it: in the node's box run docker compose exec fride claude setup-token and set-claude-token, then docker compose restart fride (natively: log in to claude as FrIDE's user and restart fride serve). Then answer here to make it try again.
+gitConflictNotice
+	🔀 *project*: the branch feature/x changed both on Fridolin's git server and on the original. Neither side was overwritten, and the branch waits for you: choose on the dashboard's Git page how it goes on.
+gitExchangeFailingNotice
+	⚠️ *project* on Fridolin's git server cannot be exchanged with its original: the original does not accept Fridolin's sign-in
 frideHostNoLoginNotice
 	⚠️ FrIDE instances on icebase cannot log in to Claude, so the core starts none there and hands them no work: no Claude token is stored for FrIDE's agents; in an administrator PowerShell there: fridolin node secrets set claude.oauth.token --state-dir "C:\Users\you\.fridolin-node", with the token claude setup-token prints.
 	Once the token is stored, the core logs in the instance running there within a few minutes.
@@ -661,7 +665,7 @@ frideMoveFailedNotice
 frideAutoClosedNotice
 	📦 *FrIDE #3* closed by itself: its pull requests merged (https://github.com/you/api/pull/4). Closed task health on mini (branch feat/health). Its workspace is archived in the vault as vault/workspaces/health.fride.tar.gz (120 bytes), and removed from mini.
 frideAutoCloseFailedNotice
-	⚠️ *FrIDE #3*: its pull requests merged, but closing it failed, so its workspace stays on the machine and the thread open (tried again in a few minutes; fride_close closes it by hand): task health is closed on mini, but its workspace stays there: the bundle is cut off
+	⚠️ *FrIDE #3*: its work merged, but closing it failed, so its workspace stays on the machine and the thread open (tried again in a few minutes; fride_close closes it by hand): task health is closed on mini, but its workspace stays there: the bundle is cut off
 frideFailoverNotice
 	🔀 *FrIDE #71* moved from icebase to mini (its thread 12 there): icebase has been offline for 49 h 5 min, and it resumes from the last pushed commit of branch feat/health. The task left on icebase is archived into the vault and removed there once it can be reached.
 frideFailoverNotice(no branch)

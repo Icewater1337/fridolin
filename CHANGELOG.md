@@ -10,6 +10,21 @@ for compatibility.
 
 ### Added
 
+- **A git server of your own.** Fridolin can hold your git repositories
+  (dashboard → **Git**): some that live only there, and some linked to a
+  project on GitHub or GitLab, whose pushes go on to the original. It
+  never overwrites the original: a push that the original refuses is
+  refused, what changes there is fetched, and commits on both sides stop
+  that branch until you choose. Before a push goes on, new commits are
+  checked for commit emails and words you list and for what looks like a
+  secret. You pick the machine that holds the repositories, the core or a
+  node, and the address stays the core's. Each repository is copied for
+  the backups as one file; copies of GitLab projects stay off the cloud
+  unless you say otherwise. FrIDE instances use it by themselves. It is
+  off until you turn it on. Nodes offer the new capability `git-host`,
+  which only your choice on the Git page approves; `"git_host": false` in
+  `node.json` keeps a node out. See docs/GITSERVER.md.
+
 - **Merged FrIDE work closes by itself.** When every pull request of a
   task fridolin handed to FrIDE (`fride_task`) is merged (or merged and
   the rest closed) and its agent is idle, the core closes it within a few

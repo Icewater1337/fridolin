@@ -161,6 +161,15 @@ const (
 	// delete needed), or why it was refused or failed. Never a subject, a
 	// body or an address.
 	MailWrite = "mail_write"
+	// GitPush is one branch or tag pushed to the git server
+	// (docs/GITSERVER.md): By the access token's name or the FrIDE
+	// instance, ID the repository, Detail the ref with its old and new
+	// commit and whether it went on to the original, Outcome ok or why it
+	// was refused.
+	GitPush = "git_push"
+	// GitServer is a change of the git server: By "dashboard" or the brain
+	// that asked, ID the repository or token, Detail what changed.
+	GitServer = "git_server"
 )
 
 // Entry is one line. Fields are added, never renamed; a reader ignores

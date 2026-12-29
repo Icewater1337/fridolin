@@ -880,6 +880,7 @@ func (i *frideInstances) params(ctx context.Context, name string, ic config.Frid
 		p.CoreToken = i.coreToken()
 	}
 	if len(ic.Identities) == 0 || i.f.b.gitIDs == nil {
+		i.gitServer(&p, name)
 		return p, slices.Clone(ic.Identities)
 	}
 	// GitHub may be asked for a new token: not for ever.
@@ -901,7 +902,25 @@ func (i *frideInstances) params(ctx context.Context, name string, ic config.Frid
 			p.Git = &nodeproto.FrideGitUser{Name: g.Name, Email: g.Email}
 		}
 	}
+	i.gitServer(&p, name)
 	return p, missing
+}
+
+// gitServer has the instance's repositories that are on the git server
+// push there (docs/GITSERVER.md), and sign in to it.
+func (i *frideInstances) gitServer(p *nodeproto.FrideInstanceStartParams, name string) {
+	g, ok := i.f.b.git.ForInstance(name, p.Repos)
+	if !ok {
+		return
+	}
+	id := nodeproto.FrideIdentity{ID: "fridolin", Kind: "generic", Host: g.Host, Token: g.Token}
+	if p.Git != nil {
+		id.Name, id.Email = p.Git.Name, p.Git.Email
+	}
+	p.Identities = append(p.Identities, id)
+	for _, u := range slices.Sorted(maps.Keys(g.Push)) {
+		p.GitPush = append(p.GitPush, nodeproto.FrideGitPush{URL: u, Push: g.Push[u]})
+	}
 }
 
 // startFingerprint tells apart what starts give a running instance:

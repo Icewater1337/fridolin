@@ -357,6 +357,21 @@ var routeInventory = []httpRoute{
 	{"POST", "/api/gitlab/check", classAPI, ""},
 	{"PUT", "/api/github/identity", classAPI, ""},
 	{"GET", "/api/git-identities", classAPI, ""},
+
+	// The git server: its page, and git clients, for whom an address
+	// nothing is at (as here, while it is off) is a 404.
+	{"", "/git/", classNotFound, "/git/nope.git/info/refs"},
+	{"GET", "/api/git", classAPI, ""},
+	{"PUT", "/api/git", classAPI, ""},
+	{"GET", "/api/git/projects", classAPI, ""},
+	{"POST", "/api/git/repos", classAPI, ""},
+	{"PUT", "/api/git/repos/{name}", classAPI, "/api/git/repos/x"},
+	{"DELETE", "/api/git/repos/{name}", classAPI, "/api/git/repos/x"},
+	{"POST", "/api/git/repos/{name}/sync", classAPI, "/api/git/repos/x/sync"},
+	{"POST", "/api/git/repos/{name}/resolve", classAPI, "/api/git/repos/x/resolve"},
+	{"POST", "/api/git/tokens", classAPI, ""},
+	{"DELETE", "/api/git/tokens/{id}", classAPI, "/api/git/tokens/x"},
+	{"POST", "/api/git/move", classAPI, ""},
 	{"POST", "/api/dev/inbound", classAPI, ""},
 	{"GET", "/api/dev/outbox", classAPI, ""},
 	{"POST", "/api/dev/vote", classAPI, ""},
@@ -470,6 +485,7 @@ var reachesOutside = map[string]bool{
 	"POST /api/site/check-domain":      true,
 	"POST /api/connections/{id}/check": true,
 	"POST /api/gitlab/check":           true,
+	"GET /api/git/projects":            true,
 }
 
 // TestRouteInventoryGuards probes every route of the inventory for the
@@ -730,7 +746,7 @@ func TestRouteInventoryGuards(t *testing.T) {
 			default:
 				t.Fatalf("unknown class %q", rt.class)
 			}
-			if method == "GET" {
+			if method == "GET" && !reachesOutside[rt.method+" "+rt.pattern] {
 				w := request("GET", rt.path(), "", withToken)
 				for _, secret := range secrets {
 					if strings.Contains(w.Body.String(), secret) {

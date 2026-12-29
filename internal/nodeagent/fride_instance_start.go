@@ -271,6 +271,13 @@ func (a *Agent) readyInstance(ctx context.Context, o instanceOps, st *FrideInsta
 	}
 	cloned, problems := o.cloneRepos(ctx, st, p.Repos)
 	notes = append(notes, problems...)
+	push := make([]string, 0, 2*len(p.GitPush))
+	for _, g := range p.GitPush {
+		push = append(push, g.URL, g.Push)
+	}
+	if err := o.exec(ctx, st.Sandbox, nil, frideInstanceGitPush, push...); err != nil {
+		notes = append(notes, "where its repositories push to: "+err.Error())
+	}
 	if cloned > 0 {
 		if err := fc.do(ctx, http.MethodPost, "/api/config", nil, nil); err != nil {
 			notes = append(notes, "FrIDE did not read its base folder again: "+frideErr(err).Message)

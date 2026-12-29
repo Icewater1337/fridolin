@@ -17,6 +17,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/backup"
 	brainruntime "github.com/Icewater1337/fridolin/internal/brain"
 	"github.com/Icewater1337/fridolin/internal/devchat"
+	"github.com/Icewater1337/fridolin/internal/gitserver"
 	"github.com/Icewater1337/fridolin/internal/google"
 	"github.com/Icewater1337/fridolin/internal/pipeline"
 	"github.com/Icewater1337/fridolin/internal/plaud"
@@ -98,7 +99,9 @@ type App struct {
 	github *githubService
 	// gitIDs are the git identities the nodes' FrIDEs get.
 	gitIDs *gitIdentityService
-	site   *sitesvc.SiteManager
+	// git is the git server (docs/GITSERVER.md).
+	git  *gitserver.Service
+	site *sitesvc.SiteManager
 	// nodes is the fleet's registry and node port; nodesEnabled and
 	// nodesListen are nodes.enabled and nodes.listen as the bridge
 	// started, which wait for a restart.
@@ -491,6 +494,7 @@ func New(opts Options) (_ *App, err error) {
 	b.github = newGitHubService(cfgs, b.env, opts.Container, b.logger)
 	b.gitIDs = newGitIdentities(b, opts.hooks.gitlab)
 	b.github.onChange = b.gitIDs.changed
+	b.git = newGitServer(b)
 	b.vault.targets = b.targets
 	googleOptions := googleOptionsFor(cfgs)
 	googleOptions.OnBroken = b.calendarGrantBroken
@@ -543,7 +547,7 @@ func (b *App) Start(ctx context.Context) error {
 		Watch: func(ctx context.Context) { b.watchRequiredFiles(ctx, requiredFilesEvery) },
 		// The tailnet first: the node port listens on it.
 		Background: []func(context.Context){b.startTailnet, b.runLease, b.runB2Usage, b.backup.Start, b.plaud.Start, b.site.Start, b.startNodes, b.sched.Start, b.vault.Start, b.targets.Start},
-		Loops:      []func(context.Context){b.watchApprovals, b.housekeeping.Start, b.watchCalendarGrants, b.gitIDs.Start, b.watchErrands},
+		Loops:      []func(context.Context){b.watchApprovals, b.housekeeping.Start, b.watchCalendarGrants, b.gitIDs.Start, b.git.Start, b.watchErrands},
 	})
 }
 
@@ -584,7 +588,7 @@ func (b *App) Stop() {
 func (b *App) stopResources() {
 	b.supervisor.Stop(StopOptions{Logger: b.logger,
 		CloseIntake: b.intake.Close, HTTPGrace: httpStopWait,
-		Background: []func(){b.agents.stop, b.sched.Stop, b.backup.Stop, b.plaud.Stop, b.site.Stop, b.stopSiteBridge, b.nodes.Stop, b.fride.Stop, b.vault.Stop, b.targets.Stop, b.stopTailnet},
+		Background: []func(){b.agents.stop, b.sched.Stop, b.backup.Stop, b.plaud.Stop, b.site.Stop, b.stopSiteBridge, b.nodes.Stop, b.fride.Stop, b.vault.Stop, b.targets.Stop, b.stopTailnet, b.git.Stop},
 		KeepPending: func() {
 			for _, m := range b.deb.Drain() {
 				b.keep(InboundHeld, "", m)

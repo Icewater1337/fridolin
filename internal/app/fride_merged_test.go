@@ -87,7 +87,7 @@ func TestFrideClosesMergedWork(t *testing.T) {
 	open("with an archive cut off, again")
 	failed := 0
 	for _, m := range h.SentTo(harnessDM) {
-		if strings.Contains(m, "its pull requests merged, but closing it failed") {
+		if strings.Contains(m, "its work merged, but closing it failed") {
 			failed++
 		}
 	}

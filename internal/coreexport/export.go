@@ -174,6 +174,11 @@ func excluded(rel string, dir bool) bool {
 		if len(parts) == 1 && slices.Contains([]string{"runs", "run-tokens", "live-tokens", "run-files", "media", "vault", "migration", "outbox-files"}, base) {
 			return true
 		}
+		// The git server's repositories: git/copies holds each as one
+		// file, but for those that must not go to the cloud.
+		if len(parts) == 2 && parts[0] == "git" && slices.Contains([]string{"repos", "trash", "tmp", "hooks"}, base) {
+			return true
+		}
 		// A brain's TMPDIR and caches (brains/<id>/tmp, brains/<id>/cache).
 		if len(parts) == 3 && parts[0] == "brains" && (base == "tmp" || base == "cache") {
 			return true

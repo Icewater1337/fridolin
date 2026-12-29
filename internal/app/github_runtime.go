@@ -322,6 +322,47 @@ func (g *githubService) Status(ctx context.Context) httpapi.GitHubStatus {
 	return st
 }
 
+// RepoToken is a token that may read and write the code of project
+// (owner/name) and nothing else, for the git server's exchange with it.
+// Its workflows too where the app may: GitHub refuses a push that changes
+// one otherwise.
+func (g *githubService) RepoToken(ctx context.Context, project string) (string, time.Time, error) {
+	creds, ok, err := g.secrets.load()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if !ok {
+		if t := g.secrets.typedToken(); t != "" {
+			return t, time.Time{}, nil
+		}
+		return "", time.Time{}, errNoGitHub
+	}
+	owner, _, err := ghapp.SplitRepo(project)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	insts, err := g.readInstallations(ctx, creds)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("asking GitHub where the app is installed: %w", err)
+	}
+	i := slices.IndexFunc(insts, func(in ghapp.Installation) bool { return strings.EqualFold(in.Account, owner) && !in.Suspended })
+	if i < 0 {
+		return "", time.Time{}, fmt.Errorf("the GitHub app %s is not installed on %s: Integrations → GitHub → Install on more repositories", creds.Slug, owner)
+	}
+	perms := map[string]string{"contents": "write", "metadata": "read"}
+	if insts[i].Permissions["contents"] != "write" {
+		return "", time.Time{}, fmt.Errorf("the GitHub app %s may only read code on %s: give it Contents: Read and write in its settings on GitHub and accept that on the installation", creds.Slug, insts[i].Account)
+	}
+	if insts[i].Permissions["workflows"] == "write" {
+		perms["workflows"] = "write"
+	}
+	tok, err := g.client.Mint(ctx, creds, insts[i].ID, []string{project}, perms)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("a GitHub token for %s: %w", project, err)
+	}
+	return tok.Value, tok.ExpiresAt, nil
+}
+
 // revoke ends a token, on a context of its own: the use that had it may
 // be over, its context with it.
 func (g *githubService) revoke(t ghapp.Token) {
