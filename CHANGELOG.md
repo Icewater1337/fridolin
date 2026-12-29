@@ -262,6 +262,16 @@ for compatibility.
 
 ### Fixed
 
+- **A mistake in brain.json no longer stops a brain's backups.** The vault
+  reads only `backup` and `node_policy` from the `brain.json` on disk, so
+  a wrong value in another setting no longer leaves the whole folder out of
+  the snapshots. A folder whose backup settings themselves cannot be read
+  stays out as before, and you now get a message about it, as you do when
+  a snapshot loses most of its files and pruning is held. Such a hold now
+  lifts by itself with the nightly snapshot that has the files again; one
+  from before this version waits for *Allow pruning…* on the Vault page
+  ([docs/VAULT.md](docs/VAULT.md)).
+
 - **Fridolin no longer goes silent for half an hour when Claude stops
   answering.** A call to Claude from a [live session](docs/BRAINS.md#live-session)
   could hang with nothing coming back, and your message then waited for

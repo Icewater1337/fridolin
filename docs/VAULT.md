@@ -136,9 +136,12 @@ broken `[`) leaves out the whole folder. The settings of the `brain.json`
 on disk and of the copy the bridge runs the brain with both count: if
 either has the backup off or an exclude, it holds.
 
-A brain folder whose `brain.json` cannot be read (broken JSON, a newer
-version, gone) is left out whole: the vault does not upload what might be
-excluded. The log says so once, the Vault status lists it under
+Only `backup` and `node_policy` in the `brain.json` on disk are read for
+this: a mistake in another setting does not touch the backups. A brain
+folder where these cannot be read (broken JSON, a mistake in them, a newer
+version, no `brain.json`) is left out whole: the vault does not upload
+what might be excluded. The log says so once, you get a message with the
+first snapshot that leaves it out, the Vault status lists it under
 `skipped_brains`, and `fridolin doctor` warns (`vault-brain-backup`)
 until it is fixed.
 
@@ -152,7 +155,14 @@ The mass-deletion guard of the Drive backup carries over: a snapshot that
 lost more of the files of the one before than the Drive backup lets go (more
 than half; more than a fifth once that is ten files or more; 250 or more)
 holds pruning, so the snapshots that still have them are not thinned out.
-The Vault page shows the hold; *Allow pruning…* lifts it.
+New snapshots go on meanwhile. You get a message, the Vault page shows the
+hold, and *Allow pruning…* there lifts it. It also lifts by itself once the
+files are back: before each nightly prune the last snapshot is compared
+(`restic diff`) with the one whose files went, and pruning goes on when it
+has those files again at their paths, less no more than the guard lets go.
+Other files in their place do not count, nor does what else went since. A
+hold from before the bridge kept those snapshots waits for *Allow
+pruning…*.
 
 Litestream replicates `bridge.db` and `vault.db` to
 `<snapshots_bucket>/litestream/bridge.db` and `.../vault.db`, uploading

@@ -1667,13 +1667,15 @@ export interface VaultRecord {
   error?: string;
 }
 
-/** A snapshot that found most files gone: pruning waits for the owner. */
+/** A snapshot that found most files gone: pruning waits until they are back or the owner allows it. */
 export interface DeletionHold {
   since: string;
   snapshot: string;
   kind: string;
   prev_files: number;
   files: number;
+  /** The snapshots whose files must be back for the hold to lift by itself; none on a hold from before these were kept. */
+  lost?: { snapshot: string; next: string; kind: string; files: number }[];
 }
 
 export interface DriveSnapshotsStatus {

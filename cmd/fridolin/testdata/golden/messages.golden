@@ -108,6 +108,18 @@ pollAsText
 	2. Sushi
 startupCheckAlert
 	⚠️ Bridge startup check: missing ~/.fridolin/credentials/google_calendar_token_main.json
+pruningHeld
+	⚠️ Backups: the last snapshot has 2699 files, the one before had 6666. New snapshots go on, but no old one is deleted until the files are back or you allow it.
+
+	If you did not delete them, look at your brain folders. If you did: Vault page of the dashboard → Allow pruning.
+pruningHeld(node target)
+	⚠️ Backups: the last snapshot to nas has 4 files, the one before had 900. New snapshots go on, but no old one is deleted until the files are back or you allow it.
+
+	If you did not delete them, look at your brain folders. If you did: Vault page of the dashboard → Allow pruning.
+brainNotBackedUp
+	⚠️ Backups: the folder of brain notes is not backed up at the moment: its brain.json cannot be read: /Users/you/notes/brain.json: unexpected end of JSON input
+
+	The next snapshot takes it again once its brain.json is fixed.
 backupRefusedAlert
 	⚠️ Backup of Notes: it would delete 12 of 40 files
 

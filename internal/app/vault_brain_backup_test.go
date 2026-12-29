@@ -104,6 +104,15 @@ func TestBrainBackupOf(t *testing.T) {
 	if b := brainBackupOf("x", dir, &approved, true); b.Skip == "" || b.Unreadable {
 		t.Errorf("disk off: %+v", b)
 	}
+	// A mistake in another setting leaves the backup settings as they are;
+	// only a core export keeps such a folder home.
+	writeFile(t, filepath.Join(dir, manifest.File), `{"id": "x", "name": "x", "errands": {"calendar": "book"}, "backup": {"enabled": true, "exclude": ["/new/"]}}`)
+	if b := brainBackupOf("x", dir, &approved, true); b.Skip != "" || !b.excluded("new/a") || !b.excluded("private/a") || b.excluded("memories/a.md") {
+		t.Errorf("a mistake outside the backup settings: %+v", b)
+	}
+	if skip, _ := BrainFolderFilter("x", dir, &approved, true, false); !strings.Contains(skip, "cannot be read") {
+		t.Errorf("the export takes the folder: %q", skip)
+	}
 	// Unreadable: skipped, and marked so.
 	writeFile(t, filepath.Join(dir, manifest.File), "{not json")
 	if b := brainBackupOf("x", dir, &approved, true); b.Skip == "" || !b.Unreadable || !b.excluded("memories/a.md") {

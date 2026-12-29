@@ -14,6 +14,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/cloud"
 	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/fsx"
+	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/snapshot"
 	"github.com/Icewater1337/fridolin/internal/store"
 )
@@ -71,14 +72,91 @@ type checkRecord struct {
 }
 
 // deletionHold is a snapshot that found most files gone: pruning waits
-// until the person allows it (POST /api/vault/prune/allow), so the
-// snapshots that still hold them are not thinned out meanwhile.
+// until the person allows it (POST /api/vault/prune/allow) or the files
+// are back (filesBack), so the snapshots that still hold them are not
+// thinned out meanwhile.
 type deletionHold struct {
 	Since     time.Time `json:"since"`
 	Snapshot  string    `json:"snapshot"`
 	Kind      string    `json:"kind"`
 	PrevFiles int       `json:"prev_files"`
 	Files     int       `json:"files"`
+	// Lost are the snapshots whose files went: the one before Snapshot,
+	// and the one before each later snapshot that lost most of its files
+	// too. A hold from before this was kept has none, and waits for the
+	// person.
+	Lost []lostSnapshot `json:"lost,omitempty"`
+}
+
+// lostSnapshot is a snapshot most of whose files Next, the one after it of
+// its kind, did not have.
+type lostSnapshot struct {
+	Snapshot string `json:"snapshot"`
+	Next     string `json:"next"`
+	Kind     string `json:"kind"`
+	Files    int    `json:"files"`
+}
+
+// holdPruning is the hold after rec lost most of the files of base: a new
+// one, or hold with base added. It leaves hold itself alone, which a copy
+// of the status may share.
+func holdPruning(hold *deletionHold, base, rec *snapshotRecord) *deletionHold {
+	lost := lostSnapshot{Snapshot: base.ID, Next: rec.ID, Kind: rec.Kind, Files: base.Files}
+	if hold == nil {
+		return &deletionHold{Since: rec.At, Snapshot: rec.ID, Kind: rec.Kind, PrevFiles: base.Files, Files: rec.Files, Lost: []lostSnapshot{lost}}
+	}
+	if len(hold.Lost) == 0 {
+		return hold // what it lost first is not known
+	}
+	next := *hold
+	next.Lost = append(slices.Clone(hold.Lost), lost)
+	return &next
+}
+
+// filesBack reports whether the files hold waits for are back: of those
+// that went with each snapshot in Lost, the last snapshot of its kind
+// lacks no more than the guard lets go. It looks for those files at their
+// paths: a count alone could come back with other files, and what else
+// went since, such as old logs, is none of the hold's.
+func (t takenSnapshots) filesBack(ctx context.Context, repo *snapshot.Restic, hold *deletionHold, charge func(op string)) (bool, error) {
+	for _, l := range hold.Lost {
+		last := t.TakenHourly
+		if l.Kind == snapshotNightly {
+			last = t.TakenNightly
+		}
+		if last == nil || last.ID == l.Next {
+			return false, nil
+		}
+		went, err := repo.FilesGone(ctx, l.Snapshot, l.Next)
+		charge("diff")
+		if err != nil {
+			return false, err
+		}
+		missing, err := repo.FilesGone(ctx, l.Snapshot, last.ID)
+		charge("diff")
+		if err != nil {
+			return false, err
+		}
+		if snapshot.MassDeletion(l.Files, l.Files-inBoth(went, missing)) {
+			return false, nil
+		}
+	}
+	return len(hold.Lost) > 0, nil
+}
+
+// inBoth counts the entries of a that b has too; neither repeats one.
+func inBoth(a, b []string) int {
+	in := make(map[string]bool, len(a))
+	for _, x := range a {
+		in[x] = true
+	}
+	n := 0
+	for _, x := range b {
+		if in[x] {
+			n++
+		}
+	}
+	return n
 }
 
 // takenSnapshots are the last hourly and nightly snapshot that were taken
@@ -496,6 +574,7 @@ func (vs *vaultSnapshots) snapshotLocked(ctx context.Context, kind string) {
 		rec.ID, rec.Files, rec.BytesAdded = shortID(sum.SnapshotID), sum.TotalFilesProcessed, sum.DataAdded
 	}
 	var prev *snapshotRecord
+	var held *deletionHold // a hold that starts now
 	vs.update(func(st *snapshotsStatus) {
 		if kind == snapshotHourly {
 			prev, st.LastHourly = st.LastHourly, rec
@@ -505,20 +584,40 @@ func (vs *vaultSnapshots) snapshotLocked(ctx context.Context, kind string) {
 		st.Last = rec
 		// The mass-deletion guard of the Drive backup, for snapshots: a
 		// snapshot that lost most of the files of the one taken before
-		// holds pruning until the person says the deletion was meant.
+		// holds pruning until they are back or the person says the
+		// deletion was meant.
 		if err == nil {
-			if base := st.massDeletion(kind, prev, rec); base != nil && st.DeletionHold == nil {
-				st.DeletionHold = &deletionHold{Since: rec.At, Snapshot: rec.ID, Kind: kind, PrevFiles: base.Files, Files: rec.Files}
-				vs.s.log.Warn("vault: a snapshot lost most of the files of the one before; pruning waits until you allow it on the Vault page",
+			if base := st.massDeletion(kind, prev, rec); base != nil {
+				if st.DeletionHold == nil {
+					held = holdPruning(nil, base, rec)
+					st.DeletionHold = held
+				} else {
+					st.DeletionHold = holdPruning(st.DeletionHold, base, rec)
+				}
+				vs.s.log.Warn("vault: a snapshot lost most of the files of the one before; pruning waits until they are back or you allow it on the Vault page",
 					"kind", kind, "files", rec.Files, "before", base.Files)
 			}
 		}
 	})
+	if err == nil {
+		vs.s.tellUnreadable()
+	}
+	if held != nil {
+		vs.s.tellOwner(outboundmsg.PruningHeld("", held.PrevFiles, held.Files))
+	}
 	if err != nil || kind != snapshotNightly {
 		return
 	}
-	if vs.state().DeletionHold != nil {
-		return
+	if st := vs.state(); st.DeletionHold != nil {
+		back, err := st.filesBack(ctx, vs.restic(), st.DeletionHold, vs.charge)
+		if err != nil && ctx.Err() == nil {
+			vs.s.log.Warn("vault: comparing the snapshots of a deletion hold failed", "err", err)
+		}
+		if !back {
+			return
+		}
+		vs.s.log.Info("vault: the files a deletion hold waited for are back; pruning goes on", "snapshot", st.DeletionHold.Snapshot)
+		vs.update(func(now *snapshotsStatus) { now.DeletionHold = nil })
 	}
 	prune := &vaultRecord{At: time.Now().UTC()}
 	vs.charge("forget-prune")
@@ -547,7 +646,10 @@ var resticCosts = map[string]cloud.Cost{
 	"check-read-data": {B: 50},
 	"copy":            {B: 20, C: 10},
 	"snapshots":       {B: 3, C: 6},
-	"restore":         {B: 50, C: 8},
+	// Not measured: like "snapshots", and what of the two snapshots'
+	// folder lists the cache does not have.
+	"diff":    {B: 20, C: 6},
+	"restore": {B: 50, C: 8},
 	// The housekeeping job's look at the locks: a listing, then one
 	// restic run per lock, and unlock, each logging in like "exists".
 	"list-locks": {B: 3, C: 7},
