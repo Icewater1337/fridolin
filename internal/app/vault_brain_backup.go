@@ -23,8 +23,9 @@ type brainBackup struct {
 	Dir string `json:"dir"` // absolute
 	// Skip says why the whole folder is left out; "" when it is backed up.
 	Skip string `json:"skip,omitempty"`
-	// Unreadable is set when it is left out because its brain.json could
-	// not be read: the vault does not upload what might be excluded.
+	// Unreadable is set when it is left out because the backup settings
+	// in its brain.json could not be read: the vault does not upload what
+	// might be excluded.
 	Unreadable bool `json:"unreadable,omitempty"`
 	// patterns are backup.ExcludePatterns, relative to Dir: what stays
 	// out of the cloud.
@@ -55,7 +56,9 @@ func brainBackupOf(id, dir string, approved *manifest.Manifest, includeSecrets b
 		b.Skip = "the folder does not exist"
 		return b
 	}
-	disk, err := manifest.Read(dir)
+	// The backup settings alone: a mistake elsewhere in the file must not
+	// take the folder out of the backups.
+	disk, err := manifest.ReadBackup(dir)
 	if err != nil {
 		b.Skip, b.Unreadable = "its brain.json cannot be read: "+err.Error(), true
 		return b
@@ -122,7 +125,7 @@ func backupPolicies(refs []vaultBrainRef, home string) []manifest.Policy {
 		if r.Approved != nil {
 			approved = append(approved, r.Approved.FolderRules(dir, home)...)
 		}
-		if m, err := manifest.Read(dir); err == nil {
+		if m, err := manifest.ReadBackup(dir); err == nil {
 			disk = append(disk, m.FolderRules(dir, home)...)
 		}
 	}
@@ -240,6 +243,11 @@ type vaultBrainRef struct {
 // given, the brain's own.
 func BrainFolderFilter(id, dir string, approved *manifest.Manifest, includeSecrets, approvedOnly bool, policies ...manifest.Policy) (skip string, excluded func(rel string) bool) {
 	b := brainBackupOf(id, dir, approved, includeSecrets, policies...)
+	if _, err := manifest.Read(dir); err != nil && b.Skip == "" {
+		// The backups go by the backup settings alone; an export moves the
+		// brain, and says that it leaves such a folder home.
+		b.Skip, b.Unreadable = "its brain.json cannot be read: "+err.Error(), true
+	}
 	if approvedOnly && approved != nil && !b.Unreadable {
 		if _, err := os.Stat(dir); err == nil {
 			// The approved node policy alone, as for the rest.
