@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -694,11 +695,50 @@ func TestAddresses(t *testing.T) {
 	}
 }
 
+// slowLine is a listener whose connections send only so many bytes a
+// second, with little of it buffered on the way.
+type slowLine struct {
+	net.Listener
+	perSecond int
+}
+
+func (l slowLine) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &slowConn{Conn: c, perSecond: l.perSecond}, nil
+}
+
+type slowConn struct {
+	net.Conn
+	perSecond int
+}
+
+func (c *slowConn) Write(p []byte) (int, error) {
+	n := 0
+	for len(p) > 0 {
+		k, err := c.Conn.Write(p[:min(len(p), 16<<10)])
+		n, p = n+k, p[k:]
+		if err != nil {
+			return n, err
+		}
+		time.Sleep(time.Duration(k) * time.Second / time.Duration(c.perSecond))
+	}
+	return n, nil
+}
+
 // node connects a node agent of this process to the core.
 func (c *core) node() (*nodeagent.Agent, context.CancelFunc) {
+	return c.nodeOver(nodes.Options{}, func(ln net.Listener) net.Listener { return ln })
+}
+
+// nodeOver is node with a core of opts, over a line made of its listener.
+func (c *core) nodeOver(opts nodes.Options, line func(net.Listener) net.Listener) (*nodeagent.Agent, context.CancelFunc) {
 	t := c.t
 	t.Helper()
-	svc, err := nodes.New(nodes.Options{Dir: c.at("nodes"), Logf: t.Logf})
+	opts.Dir, opts.Logf = c.at("nodes"), t.Logf
+	svc, err := nodes.New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -706,7 +746,7 @@ func (c *core) node() (*nodeagent.Agent, context.CancelFunc) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Serve(ln); err != nil {
+	if err := svc.Serve(line(ln)); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.Stop)
@@ -817,6 +857,48 @@ func TestANodeHoldsTheRepositories(t *testing.T) {
 	}
 	if n, _ := c.nodes.Registry().Get(a.ID()); n.Approved.GitHost != nil {
 		t.Error("the node may still hold the repositories")
+	}
+}
+
+// As many pushes as a node takes at once go through a slow line, none of
+// them so long in the way of the others that the node loses its
+// connection. The line is one of 2 Mbit/s, where the real time limit of
+// 15 seconds holds, with both five times as fast.
+func TestPushesOverASlowLine(t *testing.T) {
+	t.Parallel()
+	c := newCore(t)
+	const faster = 5
+	a, _ := c.nodeOver(nodes.Options{WriteTimeout: 15 * time.Second / faster}, func(ln net.Listener) net.Listener {
+		return slowLine{Listener: ln, perSecond: faster * 2_000_000 / 8}
+	})
+	c.add(Repo{Name: "notes"})
+	tok := c.token(true)
+	if err := c.s.Move(a.ID(), false); err != nil {
+		t.Fatal(err)
+	}
+	c.s.wg.Wait()
+	heads := make([]string, nodeproto.GitSessions)
+	for i := range heads {
+		w := fmt.Sprintf("w%d", i)
+		c.git(c.dir, "clone", "-q", c.url("notes", tok), w)
+		data := make([]byte, 1_500_000)
+		_, _ = rand.NewChaCha8([32]byte{byte(i)}).Read(data)
+		heads[i] = c.commit(c.at(w), "data", string(data))
+	}
+	var wg sync.WaitGroup
+	for i := range heads {
+		wg.Go(func() {
+			if out, err := c.tryGit(c.at(fmt.Sprintf("w%d", i)), "push", "-q", "origin", fmt.Sprintf("HEAD:b%d", i)); err != nil {
+				t.Errorf("push %d: %v %s", i, err, out)
+			}
+		})
+	}
+	wg.Wait()
+	refs := c.git(c.dir, "ls-remote", c.url("notes", tok))
+	for i, h := range heads {
+		if !strings.Contains(refs, fmt.Sprintf("%s\trefs/heads/b%d", h, i)) {
+			t.Errorf("branch b%d is not at %s:\n%s", i, h, refs)
+		}
 	}
 }
 
