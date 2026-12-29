@@ -480,3 +480,21 @@ func TestExportLiveFileChangesDuringExport(t *testing.T) {
 		}
 	})
 }
+
+// An export has the git server's copies, not its repositories, nor the
+// copies that must stay on the machines.
+func TestExportOfTheGitServer(t *testing.T) {
+	for rel, out := range map[string]bool{
+		"git": false, "git/copies": false, "git/repos": true, "git/trash": true, "git/tmp": true, "git/hooks": true,
+		"core/git-copies": true, "brains-folders/main/git/repos": false,
+	} {
+		if excluded(rel, true) != out {
+			t.Errorf("%s: left out %v, want %v", rel, !out, out)
+		}
+	}
+	for _, rel := range []string{"git/state.json", "git/copies/notes.bundle"} {
+		if excluded(rel, false) {
+			t.Errorf("%s is left out", rel)
+		}
+	}
+}

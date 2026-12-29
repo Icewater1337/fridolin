@@ -637,9 +637,11 @@ func (r *Registry) ApproveCommands(id string) (*Node, error) {
 		if n.Approved.Backup != nil {
 			folders = n.Approved.Backup.Folders
 		}
+		gitHost := n.Approved.GitHost
 		n.Approved, n.CommandsApprovedAt = n.Declared, &now
 		// core-host is no command: the owner's vote on a move confirms it.
-		n.Approved.CoreHost = nil
+		// Nor is git-host, which the Git page approves (ApproveGitHost).
+		n.Approved.CoreHost, n.Approved.GitHost = nil, gitHost
 		if b := n.Declared.Backup; b != nil {
 			n.Approved.Backup = &nodeproto.BackupCap{Roots: slices.Clone(b.Roots), Folders: folders}
 		}
@@ -660,6 +662,26 @@ func (r *Registry) ConfirmCoreHost(id string) (*Node, error) {
 		if n.CoreHostConfirmedAt == nil {
 			n.CoreHostConfirmedAt = &now
 		}
+		return nil
+	})
+}
+
+// ApproveGitHost lets node id hold the git server's repositories, or no
+// longer. The owner's choice of the machine on the Git page calls it.
+func (r *Registry) ApproveGitHost(id string, on bool) (*Node, error) {
+	return r.change(id, func(n *Node, _ time.Time) error {
+		switch {
+		case !on:
+			n.Approved.GitHost = nil
+			return nil
+		case n.Device == nodeproto.DeviceRevoked:
+			return ErrRevoked
+		case n.Device == nodeproto.DevicePending:
+			return ErrNotApproved
+		case n.Declared.GitHost == nil:
+			return fmt.Errorf("%w: node %s does not offer to hold the git server's repositories: it needs git, a current fridolin and no \"git_host\": false in its node.json", ErrInvalidInput, n.ID)
+		}
+		n.Approved.GitHost = &nodeproto.GitHostCap{}
 		return nil
 	})
 }

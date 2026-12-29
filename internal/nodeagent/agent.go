@@ -131,6 +131,7 @@ type Agent struct {
 	sbxSettings sbxSettingsState
 	inst        frideInstances
 	ts          tailscaleHeal
+	git         gitHost
 }
 
 // Load makes the agent of the node in dir.

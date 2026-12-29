@@ -591,3 +591,57 @@ func TestFailedSaveLeavesRegistryUnchanged(t *testing.T) {
 	r = r2
 	check("on disk after a heartbeat")
 }
+
+// TestApproveGitHost: only the owner's choice on the Git page approves
+// git-host; approving what a node offers does not, and leaves it be.
+func TestApproveGitHost(t *testing.T) {
+	r, err := OpenRegistry(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := func(name string, c nodeproto.Capabilities) string {
+		code, _, _ := r.NewJoinCode()
+		h := hello(t, code, c)
+		h.Name = name
+		if _, err := r.Hello(h, ""); err != nil {
+			t.Fatal(err)
+		}
+		return h.DeviceID
+	}
+	id := join("nas", nodeproto.Capabilities{Host: true, GitHost: &nodeproto.GitHostCap{Version: "2.51.0"}})
+	if _, err := r.ApproveGitHost(id, true); !errors.Is(err, ErrNotApproved) {
+		t.Fatalf("a pending device: %v", err)
+	}
+	if _, err := r.ApproveDevice(id); err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.ApproveCommands(id)
+	if err != nil || n.Effective().GitHost != nil || n.Commands() != nodeproto.CommandsApproved {
+		t.Fatalf("approving what it offers: %+v %v", n, err)
+	}
+	if n, err = r.ApproveGitHost(id, true); err != nil || n.Effective().GitHost == nil {
+		t.Fatalf("chosen on the Git page: %+v %v", n, err)
+	}
+	if n, err = r.ApproveCommands(id); err != nil || n.Effective().GitHost == nil {
+		t.Fatalf("approving again: %+v %v", n, err)
+	}
+	if n, err = r.ApproveGitHost(id, false); err != nil || n.Effective().GitHost != nil {
+		t.Fatalf("no longer: %+v %v", n, err)
+	}
+	if _, err := r.ApproveGitHost(id, true); err != nil {
+		t.Fatal(err)
+	}
+	if n, err = r.Revoke(id); err != nil || n.Effective().GitHost != nil {
+		t.Fatalf("revoked: %+v %v", n, err)
+	}
+	if _, err := r.ApproveGitHost(id, true); !errors.Is(err, ErrRevoked) {
+		t.Errorf("a revoked device: %v", err)
+	}
+	other := join("old", nodeproto.Capabilities{Host: true})
+	if _, err := r.ApproveDevice(other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ApproveGitHost(other, true); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("a node without git-host: %v", err)
+	}
+}

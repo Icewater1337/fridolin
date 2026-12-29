@@ -167,6 +167,9 @@ func (s *Service) MoveCheck(ctx context.Context, src, dst string) (MoveReport, e
 		rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s: %s", rep.Target.Name, why))
 	}
 	s.moveSite(&rep)
+	if s.staysBehind != nil {
+		rep.Warnings = append(rep.Warnings, s.staysBehind()...)
+	}
 	if s.movePolicy != nil && rep.Target.ID != "" {
 		rep.Blocking = append(rep.Blocking, s.movePolicy(rep.Target.ID, rep.Target.Name)...)
 	}

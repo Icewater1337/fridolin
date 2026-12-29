@@ -258,6 +258,7 @@ func TestGoldenGETEndpoints(t *testing.T) {
 		{"connections", "/api/connections", []string{"month"}},
 		{"gitlab", "/api/gitlab", nil},
 		{"git-identities", "/api/git-identities", nil},
+		{"git", "/api/git", nil},
 		{"brain-skills", "/api/brains/main/skills", nil},
 		{"brain-skills-unknown-brain", "/api/brains/nope/skills", nil},
 		{"errands", "/api/errands", nil},

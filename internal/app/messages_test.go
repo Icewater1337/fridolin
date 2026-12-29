@@ -204,6 +204,8 @@ func catalogue() []struct{ name, text string } {
 		{"frideQueuedNotice", outboundmsg.FrideQueuedNotice(3, "laptop: not enough memory for another stack")},
 		{"frideNotLoggedInNotice(moved)", outboundmsg.FrideNotLoggedInNotice(3, "box", "laptop", nodeproto.FrideLoginFix)},
 		{"frideNotLoggedInNotice(stays)", outboundmsg.FrideNotLoggedInNotice(3, "box", "", nodeproto.FrideLoginFix)},
+		{"gitConflictNotice", outboundmsg.GitConflictNotice("project", "feature/x")},
+		{"gitExchangeFailingNotice", outboundmsg.GitExchangeFailingNotice("project", "the original does not accept Fridolin's sign-in")},
 		{"frideHostNoLoginNotice", outboundmsg.FrideHostNoLoginNotice("icebase", `no Claude token is stored for FrIDE's agents; in an administrator PowerShell there: fridolin node secrets set claude.oauth.token --state-dir "C:\Users\you\.fridolin-node", with the token claude setup-token prints`)},
 		{"fridePlacedNotice", outboundmsg.FridePlacedNotice(3, "laptop")},
 		{"nodeTailscaleOnNotice", outboundmsg.NodeTailscaleOnNotice("mini", 19*time.Hour+28*time.Minute+40*time.Second)},

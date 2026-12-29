@@ -122,6 +122,23 @@ func (l Layout) Core() string { return l.join("core") }
 // (internal/secretxfer, LocalDir).
 func (l Layout) LocalSecrets() string { return l.join("core", "local-secrets") }
 
+// Git is the git server's folder (docs/GITSERVER.md): its settings, the
+// repositories while the core holds them, and copies/, their backup
+// copies. Snapshots and exports take the settings and the copies, not the
+// repositories (GitWork).
+func (l Layout) Git() string { return l.join("git") }
+
+// GitWork are the folders of Git that neither a snapshot nor an export
+// takes: git repacks its files as it likes, and copies/ holds the same.
+func (l Layout) GitWork() []string {
+	return []string{l.join("git", "repos"), l.join("git", "trash"), l.join("git", "tmp"), l.join("git", "hooks")}
+}
+
+// GitMachineCopies holds the copies of repositories that must stay on the
+// machines: in core/, which no export takes, and left out of the snapshots
+// that go to the cloud, but not of a node target's.
+func (l Layout) GitMachineCopies() string { return l.join("core", "git-copies") }
+
 // The memory index and standing intents (M7).
 
 // MemoryIndex is brain id's memory index, derived from its folder and

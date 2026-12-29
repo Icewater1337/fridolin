@@ -224,6 +224,10 @@ type FrideInstanceStartParams struct {
 	// tokens stay on the node: the instance sees placeholders, which
 	// sbx's proxy swaps for them.
 	Identities []FrideIdentity `json:"identities,omitempty"`
+	// GitPush are where its clones push to when that is not where they
+	// came from: the core's git server (docs/GITSERVER.md), which an
+	// identity of Identities signs in to.
+	GitPush []FrideGitPush `json:"git_push,omitempty"`
 	// Egress are hosts the instance may reach beyond its baseline.
 	Egress []string `json:"egress,omitempty"`
 	// Git is the commit name and email for workspaces of no identity.
@@ -272,6 +276,12 @@ type FrideIdentity struct {
 	Token string `json:"token,omitempty"`
 }
 
+// FrideGitPush sends the pushes of the clone of URL to Push.
+type FrideGitPush struct {
+	URL  string `json:"url"`
+	Push string `json:"push"`
+}
+
 // FrideGitUser is a commit name and email.
 type FrideGitUser struct {
 	Name  string `json:"name"`
@@ -298,12 +308,17 @@ func (p FrideInstanceStartParams) Check() error {
 	if p.MemoryMB < MinFrideInstanceMemoryMB || p.MemoryMB > MaxFrideInstanceMemoryMB {
 		return fmt.Errorf("memory_mb %d is not between %d and %d", p.MemoryMB, MinFrideInstanceMemoryMB, MaxFrideInstanceMemoryMB)
 	}
-	if len(p.Repos) > maxFrideRepos || len(p.Identities) > maxInstanceIdentities || len(p.Egress) > maxInstanceEgress {
+	if len(p.Repos) > maxFrideRepos || len(p.GitPush) > maxFrideRepos || len(p.Identities) > maxInstanceIdentities || len(p.Egress) > maxInstanceEgress {
 		return errors.New("too many repositories, identities or egress hosts")
 	}
 	for _, r := range p.Repos {
 		if r == "" || len(r) > maxURLLen || !utf8.ValidString(r) || strings.ContainsAny(r, "\x00\r\n ") {
 			return fmt.Errorf("repository %q", r)
+		}
+	}
+	for _, g := range p.GitPush {
+		if g.URL == "" || len(g.URL) > maxURLLen || len(g.Push) > maxURLLen || !strings.HasPrefix(g.Push, "https://") || strings.ContainsAny(g.URL+g.Push, "\x00\r\n ") {
+			return fmt.Errorf("pushing %q to %q", g.URL, g.Push)
 		}
 	}
 	for _, id := range p.Identities {

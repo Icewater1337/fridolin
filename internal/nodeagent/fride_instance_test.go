@@ -651,6 +651,41 @@ func TestFrideInstanceRepos(t *testing.T) {
 	}
 }
 
+// Repositories on the core's git server push there, signed in with a
+// token the VM never sees; without them nothing pushes there any more.
+func TestFrideInstanceGitServer(t *testing.T) {
+	t.Parallel()
+	f := newInstFix(t)
+	ff := f.fride("work")
+	const token = "fgit_i_madeUp" // personal-data:ignore (a made-up token)
+	p := workParams()
+	p.Identities = append(p.Identities, nodeproto.FrideIdentity{ID: "fridolin", Kind: "generic", Host: "core.example.ts.net", Token: token})
+	p.GitPush = []nodeproto.FrideGitPush{{URL: "https://gitlab.example.com/group/app.git", Push: "https://core.example.ts.net/git/app.git"}}
+	f.start(p)
+	if got := f.vm("work", "git-push"); got != "https://gitlab.example.com/group/app.git https://core.example.ts.net/git/app.git" {
+		t.Errorf("git-push got %q", got)
+	}
+	if !slices.Contains(fakeSandboxRules(f.fake, "fride-work"), "core.example.ts.net:443") {
+		t.Error("the sandbox may not reach the git server")
+	}
+	id := ff.GitIdentities()["fridolin"]
+	if got := fakeCustom(f.fake, id.Token); got != "core.example.ts.net="+token {
+		t.Errorf("sbx's secret for the git server: %q", got)
+	}
+	noTokenIn(t, f.fake, token)
+	f.start(workParams())
+	if got := f.vm("work", "git-push"); got != "" {
+		t.Errorf("without the git server git-push got %q", got)
+	}
+	if _, ok := ff.GitIdentities()["fridolin"]; ok || strings.Contains(f.vm("work", "credentials"), "core.example.ts.net") {
+		t.Error("the instance still signs in to the git server")
+	}
+	p.GitPush[0].Push = "http://core.example.ts.net/git/app.git"
+	if p.Check() == nil {
+		t.Error("pushing without encryption was taken")
+	}
+}
+
 // The node declares fride_host once it is set up: sbx's version and
 // readiness, the machine's memory, what it keeps (6144 MB, or node.json's
 // reserve_mb), and the instances; a box never does.

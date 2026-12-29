@@ -38,6 +38,10 @@ type Capabilities struct {
 	// of its own: the owner's vote on the first move to the machine is
 	// that (nodes.Node.CoreHostConfirmedAt).
 	CoreHost *CoreHostCap `json:"core_host,omitempty"`
+	// GitHost (git-host) holds the git server's repositories (git.go).
+	// Like core-host every node offers it, and the owner's choice of the
+	// machine approves it.
+	GitHost *GitHostCap `json:"git_host,omitempty"`
 	// FullAccess (full-access) lets the brains the core trusts with it
 	// (config nodes.full_access_brains) run any command here, the exec
 	// allowlist aside, and open terminals without the sandbox. The node
@@ -220,6 +224,9 @@ func (c Capabilities) Check() error {
 		return err
 	}
 	if err := c.CoreHost.Check(); err != nil {
+		return err
+	}
+	if err := c.GitHost.Check(); err != nil {
 		return err
 	}
 	if err := c.FrideHost.Check(); err != nil {
@@ -406,6 +413,9 @@ func (c Capabilities) Allows(method string) bool {
 	if slices.Contains(CoreHostMethods, method) {
 		return c.CoreHost != nil
 	}
+	if slices.Contains(GitMethods, method) {
+		return c.GitHost != nil
+	}
 	if slices.Contains(BrainMethods, method) {
 		// Full access is the owner's trust in the brain here; it serves
 		// only with exec or terminal approved too, as it widens them.
@@ -415,7 +425,7 @@ func (c Capabilities) Allows(method string) bool {
 }
 
 // Empty reports whether nothing that needs the owner's approval is
-// offered: core-host does not (see Capabilities.CoreHost).
+// offered: core-host and git-host do not (see Capabilities.CoreHost).
 func (c Capabilities) Empty() bool {
 	return (c.Exec == nil || len(c.Exec.Allow) == 0 && len(c.Exec.AcceptFromCore) == 0) && (c.FS == nil || len(c.FS.Roots) == 0) && !c.Host && !c.Notify && c.Fride == nil && c.FrideHost == nil && c.AndroidBuild == nil && c.Backup == nil && c.Update == nil && c.Agent == nil && c.Terminal == nil && !c.FullAccess
 }
@@ -428,8 +438,9 @@ func (c Capabilities) Empty() bool {
 // platforms, are only what the node reports; so are update and sbx's
 // state in sandbox. Backup is covered for the
 // places the approval lends (coversBackup); its folders are the
-// approval's own. core-host is always covered: it is no approval of
-// commands, and Empty leaves it out (see Capabilities.CoreHost).
+// approval's own. core-host and git-host are always covered: they are no
+// approval of commands, and Empty leaves them out (see
+// Capabilities.CoreHost).
 func Covers(approved, declared Capabilities) bool {
 	if declared.Host && !approved.Host || declared.Notify && !approved.Notify || declared.FullAccess && !approved.FullAccess || declared.Fride != nil && approved.Fride == nil {
 		return false
@@ -475,7 +486,7 @@ func Covers(approved, declared Capabilities) bool {
 // Asked is what c asks the owner to approve: c without what the node only
 // reports, which Covers leaves out too (FrIDE's address, repositories and
 // login, a FrIDE host's state, memory and instances, the JDK and
-// platforms), and without core-host. Two declarations that ask the same
+// platforms), and without core-host and git-host. Two declarations that ask the same
 // are one request, however often a FrIDE host's free memory changes.
 func (c Capabilities) Asked() Capabilities {
 	if c.Fride != nil {
@@ -488,7 +499,7 @@ func (c Capabilities) Asked() Capabilities {
 	if c.AndroidBuild != nil {
 		c.AndroidBuild = &AndroidBuildCap{}
 	}
-	c.CoreHost = nil
+	c.CoreHost, c.GitHost = nil, nil
 	return c
 }
 
@@ -507,6 +518,9 @@ func Intersect(declared, approved Capabilities) Capabilities {
 		ch := *d
 		ch.SendTo = slices.Clone(d.SendTo)
 		out.CoreHost = &ch
+	}
+	if declared.GitHost != nil && approved.GitHost != nil {
+		out.GitHost = &GitHostCap{Version: declared.GitHost.Version}
 	}
 	out.Agent = intersectWork(declared.Agent, approved.Agent)
 	out.Terminal = intersectWork(declared.Terminal, approved.Terminal)
@@ -642,6 +656,9 @@ func (c Capabilities) Summary() string {
 	}
 	if c.CoreHost != nil {
 		parts = append(parts, c.CoreHost.summary())
+	}
+	if c.GitHost != nil {
+		parts = append(parts, "git-host")
 	}
 	if c.FullAccess {
 		parts = append(parts, "full-access")

@@ -43,6 +43,8 @@ A node exists only to help the core.
 - It takes over work from the core.
 - It receives the secrets the core gives it for that work.
 - It keeps backups for the core.
+- It can hold the git server's repositories for the core, when the owner
+  picks it ([GITSERVER.md](GITSERVER.md)).
 - It can become the core.
 
 ### FrIDE

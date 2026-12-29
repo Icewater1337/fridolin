@@ -48,3 +48,59 @@ func TestInstanceServeGivesFrideItsPort(t *testing.T) {
 		}
 	}
 }
+
+// The git-push script sets where each clone pushes to, changes it, takes
+// back what it set, and leaves a push address someone else set alone.
+func TestInstanceGitPush(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the script runs in the VM's sh")
+	}
+	home := t.TempDir()
+	repos := filepath.Join(home, "fride-companion", "repos")
+	run := func(argv ...string) string {
+		t.Helper()
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "GIT_CONFIG_NOSYSTEM=1"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", argv, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	const from = "https://github.com/you/"
+	run(frideInstanceScript(frideInstanceGitPush)...) // with no clones yet
+	for _, name := range []string{"app", "lib", "own", "here"} {
+		run("git", "init", "-q", filepath.Join(repos, name))
+		if name != "here" {
+			run("git", "-C", filepath.Join(repos, name), "remote", "add", "origin", from+name)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(repos, "no repository"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run("git", "-C", filepath.Join(repos, "own"), "remote", "set-url", "--push", "origin", "https://example.com/mine")
+	push := func(name string) string {
+		t.Helper()
+		return run("git", "-C", filepath.Join(repos, name), "remote", "get-url", "--push", "origin")
+	}
+	set := func(want map[string]string, pairs ...string) {
+		t.Helper()
+		for range 2 { // a second time changes nothing
+			run(frideInstanceScript(frideInstanceGitPush, pairs...)...)
+			for name, url := range want {
+				if got := push(name); got != url {
+					t.Errorf("after %q %s pushes to %s, want %s", pairs, name, got, url)
+				}
+			}
+		}
+	}
+	const core = "https://core.example.ts.net/git/"
+	set(map[string]string{"app": core + "app.git", "lib": from + "lib", "own": "https://example.com/mine"},
+		from+"app.git", core+"app.git", from+"own", core+"own.git")
+	set(map[string]string{"app": core + "app2.git", "lib": core + "lib.git"}, from+"app", core+"app2.git", from+"lib/", core+"lib.git")
+	set(map[string]string{"app": from + "app", "lib": core + "lib.git"}, from+"lib.git", core+"lib.git")
+	set(map[string]string{"app": from + "app", "lib": from + "lib", "own": "https://example.com/mine"})
+	if out := run("git", "-C", filepath.Join(repos, "lib"), "config", "--local", "--list"); strings.Contains(out, "push") {
+		t.Errorf("lib's settings still name a push address:\n%s", out)
+	}
+}
