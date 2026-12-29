@@ -126,11 +126,13 @@ type liveSession struct {
 	idleSince time.Time
 	// What its hooks say it is at (live_stall.go). beats says its fridolin
 	// reports it at all, lastBeat when it last did, zero while no turn is
-	// under way, and tools the turn's tool calls, by id: true for one that
-	// runs, false for one that is over or only waits for a subagent.
+	// under way, tools the turn's tool calls that have not ended, by id:
+	// true for one that runs, false for one that only waits for a
+	// subagent, and ended when each call that ended did, for liveEndedKeep.
 	beats    bool
 	lastBeat time.Time
 	tools    map[string]bool
+	ended    map[string]time.Time
 }
 
 // liveFailure is how often a brain's session failed to come up, until

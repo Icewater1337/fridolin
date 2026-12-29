@@ -210,6 +210,7 @@ func TestLiveBeats(t *testing.T) {
 		{"after the turn", false, []httpapi.LiveBeat{prompt, stop}, false},
 		{"a subagent goes on after the turn", false, []httpapi.LiveBeat{prompt, stop, pre("Bash", "2", "a"), over("a", "2")}, false},
 		{"a tool whose end was lost, a turn later", false, []httpapi.LiveBeat{pre("Bash", "1", ""), stop, prompt}, true},
+		{"a tool whose start comes in after the turn, a turn later", false, []httpapi.LiveBeat{over("", "1"), stop, pre("Read", "1", ""), prompt}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
