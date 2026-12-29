@@ -472,7 +472,16 @@ func (e *Engine) Do(ctx context.Context, op Op, in io.Reader, out io.Writer) (Re
 	return Result{}, errf(CodeBad, "no operation %q", op.Kind)
 }
 
-func (e *Engine) dir(name string) string { return filepath.Join(e.reposDir(), name+".git") }
+func (e *Engine) dir(name string) string { return filepath.Join(e.reposDir(), folder(name)) }
+
+// folder is the name of repository name's folder. Do checked the name; one
+// that would lead out of the folder it is joined to is none here either.
+func folder(name string) string {
+	if !filepath.IsLocal(name) {
+		return ".git" // no repository: CheckName takes no empty name
+	}
+	return name + ".git"
+}
 
 // state is what the engine knows of repository name.
 func (e *Engine) state(name string) *repoState {
@@ -545,8 +554,8 @@ func (e *Engine) remove(ctx context.Context, name string) error {
 	}
 	defer release()
 	e.forget(name)
-	base := filepath.Join(e.trashDir(), e.now().UTC().Format("20060102-150405")+"-"+name)
-	to := base + ".git"
+	to := filepath.Join(e.trashDir(), e.now().UTC().Format("20060102-150405")+"-"+folder(name))
+	base := strings.TrimSuffix(to, ".git")
 	for i := 2; ; i++ {
 		if _, err := os.Lstat(to); errors.Is(err, fs.ErrNotExist) {
 			break

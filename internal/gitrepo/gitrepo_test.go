@@ -55,7 +55,7 @@ func newWorld(t *testing.T, linked bool) *world {
 	w.url = srv.URL + "/proj.git"
 	if linked {
 		w.git(w.dir, "init", "-q", "--bare", "-b", "main", "original.git")
-		w.spec.Upstream = &Upstream{URL: "file://" + filepath.ToSlash(w.original())}
+		w.set(func(s *Spec) { s.Upstream = &Upstream{URL: "file://" + filepath.ToSlash(w.original())} })
 		w.clone("colleague", w.original())
 		w.commit("colleague", "README", "hello\n", "first")
 		w.git(w.at("colleague"), "push", "-q", "origin", "main")
@@ -102,6 +102,20 @@ func (w *world) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		w.updates = res.Updates
 		w.mu.Unlock()
 	}
+}
+
+// set changes what the core says about the repository.
+func (w *world) set(f func(s *Spec)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	f(&w.spec)
+}
+
+// pushed is what the last push did.
+func (w *world) pushed() []Update {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.updates
 }
 
 // later moves the clock on, past what a sync before keeps fresh.
@@ -223,8 +237,8 @@ func TestLocalRepository(t *testing.T) {
 	if got := w.here("main"); got != c1 {
 		t.Fatalf("main is %q, want %q", got, c1)
 	}
-	if len(w.updates) != 2 || w.updates[0].Where != Here || w.updates[0].Refused != "" {
-		t.Fatalf("updates = %+v", w.updates)
+	if u := w.pushed(); len(u) != 2 || u[0].Where != Here || u[0].Refused != "" {
+		t.Fatalf("updates = %+v", u)
 	}
 	w.clone("other", w.url)
 	if got := w.git(w.at("other"), "rev-parse", "HEAD"); got != c1 {
@@ -348,8 +362,8 @@ func TestThePushGoesToTheOriginalFirst(t *testing.T) {
 	}
 	w.both("main", c)
 	w.both("feature/x", c)
-	if len(w.updates) != 2 || w.updates[0].Where != SentOn {
-		t.Fatalf("updates = %+v", w.updates)
+	if u := w.pushed(); len(u) != 2 || u[0].Where != SentOn {
+		t.Fatalf("updates = %+v", u)
 	}
 
 	// The original says no: nothing is kept here.
@@ -363,8 +377,8 @@ func TestThePushGoesToTheOriginalFirst(t *testing.T) {
 	w.commit("mine", "a", "2\n", "more")
 	w.refusedPush("mine", "main is protected", "origin", "main")
 	w.both("main", c)
-	if len(w.updates) != 1 || w.updates[0].Refused == "" || w.updates[0].Where != "" {
-		t.Fatalf("updates = %+v", w.updates)
+	if u := w.pushed(); len(u) != 1 || u[0].Refused == "" || u[0].Where != "" {
+		t.Fatalf("updates = %+v", u)
 	}
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
@@ -387,7 +401,10 @@ func TestWhatOthersPushComesBack(t *testing.T) {
 
 	// Within the moment the last look stays fresh, a push does not know.
 	w.later(-time.Second)
-	w.e.state("proj").syncedAt = w.e.now()
+	st, now := w.e.state("proj"), w.e.now()
+	w.e.mu.Lock()
+	st.syncedAt = now
+	w.e.mu.Unlock()
 	w.commit("mine", "a", "1\n", "mine")
 	w.refusedPush("mine", "it has commits there that you do not have", "origin", "main")
 	if w.there("main") != theirs {
@@ -509,7 +526,7 @@ func TestAnotherOriginal(t *testing.T) {
 	// The next one is empty: it gets everything, and nothing goes here.
 	w.git(w.dir, "init", "-q", "--bare", "-b", "main", "second.git")
 	first := *w.spec.Upstream
-	w.spec.Upstream = &Upstream{URL: "file://" + filepath.ToSlash(w.at("second.git"))}
+	w.set(func(s *Spec) { s.Upstream = &Upstream{URL: "file://" + filepath.ToSlash(w.at("second.git"))} })
 	if r := w.sync(); len(r.Sent) != 2 || r.Changed != 0 {
 		t.Fatalf("sync = %+v", r)
 	}
@@ -518,7 +535,7 @@ func TestAnotherOriginal(t *testing.T) {
 	}
 	// Back at the first one, no token to be had: a branch waits.
 	first.Down = "no token"
-	w.spec.Upstream = &first
+	w.set(func(s *Spec) { s.Upstream = &first })
 	w.later(time.Hour)
 	w.commit("mine", "a", "2\n", "more")
 	w.git(w.at("mine"), "push", "-q", "origin", "main:feature")
@@ -531,8 +548,7 @@ func TestAnotherOriginal(t *testing.T) {
 func TestBranchesThatStay(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, true)
-	w.spec.Keep = []string{"wip/*", "scratch"}
-	w.spec.Checks = Checks{Words: []string{"hush"}}
+	w.set(func(s *Spec) { s.Keep, s.Checks = []string{"wip/*", "scratch"}, Checks{Words: []string{"hush"}} })
 	w.clone("mine", w.url)
 	c := w.commit("mine", "a", "hush\n", "mine")
 	w.git(w.at("mine"), "push", "-q", "origin", "main:wip/a/b", "main:scratch")
@@ -549,7 +565,9 @@ func TestBranchesThatStay(t *testing.T) {
 func TestChecks(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, true)
-	w.spec.Checks = Checks{Emails: []string{"*@example.com"}, AllowEmails: []string{"bot@example.com"}, Words: []string{"Acme Corp"}, Secrets: true}
+	w.set(func(s *Spec) {
+		s.Checks = Checks{Emails: []string{"*@example.com"}, AllowEmails: []string{"bot@example.com"}, Words: []string{"Acme Corp"}, Secrets: true}
+	})
 	w.clone("mine", w.url)
 	mine := w.at("mine")
 	start := w.here("main")
@@ -785,6 +803,12 @@ func TestNames(t *testing.T) {
 	for name, ok := range map[string]bool{"a": true, "my-repo.v2_x": true, "": false, "A": false, "a.git": false, "../a": false, "a/b": false, ".a": false, "a..b": false, "a.lock": false, strings.Repeat("a", 65): false} {
 		if (CheckName(name) == nil) != ok {
 			t.Errorf("CheckName(%q) = %v", name, CheckName(name))
+		}
+	}
+	e := &Engine{root: "/r"}
+	for _, name := range []string{"../a", "/etc", "", "a/../../b"} {
+		if d := e.dir(name); filepath.Dir(d) != e.reposDir() {
+			t.Errorf("%q is in %s", name, d)
 		}
 	}
 	for u, ok := range map[string]bool{"https://github.com/you/project.git": true, "https://git.example:8443/a/b/c.git": true, "http://github.com/a/b": false,

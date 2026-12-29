@@ -78,24 +78,36 @@ func newCore(t *testing.T) *core {
 			return github{e, "file://" + filepath.ToSlash(c.at("original.git"))}, err
 		},
 		Node: func(id string) Host {
-			return NewNodeHost(func(ctx context.Context, m string, p, out any) error { return c.nodes.Call(ctx, id, m, p, out) })
+			return NewNodeHost(func(ctx context.Context, m string, p, out any) error {
+				return c.nodeService().Call(ctx, id, m, p, out)
+			})
 		},
 		Online:   func(id string) bool { c.mu.Lock(); defer c.mu.Unlock(); return c.online[id] },
 		NodeName: func(id string) string { return "node " + id },
 		Hosts:    func() []HostChoice { return nil }, MachineTarget: func() bool { return false },
-		Approve: func(id string, on bool) error { _, err := c.nodes.ApproveGitHost(id, on); return err },
+		Approve: func(id string, on bool) error { _, err := c.nodeService().ApproveGitHost(id, on); return err },
 		SignIn: func(context.Context, Origin) (string, string, error) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			return "u", "t", c.signInErr
 		},
-		Locked:        func() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.locked },
-		InstanceRepos: func(id string) ([]string, bool) { r, ok := c.instances[id]; return r, ok },
-		Pushed:        func(p Push) { c.mu.Lock(); defer c.mu.Unlock(); c.pushes = append(c.pushes, p) },
-		Tell:          func(n News) { c.mu.Lock(); defer c.mu.Unlock(); c.told = append(c.told, n) },
+		Locked: func() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.locked },
+		InstanceRepos: func(id string) ([]string, bool) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			r, ok := c.instances[id]
+			return r, ok
+		},
+		Pushed: func(p Push) { c.mu.Lock(); defer c.mu.Unlock(); c.pushes = append(c.pushes, p) },
+		Tell:   func(n News) { c.mu.Lock(); defer c.mu.Unlock(); c.told = append(c.told, n) },
 	}
 	c.start()
-	c.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { c.s.ServeHTTP(w, r) }))
+	c.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		s := c.s
+		c.mu.Unlock()
+		s.ServeHTTP(w, r)
+	}))
 	c.srv.Config.ReadTimeout = 700 * time.Millisecond
 	c.srv.Start()
 	t.Cleanup(c.srv.Close)
@@ -105,11 +117,38 @@ func newCore(t *testing.T) *core {
 	return c
 }
 
+// set changes what the server is told, between its requests.
+func (c *core) set(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f()
+}
+
+func (c *core) nodeService() *nodes.Service {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.nodes
+}
+
+// news is what the owner was told, and pushed what was pushed.
+func (c *core) news() []News {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.told)
+}
+
+func (c *core) pushed() []Push {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.pushes)
+}
+
 // start makes the service from what is on disk, as a restarted core does.
 func (c *core) start() {
 	c.t.Helper()
-	c.s = New(c.opts)
-	c.t.Cleanup(c.s.wg.Wait)
+	s := New(c.opts)
+	c.set(func() { c.s = s }) // the HTTP server may be running
+	c.t.Cleanup(s.wg.Wait)
 }
 
 func (c *core) at(p string) string { return filepath.Join(c.dir, filepath.FromSlash(p)) }
@@ -204,24 +243,26 @@ func TestTokens(t *testing.T) {
 	}
 
 	// An instance's opens what its settings name, whatever they are now.
-	c.instances["work"] = []string{c.srv.URL + Prefix + "notes.git", "https://github.com/git/other"}
+	c.set(func() {
+		c.instances["work"] = []string{c.srv.URL + Prefix + "notes.git", "https://github.com/git/other"}
+	})
 	inst := c.s.InstanceToken("work")
 	c.git(w, "push", "-q", c.url("notes", inst), "HEAD:x")
 	if out, err := c.tryGit(c.dir, "ls-remote", c.url("other", inst)); err == nil {
 		t.Errorf("an instance reads what it has no part in: %s", out)
 	}
-	c.instances["work"] = nil
+	c.set(func() { c.instances["work"] = nil })
 	if _, err := c.tryGit(c.dir, "ls-remote", c.url("notes", inst)); err == nil {
 		t.Error("an instance's token outlives its repository")
 	}
 	forged := strings.Replace(inst, "_i_"+hexOf("work"), "_i_"+hexOf("play"), 1)
-	c.instances["play"] = []string{c.srv.URL + Prefix + "notes.git"}
+	c.set(func() { c.instances["play"] = []string{c.srv.URL + Prefix + "notes.git"} })
 	if _, err := c.tryGit(c.dir, "ls-remote", c.url("notes", forged)); err == nil || forged == inst {
 		t.Error("one instance's token serves for another")
 	}
 
-	if n := len(c.pushes); n != 2 || c.pushes[0].Who != "laptop" || c.pushes[1].Who != "the FrIDE instance work" || c.pushes[0].Repo != "notes" {
-		t.Errorf("pushes = %+v", c.pushes)
+	if p := c.pushed(); len(p) != 2 || p[0].Who != "laptop" || p[1].Who != "the FrIDE instance work" || p[0].Repo != "notes" {
+		t.Errorf("pushes = %+v", p)
 	}
 	data, err := os.ReadFile(filepath.Join(c.opts.Dir, stateFile))
 	if err != nil || bytes.Contains(data, []byte(all)) {
@@ -294,7 +335,7 @@ func TestLinkedRepository(t *testing.T) {
 
 	// No sign-in to be had is an original that does not answer, but one
 	// the owner hears of, and the client gets the reason.
-	c.signInErr = apperr.New(apperr.Unavailable, "the app is gone")
+	c.set(func() { c.signInErr = apperr.New(apperr.Unavailable, "the app is gone") })
 	if out := c.git(c.at("w"), "push", "origin", "HEAD:feature"); !strings.Contains(out, "the app is gone") {
 		t.Errorf("the push does not say why it waits: %s", out)
 	}
@@ -304,10 +345,10 @@ func TestLinkedRepository(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if r := c.repo("project"); !strings.Contains(r.Error, "the app is gone") || len(c.told) != 1 || !strings.Contains(c.told[0].Failing, "the app is gone") {
-		t.Fatalf("told = %+v, error = %q", c.told, r.Error)
+	if r, n := c.repo("project"), c.news(); !strings.Contains(r.Error, "the app is gone") || len(n) != 1 || !strings.Contains(n[0].Failing, "the app is gone") {
+		t.Fatalf("told = %+v, error = %q", n, r.Error)
 	}
-	c.told = nil
+	c.set(func() { c.told = nil })
 	theirs := c.commit(seed, "c", "1\n")
 	c.git(seed, "push", "-q", "origin", "HEAD:feature")
 	if err := c.s.Sync(context.Background(), "project"); err != nil {
@@ -316,14 +357,14 @@ func TestLinkedRepository(t *testing.T) {
 	if r := c.repo("project"); r.Sync.Unreachable == "" || len(r.Sync.Waiting) != 1 {
 		t.Fatalf("while there is no sign-in: %+v", r.Sync)
 	}
-	c.signInErr = nil
+	c.set(func() { c.signInErr = nil })
 	for range 2 {
 		if err := c.s.Sync(context.Background(), "project"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(c.told) != 1 || c.told[0] != (News{Repo: "project", Branch: "feature"}) {
-		t.Fatalf("told = %+v", c.told)
+	if n := c.news(); len(n) != 1 || n[0] != (News{Repo: "project", Branch: "feature"}) {
+		t.Fatalf("told = %+v", n)
 	}
 	if err := c.s.Resolve(context.Background(), "project", "refs/heads/feature", gitrepo.ResolveBranch); err != nil {
 		t.Fatal(err)
@@ -467,7 +508,7 @@ func TestLockdown(t *testing.T) {
 	tok := c.token(true)
 	c.git(c.dir, "clone", "-q", c.url("project", tok), "w")
 	head := c.commit(c.at("w"), "a", "1\n")
-	c.signInErr = apperr.New(apperr.Unavailable, "away")
+	c.set(func() { c.signInErr = apperr.New(apperr.Unavailable, "away") })
 	c.git(c.at("w"), "push", "-q", "origin", "HEAD:waits")
 	c.s.wg.Wait()
 	lock := func(on bool) {
@@ -669,7 +710,7 @@ func (c *core) node() (*nodeagent.Agent, context.CancelFunc) {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.Stop)
-	c.nodes = svc
+	c.set(func() { c.nodes = svc })
 	code, _, err := svc.NewJoinCode()
 	if err != nil {
 		t.Fatal(err)
@@ -696,9 +737,7 @@ func (c *core) node() (*nodeagent.Agent, context.CancelFunc) {
 	if _, err := svc.ApproveDevice(a.ID()); err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
-	c.online[a.ID()] = true
-	c.mu.Unlock()
+	c.set(func() { c.online[a.ID()] = true })
 	return a, stop
 }
 
@@ -752,9 +791,7 @@ func TestANodeHoldsTheRepositories(t *testing.T) {
 
 	// The node does not come back.
 	stop()
-	c.mu.Lock()
-	c.online[a.ID()] = false
-	c.mu.Unlock()
+	c.set(func() { c.online[a.ID()] = false })
 	if out, err := c.tryGit(c.dir, "ls-remote", c.url("notes", tok)); err == nil || !strings.Contains(out, "503") {
 		t.Errorf("while the node is away: %v %s", err, out)
 	}
