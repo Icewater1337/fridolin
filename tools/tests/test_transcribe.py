@@ -411,7 +411,7 @@ class ElevenLabsBridgeTest(TempDirTestCase):
         self.assertEqual(call["arguments"]["model"], "scribe_v2")
         upload = Path(call["arguments"]["path"])
         self.assertTrue(upload.is_absolute())
-        self.assertEqual(upload.parent.parent, self.dir / "out", "a file the bridge may read")
+        self.assertEqual(upload.parent.parent, (self.dir / "out").resolve(), "a file the bridge may read")
         self.assertFalse(upload.parent.exists(), "removed afterwards")
 
     def test_language_and_model_are_passed_on(self):
