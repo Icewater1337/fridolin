@@ -150,15 +150,24 @@ func (e *Engine) freshen(ctx context.Context, s Spec) {
 	if st.last != nil && st.last.Unreachable != "" {
 		keep = syncDown
 	}
-	fresh := !st.syncedAt.IsZero() && e.now().Sub(st.syncedAt) < keep
+	looked := st.syncedAt
+	fresh := !looked.IsZero() && e.now().Sub(looked) < keep
 	e.mu.Unlock()
 	if fresh {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, serveSync)
+	ctx, cancel := context.WithTimeout(ctx, e.serveSync)
 	defer cancel()
 	if _, err := e.syncLocked(ctx, s); err != nil {
 		e.logf("git server: %s with its original: %v", s.Name, err)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			// The next request does not wait as long again.
+			e.mu.Lock()
+			if st.syncedAt.Equal(looked) {
+				st.syncedAt, st.last = e.now(), &SyncResult{Unreachable: "the original did not answer in time"}
+			}
+			e.mu.Unlock()
+		}
 	}
 }
 
@@ -218,6 +227,7 @@ func (e *Engine) sync(ctx context.Context, s Spec) (*SyncResult, error) {
 			continue
 		}
 		here, was, there := all[ref], all[u.agreed(ref)], all[u.seen(ref)]
+		branch := strings.HasPrefix(ref, "refs/heads/")
 		agree := func() {
 			switch {
 			case there == was:
@@ -231,7 +241,7 @@ func (e *Engine) sync(ctx context.Context, s Spec) (*SyncResult, error) {
 			res.Changed++
 			switch {
 			case there == "":
-				if strings.HasPrefix(ref, "refs/heads/") {
+				if branch {
 					cmds = append(cmds, "update "+e.goneRef(ref, here)+" "+here)
 				}
 				cmds = append(cmds, "delete "+ref+" "+here)
@@ -255,9 +265,11 @@ func (e *Engine) sync(ctx context.Context, s Spec) (*SyncResult, error) {
 		case there == was:
 			// Only this side changed it.
 			send = append(send, refPush{ref: ref, oid: here, lease: there})
-		case there != "" && e.contains(ctx, dir, here, there):
+		// A branch goes forward. A tag that names something else is another
+		// tag, whichever commit is the later one.
+		case branch && there != "" && e.contains(ctx, dir, here, there):
 			take()
-		case there != "" && e.contains(ctx, dir, there, here):
+		case branch && there != "" && e.contains(ctx, dir, there, here):
 			send = append(send, refPush{ref: ref, oid: here, lease: there})
 		default:
 			res.Conflicts = append(res.Conflicts, Conflict{Ref: ref, Here: here, There: there})
@@ -384,17 +396,33 @@ func (e *Engine) resolve(ctx context.Context, op Op) (*SyncResult, error) {
 	c := res.Conflicts[i]
 	base := strings.TrimPrefix(strings.TrimPrefix(c.Ref, "refs/heads/"), "refs/tags/")
 	var cmds []string
-	if op.How == ResolveTheirs {
-		cmds = append(cmds, "update refs/heads/"+KeptPrefix+base+"-"+short(c.Here)+" "+c.Here)
-	} else {
+	// A branch holds a commit, a tag may be an object of its own that names
+	// one, or a file: what no branch can keep, refs/gone does for a while.
+	commit := c.Here
+	if strings.HasPrefix(c.Ref, "refs/tags/") {
+		cmds = append(cmds, "update "+e.goneRef(c.Ref, c.Here)+" "+c.Here)
+		out, err := e.run(ctx, dir, nil, "rev-parse", "--verify", "--quiet", c.Here+"^{commit}")
+		commit = strings.TrimSpace(out)
+		if err != nil {
+			commit = ""
+		}
+	}
+	switch {
+	case op.How == ResolveTheirs:
+		if commit != "" {
+			cmds = append(cmds, "update refs/heads/"+KeptPrefix+base+"-"+short(c.Here)+" "+commit)
+		}
+	case commit == "":
+		return nil, errf(CodeBad, "%s names no commit, so it cannot become a branch: keep it only here", shortRef(c.Ref))
+	default:
 		ref := "refs/heads/" + base + "-fridolin-" + short(c.Here)
-		if err := e.check(ctx, s, nil, []tip{{ref: ref, oid: c.Here}}); err != nil {
+		if err := e.check(ctx, s, nil, []tip{{ref: ref, oid: commit}}); err != nil {
 			return nil, errf(CodeFailed, "%v", err)
 		}
-		if uerr := e.pushUpstream(ctx, dir, nil, s.Upstream, []refPush{{ref: ref, oid: c.Here}}); uerr != nil {
+		if uerr := e.pushUpstream(ctx, dir, nil, s.Upstream, []refPush{{ref: ref, oid: commit}}); uerr != nil {
 			return nil, uerr
 		}
-		cmds = append(cmds, "update "+ref+" "+c.Here, "update "+u.seen(ref)+" "+c.Here, "update "+u.agreed(ref)+" "+c.Here)
+		cmds = append(cmds, "update "+ref+" "+commit, "update "+u.seen(ref)+" "+commit, "update "+u.agreed(ref)+" "+commit)
 	}
 	// The commits have their new name before the old one moves on.
 	if err := e.updateRefs(ctx, dir, cmds); err != nil {

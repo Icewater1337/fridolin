@@ -343,6 +343,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	fctx, stopFride := context.WithCancel(ctx)
 	var fwg sync.WaitGroup
 	fwg.Go(func() { a.frideLoop(fctx) })
+	fwg.Go(func() { a.gitTrash(fctx) })
 	defer fwg.Wait()
 	defer stopFride()
 	a.boxForward(fctx, &fwg)

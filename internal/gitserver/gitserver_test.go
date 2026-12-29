@@ -41,6 +41,7 @@ type core struct {
 	told      []News
 	pushes    []Push
 	signInErr error
+	locked    bool
 	instances map[string][]string
 	online    map[string]bool
 	nodes     *nodes.Service
@@ -88,6 +89,7 @@ func newCore(t *testing.T) *core {
 			defer c.mu.Unlock()
 			return "u", "t", c.signInErr
 		},
+		Locked:        func() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.locked },
 		InstanceRepos: func(id string) ([]string, bool) { r, ok := c.instances[id]; return r, ok },
 		Pushed:        func(p Push) { c.mu.Lock(); defer c.mu.Unlock(); c.pushes = append(c.pushes, p) },
 		Tell:          func(n News) { c.mu.Lock(); defer c.mu.Unlock(); c.told = append(c.told, n) },
@@ -290,9 +292,22 @@ func TestLinkedRepository(t *testing.T) {
 	c.git(c.at("w"), "reset", "-q", "--hard", first)
 	mine := c.commit(c.at("w"), "b", "fine\n")
 
-	// No sign-in to be had is an original that does not answer.
+	// No sign-in to be had is an original that does not answer, but one
+	// the owner hears of, and the client gets the reason.
 	c.signInErr = apperr.New(apperr.Unavailable, "the app is gone")
-	c.git(c.at("w"), "push", "-q", "origin", "HEAD:feature")
+	if out := c.git(c.at("w"), "push", "origin", "HEAD:feature"); !strings.Contains(out, "the app is gone") {
+		t.Errorf("the push does not say why it waits: %s", out)
+	}
+	c.s.wg.Wait()
+	for range failuresToTell + 1 {
+		if err := c.s.Sync(context.Background(), "project"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := c.repo("project"); !strings.Contains(r.Error, "the app is gone") || len(c.told) != 1 || !strings.Contains(c.told[0].Failing, "the app is gone") {
+		t.Fatalf("told = %+v, error = %q", c.told, r.Error)
+	}
+	c.told = nil
 	theirs := c.commit(seed, "c", "1\n")
 	c.git(seed, "push", "-q", "origin", "HEAD:feature")
 	if err := c.s.Sync(context.Background(), "project"); err != nil {
@@ -378,7 +393,7 @@ func TestCopiesAndRestore(t *testing.T) {
 	c.add(Repo{Name: "empty"})
 	tok := c.token(true)
 	c.git(c.dir, "init", "-q", "-b", "trunk", "w")
-	head := c.commit(c.at("w"), "a", "1\n")
+	c.commit(c.at("w"), "a", "1\n")
 	for _, r := range []string{"notes", "work", "scrap"} {
 		c.git(c.at("w"), "push", "-q", c.url(r, tok), "HEAD:main")
 	}
@@ -408,14 +423,13 @@ func TestCopiesAndRestore(t *testing.T) {
 	if got := c.s.StaysBehind(); !slices.Equal(got, []string{"scrap", "work"}) {
 		t.Errorf("stays behind: %q", got)
 	}
-	late := c.commit(c.at("w"), "b", "2\n")
+	head := c.commit(c.at("w"), "b", "2\n")
 	c.git(c.at("w"), "push", "-q", c.url("notes", tok), "HEAD:main")
 	c.s.Stop()
-	if out := c.git(c.dir, "bundle", "list-heads", everywhere); !strings.Contains(out, late) {
+	if out := c.git(c.dir, "bundle", "list-heads", everywhere); !strings.Contains(out, head) {
 		t.Errorf("the copy after a stop: %s", out)
 	}
 	c.git(c.at("w"), "push", "-q", c.url("work", tok), "HEAD:main")
-	head = late
 	// Set to stay on the machines, it leaves the cloud's folder at once.
 	if err := c.s.UpdateRepo("notes", func(r *Repo) { r.Backup = BackupMachines }); err != nil {
 		t.Fatal(err)
@@ -441,6 +455,121 @@ func TestCopiesAndRestore(t *testing.T) {
 	}
 	if r := c.repo("scrap"); !strings.Contains(r.Missing, "no backup copy") {
 		t.Errorf("scrap: %+v", r)
+	}
+}
+
+// In a lockdown only reading goes ahead, also of what waits to be sent.
+func TestLockdown(t *testing.T) {
+	t.Parallel()
+	c := newCore(t)
+	ctx := context.Background()
+	c.add(Repo{Origin: &Origin{Kind: GitHub, Project: "you/Project", URL: originURL}})
+	tok := c.token(true)
+	c.git(c.dir, "clone", "-q", c.url("project", tok), "w")
+	head := c.commit(c.at("w"), "a", "1\n")
+	c.signInErr = apperr.New(apperr.Unavailable, "away")
+	c.git(c.at("w"), "push", "-q", "origin", "HEAD:waits")
+	c.s.wg.Wait()
+	lock := func(on bool) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.locked, c.signInErr = on, nil
+		c.now = c.now.Add(time.Hour)
+	}
+	lock(true)
+	if out, err := c.tryGit(c.at("w"), "push", "origin", "HEAD:more"); err == nil || !strings.Contains(out, "503") {
+		t.Errorf("a push: %v %s", err, out)
+	}
+	if out := c.git(c.dir, "ls-remote", c.url("project", tok), "waits"); !strings.HasPrefix(out, head) {
+		t.Errorf("reading: %s", out)
+	}
+	c.s.round(ctx)
+	for what, err := range map[string]error{"sync": c.s.Sync(ctx, "project"), "sync soon": c.s.SyncSoon("project"), "move": c.s.Move("n1", false)} {
+		if apperr.KindOf(err) != apperr.Forbidden {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	there := func() string { return c.git(c.at("original.git"), "for-each-ref", "refs/heads/waits") }
+	if out := there(); out != "" {
+		t.Fatalf("sent on in a lockdown: %s", out)
+	}
+	lock(false)
+	if err := c.s.Sync(ctx, "project"); err != nil || there() == "" {
+		t.Fatalf("after the lockdown: %v, %q", err, there())
+	}
+}
+
+// bundling holds back the copies until it may go on.
+type bundling struct {
+	Host
+	began, goOn chan struct{}
+}
+
+func (b bundling) Do(ctx context.Context, op gitrepo.Op, in io.Reader, out io.Writer) (gitrepo.Result, error) {
+	if op.Kind == gitrepo.OpBundle {
+		res, err := b.Host.Do(ctx, op, in, out)
+		b.began <- struct{}{}
+		<-b.goOn
+		return res, err
+	}
+	return b.Host.Do(ctx, op, in, out)
+}
+
+func TestNothingIsLeftOver(t *testing.T) {
+	t.Parallel()
+	c := newCore(t)
+	ctx := context.Background()
+	c.add(Repo{Name: "notes"})
+	c.git(c.dir, "init", "-q", "-b", "main", "w")
+	c.commit(c.at("w"), "a", "1\n")
+	c.git(c.at("w"), "push", "-q", c.url("notes", c.token(true)), "HEAD:main")
+	c.s.wg.Wait()
+	c.s.CopyAll(ctx)
+	c.commit(c.at("w"), "b", "1\n")
+	c.git(c.at("w"), "push", "-q", c.url("notes", c.token(true)), "HEAD:main")
+	c.s.wg.Wait()
+
+	// A copy under way as its repository goes.
+	local, err := c.s.host()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := bundling{local, make(chan struct{}), make(chan struct{})}
+	c.s.mu.Lock()
+	c.s.local = b
+	c.s.mu.Unlock()
+	done := make(chan struct{})
+	go func() { defer close(done); c.s.CopyAll(ctx) }()
+	<-b.began
+	if err := c.s.RemoveRepo(ctx, "notes"); err != nil {
+		t.Fatal(err)
+	}
+	close(b.goOn)
+	<-done
+	if e, _ := os.ReadDir(c.at("data/git/copies")); len(e) != 0 {
+		t.Errorf("the copies hold %v", e)
+	}
+
+	// A repository on the machine that no list has: a try to add it whose
+	// answer got lost.
+	if _, err := local.Do(ctx, gitrepo.Op{Kind: gitrepo.OpCreate, Spec: gitrepo.Spec{Name: "again"}}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.add(Repo{Name: "again"})
+
+	// Old trash goes also from a core that holds nothing any more.
+	old := c.at("data/git/trash/20200101-000000-x.git")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.s.SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.s.maintain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the old trash is still there: %v", err)
 	}
 }
 
@@ -580,6 +709,7 @@ func TestANodeHoldsTheRepositories(t *testing.T) {
 	a, stop := c.node()
 	c.add(Repo{Name: "notes"})
 	c.add(Repo{Name: "empty"})
+	c.add(Repo{Name: "scrap", Backup: BackupOff})
 	tok := c.token(true)
 	w := c.at("w")
 	c.git(c.dir, "clone", "-q", c.url("notes", tok), "w")
@@ -639,8 +769,11 @@ func TestANodeHoldsTheRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.s.wg.Wait()
-	if v := c.s.View(); v.Host != "" || v.HostError != "" {
+	if v := c.s.View(); v.Host != "" || v.HostError != "" || !strings.Contains(v.MoveEnd, "so not there: scrap.") {
 		t.Fatalf("after taking the copies: %+v", v)
+	}
+	if err := c.s.RemoveRepo(ctx, "scrap"); err != nil {
+		t.Errorf("removing one that did not come: %v", err)
 	}
 	if out := c.git(c.dir, "ls-remote", c.url("notes", tok), "refs/heads/main"); !strings.HasPrefix(out, head) {
 		t.Fatalf("from the copies: %s", out)

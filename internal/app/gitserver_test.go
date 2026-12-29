@@ -95,6 +95,29 @@ func TestGitServer(t *testing.T) {
 		t.Errorf("read without a token: %s", out)
 	}
 
+	// Linked to a GitLab, its copy leaves the cloud unless one says so.
+	base := "https://gitlab.example.com"
+	if _, err := h.b.gitIDs.store.SetGitLab(gitident.Update{BaseURL: &base, Token: "made-up-token"}); err != nil {
+		t.Fatal(err)
+	}
+	want("POST", "/api/git/repos", `{"name":"later"}`, 200)
+	backup := func(body string) string {
+		t.Helper()
+		want("PUT", "/api/git/repos/later", body, 200)
+		st := h.b.git.State()
+		return st.Repos[slices.IndexFunc(st.Repos, func(r gitserver.Repo) bool { return r.Name == "later" })].Backup
+	}
+	if got := backup(`{"origin":{"kind":"gitlab","project":"group/app"}}`); got != gitserver.BackupMachines {
+		t.Errorf("newly on GitLab it is backed up to %s", got)
+	}
+	if got := backup(`{"origin":{"kind":""},"backup":"everywhere"}`); got != gitserver.BackupEverywhere {
+		t.Errorf("unlinked, and set: %s", got)
+	}
+	if got := backup(`{"origin":{"kind":"gitlab","project":"group/app"},"backup":"everywhere"}`); got != gitserver.BackupEverywhere {
+		t.Errorf("newly on GitLab, and set: %s", got)
+	}
+	want("DELETE", "/api/git/repos/later", ``, 200)
+
 	l := h.b.cfgs.Get().Layout()
 	h.b.git.CopyAll(context.Background())
 	if _, err := os.Stat(filepath.Join(l.Git(), "copies", "notes.bundle")); err != nil {

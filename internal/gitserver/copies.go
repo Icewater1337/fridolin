@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Icewater1337/fridolin/internal/apperr"
@@ -149,6 +150,8 @@ func (s *Service) copyOne(ctx context.Context, r Repo, i gitrepo.Info) error {
 	})
 }
 
+var errNoCopy = errors.New("there is no backup copy of it")
+
 // putBack makes r on h from its copy. A linked repository without one is
 // made empty, for the exchange to fill; one that lives only here is an
 // error, unless it never had anything in it.
@@ -166,7 +169,7 @@ func (s *Service) putBack(ctx context.Context, h Host, r Repo, replace bool) err
 		}
 	case r.Origin != nil || r.Copy != nil && r.Copy.Digest == "":
 	default:
-		return errors.New("there is no backup copy of it")
+		return errNoCopy
 	}
 	res, err := h.Do(ctx, op, in, nil)
 	if err == nil && want != "" && res.Digest != want {
@@ -192,6 +195,9 @@ type Moving struct {
 // background. fromCopies makes them there from the backup copies, for a
 // machine that does not come back.
 func (s *Service) Move(to string, fromCopies bool) error {
+	if s.o.Locked() {
+		return errLocked
+	}
 	st := s.State()
 	if to == st.Host {
 		return invalid("the repositories are on %s already", s.hostName(to))
@@ -223,8 +229,11 @@ func (s *Service) Move(to string, fromCopies bool) error {
 		return fail(hostError(err))
 	}
 	s.wg.Go(func() {
-		err := s.move(ctx, to, fromCopies)
+		without, err := s.move(ctx, to, fromCopies)
 		end := "The repositories are on " + s.hostName(to) + " now."
+		if len(without) > 0 {
+			end += " Without a backup copy, so not there: " + strings.Join(without, ", ") + "."
+		}
 		if err != nil {
 			end = "The repositories stay on " + s.hostName(st.Host) + ": " + err.Error()
 			if to != "" {
@@ -251,7 +260,9 @@ func (s *Service) step(done int, format string, args ...any) {
 	}
 }
 
-func (s *Service) move(ctx context.Context, to string, fromCopies bool) error {
+// move does it. It returns the repositories that could not come, for want
+// of a copy.
+func (s *Service) move(ctx context.Context, to string, fromCopies bool) (without []string, err error) {
 	// The copies first, so that no round of them meets the switch.
 	s.copies.Lock()
 	defer s.copies.Unlock()
@@ -260,28 +271,31 @@ func (s *Service) move(ctx context.Context, to string, fromCopies bool) error {
 	st := s.State()
 	dst, err := s.hostOf(to)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var src Host
 	if !fromCopies {
 		if src, err = s.hostOf(st.Host); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for i, r := range st.Repos {
 		s.step(i, "copying %s", r.Name)
 		if fromCopies {
-			err = s.putBack(ctx, dst, r, true)
+			if err = s.putBack(ctx, dst, r, true); errors.Is(err, errNoCopy) {
+				// The others need not stay down with it.
+				without, err = append(without, r.Name), nil
+			}
 		} else {
 			err = carry(ctx, src, dst, r)
 		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", r.Name, err)
+			return nil, fmt.Errorf("%s: %w", r.Name, err)
 		}
 	}
 	s.step(len(st.Repos), "switching")
 	if err := s.change(func(st *State) error { st.Host = to; return nil }); err != nil {
-		return err
+		return nil, err
 	}
 	// From here on the new machine has them; what is left on the old one
 	// goes to its trash.
@@ -297,7 +311,7 @@ func (s *Service) move(ctx context.Context, to string, fromCopies bool) error {
 			s.o.Logf("git server: taking back %s's approval: %v", s.hostName(st.Host), err)
 		}
 	}
-	return nil
+	return without, nil
 }
 
 // carry copies r from src to dst and compares.

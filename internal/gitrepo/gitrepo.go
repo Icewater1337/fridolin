@@ -36,7 +36,8 @@ import (
 
 // The kinds of Op.
 const (
-	// OpCreate makes the repository, empty; one that is there is an error.
+	// OpCreate makes the repository, empty; one that is there is an error
+	// without Op.Replace.
 	OpCreate = "create"
 	// OpAdvertise answers Service's refs (GET info/refs).
 	OpAdvertise = "advertise"
@@ -156,8 +157,8 @@ type Op struct {
 	// Since is when the work OpMerged asks about began: a branch with no
 	// commit since then was never worked on, however merged it looks.
 	Since time.Time `json:"since,omitzero"`
-	// Replace lets OpRestore put a repository in the place of one that is
-	// there, which goes to the trash.
+	// Replace lets OpCreate and OpRestore put a repository in the place of
+	// one that is there, which goes to the trash.
 	Replace bool `json:"replace,omitempty"`
 }
 
@@ -245,6 +246,8 @@ type Engine struct {
 	now  func() time.Time
 	// fileUpstreams is Options.FileOriginals.
 	fileUpstreams bool
+	// serveSync is the constant's, which tests shorten.
+	serveSync time.Duration
 
 	mu    sync.Mutex
 	repos map[string]*repoState
@@ -295,7 +298,7 @@ func New(o Options) (*Engine, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	e := &Engine{root: o.Root, git: o.Git, logf: o.Logf, now: o.Now, fileUpstreams: o.FileOriginals, repos: map[string]*repoState{}}
+	e := &Engine{root: o.Root, git: o.Git, logf: o.Logf, now: o.Now, fileUpstreams: o.FileOriginals, serveSync: serveSync, repos: map[string]*repoState{}}
 	for _, d := range []string{e.reposDir(), e.trashDir(), e.hooksDir()} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
@@ -433,7 +436,7 @@ func (e *Engine) Do(ctx context.Context, op Op, in io.Reader, out io.Writer) (Re
 	dir := e.dir(op.Spec.Name)
 	switch op.Kind {
 	case OpCreate:
-		return Result{}, e.create(ctx, op.Spec)
+		return Result{}, e.create(ctx, op.Spec, op.Replace)
 	case OpRestore:
 		digest, err := e.restore(ctx, op.Spec, op.Replace, in)
 		return Result{Digest: digest}, err
@@ -494,13 +497,18 @@ func (e *Engine) hold(ctx context.Context, name string) (func(), error) {
 	}
 }
 
-func (e *Engine) create(ctx context.Context, s Spec) error {
+func (e *Engine) create(ctx context.Context, s Spec, replace bool) error {
+	dir := e.dir(s.Name)
+	if _, err := os.Lstat(dir); err == nil && replace {
+		if err := e.remove(ctx, s.Name); err != nil {
+			return err
+		}
+	}
 	release, err := e.hold(ctx, s.Name)
 	if err != nil {
 		return err
 	}
 	defer release()
-	dir := e.dir(s.Name)
 	if _, err := os.Lstat(dir); err == nil {
 		return errf(CodeExists, "a repository %s is there already", s.Name)
 	}

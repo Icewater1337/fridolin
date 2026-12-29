@@ -245,6 +245,96 @@ func TestLocalRepository(t *testing.T) {
 	if _, err := w.try(Op{Kind: OpCreate}); AsError(err).Code != CodeExists {
 		t.Fatalf("creating it twice: %v", err)
 	}
+	w.do(Op{Kind: OpCreate, Replace: true})
+	if d, _ := os.ReadDir(w.e.trashDir()); len(d) != 1 || w.here("main") != "" {
+		t.Fatalf("creating it in the place of one: trash = %v, main = %q", d, w.here("main"))
+	}
+}
+
+// A tag that is another one on each side moves on neither, whichever
+// commit is the later one, and the conflict can be ended.
+func TestATagOnBothSides(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{ResolveTheirs, ResolveBranch} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, true)
+			w.clone("mine", w.url)
+			first := w.here("main")
+			later := w.commit("mine", "a", "1\n", "mine")
+			w.git(w.at("mine"), "push", "-q", "origin", "main")
+			// As in a repository that had them before it was linked.
+			w.git(w.e.dir("proj"), "tag", "-a", "-m", "ours", "v1", later)
+			w.git(w.e.dir("proj"), "tag", "-a", "-m", "ours", "v2", first)
+			w.git(w.e.dir("proj"), "tag", "file", "main:README")
+			w.git(w.at("colleague"), "fetch", "-q")
+			w.git(w.at("colleague"), "tag", "-a", "-m", "theirs", "v1", first)
+			w.git(w.at("colleague"), "tag", "-a", "-m", "theirs", "v2", later)
+			w.git(w.at("colleague"), "tag", "file", first)
+			w.git(w.at("colleague"), "push", "-q", "origin", "v1", "v2", "file")
+			tag := func(dir, name string) string { return w.git(dir, "rev-parse", "refs/tags/"+name) }
+			ours, theirs := map[string]string{}, map[string]string{}
+			for _, n := range []string{"v1", "v2", "file"} {
+				ours[n], theirs[n] = tag(w.e.dir("proj"), n), tag(w.original(), n)
+			}
+			if r := w.sync(); len(r.Conflicts) != 3 || len(r.Sent) != 0 || r.Changed != 0 {
+				t.Fatalf("sync = %+v", r)
+			}
+			for n := range ours {
+				if tag(w.e.dir("proj"), n) != ours[n] || tag(w.original(), n) != theirs[n] {
+					t.Fatalf("%s moved", n)
+				}
+			}
+			if how == ResolveBranch {
+				if _, err := w.try(Op{Kind: OpResolve, Ref: "refs/tags/file", How: how}); err == nil || !strings.Contains(err.Error(), "names no commit") {
+					t.Fatalf("a file as a branch: %v", err)
+				}
+			}
+			w.do(Op{Kind: OpResolve, Ref: "refs/tags/file", How: ResolveTheirs})
+			w.do(Op{Kind: OpResolve, Ref: "refs/tags/v2", How: how})
+			after := w.do(Op{Kind: OpResolve, Ref: "refs/tags/v1", How: how}).Sync
+			if after.Say() != "" {
+				t.Fatalf("after: %+v", after)
+			}
+			for n := range ours {
+				if tag(w.e.dir("proj"), n) != theirs[n] || tag(w.original(), n) != theirs[n] {
+					t.Errorf("%s is not theirs on both sides", n)
+				}
+				w.git(w.e.dir("proj"), "cat-file", "-e", ours[n])
+			}
+			if how == ResolveTheirs {
+				if b := "kept/v1-" + short(ours["v1"]); w.here(b) != later || w.there(b) != "" {
+					t.Error("the commit from here is not kept, or not only here")
+				}
+			} else {
+				w.both("v1-fridolin-"+short(ours["v1"]), later)
+			}
+		})
+	}
+}
+
+// A look at the original that took too long is not tried again by the next
+// request.
+func TestAStalledLook(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, true)
+	w.later(time.Hour)
+	w.e.serveSync = 20 * time.Millisecond
+	release, err := w.e.hold(context.Background(), "proj") // as an exchange that hangs does
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	w.e.freshen(context.Background(), w.spec)
+	w.e.serveSync = time.Hour
+	w.later(syncDown / 2)
+	done := make(chan struct{})
+	go func() { defer close(done); w.e.freshen(context.Background(), w.spec) }()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the next request waits again")
+	}
 }
 
 func TestThePushGoesToTheOriginalFirst(t *testing.T) {
@@ -432,7 +522,7 @@ func TestAnotherOriginal(t *testing.T) {
 	w.later(time.Hour)
 	w.commit("mine", "a", "2\n", "more")
 	w.git(w.at("mine"), "push", "-q", "origin", "main:feature")
-	w.refusedPush("mine", "does not answer", "origin", "main")
+	w.refusedPush("mine", "now (no token)", "origin", "main")
 	if r := w.sync(); r.Unreachable != "no token" || len(r.Waiting) != 1 {
 		t.Fatalf("sync = %+v", r)
 	}
@@ -713,6 +803,7 @@ func TestUpstreamErrors(t *testing.T) {
 		"error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502":                                                                               CodeUnreachable,
 		"error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403\nsend-pack: unexpected disconnect\nfatal: the remote end hung up unexpectedly": CodeFailed,
 		"fatal: unable to access 'x': The requested URL returned error: 429":                                                                                      CodeUnreachable,
+		"fatal: unable to access 'x': Operation too slow. Less than 1 bytes/sec transferred the last 120 seconds":                                                 CodeUnreachable,
 		"remote: Repository not found.\nfatal: repository 'x' not found":                                                                                          CodeFailed,
 		"something new": CodeFailed,
 	} {

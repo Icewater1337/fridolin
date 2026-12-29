@@ -26,7 +26,27 @@ const (
 	gitWait = 10 * time.Second
 	// gitIdle ends a session the core has not asked about for this long.
 	gitIdle = 3 * time.Minute
+	// gitTrashEvery is how often the trash is looked through.
+	gitTrashEvery = 24 * time.Hour
 )
+
+// gitTrash empties the old trash of the git folder, by itself: a node the
+// repositories moved away from hears nothing of them any more.
+func (a *Agent) gitTrash(ctx context.Context) {
+	if a.Dir == "" {
+		return
+	}
+	for {
+		if err := gitrepo.EmptyTrash(filepath.Join(a.Dir, "git"), time.Now()); err != nil {
+			a.logf("node: the git server's trash: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(gitTrashEvery):
+		}
+	}
+}
 
 // gitHost is the agent's git-host part.
 type gitHost struct {

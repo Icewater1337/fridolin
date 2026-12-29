@@ -34,6 +34,9 @@ func (e *Engine) config() []string {
 		// token would go along.
 		"protocol.allow=never", "protocol.https.allow=always", "http.followRedirects=false",
 		"credential.helper=",
+		// A connection that went silent ends: until it does, the
+		// repository is held.
+		"http.lowSpeedLimit=1", "http.lowSpeedTime=120",
 	}
 	if e.fileUpstreams {
 		c = append(c, "protocol.file.allow=always")
@@ -136,7 +139,7 @@ func (u *Upstream) clean(s string) string {
 // one for silence would keep a push that must not be.
 var unreachable = []string{
 	"could not resolve host", "couldn't resolve host", "failed to connect", "couldn't connect", "connection refused", "connection timed out",
-	"operation timed out", "connection reset", "network is unreachable", "no route to host", "recv failure", "send failure", "empty reply from server",
+	"operation timed out", "operation too slow", "connection reset", "network is unreachable", "no route to host", "recv failure", "send failure", "empty reply from server",
 	"returned error: 408", "returned error: 429", "ssl_error_syscall", "ssl connection timeout", "gnutls recv error", "the remote end hung up unexpectedly", "unexpected disconnect",
 	"requested url returned error: 500", "requested url returned error: 502", "requested url returned error: 503", "requested url returned error: 504",
 	"does not appear to be a git repository", // a folder that is away, in the tests

@@ -217,13 +217,24 @@ func (e *Engine) maintain(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("%s: %w", n, err))
 		}
 	}
-	old := e.now().UTC().AddDate(0, 0, -trashDays)
-	entries, err := os.ReadDir(e.trashDir())
-	errs = append(errs, err)
+	return errors.Join(append(errs, EmptyTrash(e.root, e.now()))...)
+}
+
+// EmptyTrash drops what is older than trashDays from the trash of the
+// engine's folder root, if there is one: also on a machine that no longer
+// holds the repositories, where no engine runs.
+func EmptyTrash(root string, now time.Time) error {
+	trash := filepath.Join(root, "trash")
+	entries, err := os.ReadDir(trash)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	errs := []error{err}
+	old := now.UTC().AddDate(0, 0, -trashDays)
 	for _, d := range entries {
 		stamp, _, _ := strings.Cut(d.Name(), "-")
 		if at, err := time.Parse("20060102", stamp); err == nil && at.Before(old) {
-			errs = append(errs, os.RemoveAll(filepath.Join(e.trashDir(), d.Name())))
+			errs = append(errs, os.RemoveAll(filepath.Join(trash, d.Name())))
 		}
 	}
 	return errors.Join(errs...)

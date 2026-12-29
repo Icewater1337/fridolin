@@ -287,13 +287,15 @@ export default /** @satisfies {PageModule} */ ({
       let projects = [];
       /** @type {Record<string, string>} */
       let problems = {};
-      let backupPicked = !!r;
+      let backupPicked = false;
+      const backupWas = r ? r.backup : 'everywhere';
       backup.addEventListener('change', () => { backupPicked = true; });
       const show = () => {
         projectBox.hidden = linkedBox.hidden = !kind.value;
         name.placeholder = kind.value ? 'as the project is called' : 'notes';
         // Work on a GitLab of your own stays off the cloud, unless you say so.
-        if (!backupPicked) backup.value = kind.value === 'gitlab' ? 'machines' : 'everywhere';
+        const newOnGitLab = kind.value === 'gitlab' && !(origin && origin.kind === 'gitlab');
+        if (!backupPicked) backup.value = newOnGitLab && backupWas === 'everywhere' ? 'machines' : backupWas;
         const problem = problems[kind.value] || '';
         why.textContent = problem && `The list of your projects did not load: ${problem}`;
         why.hidden = !problem;

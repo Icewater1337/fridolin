@@ -162,6 +162,26 @@ test('editing leaves the link alone, and unlinking asks first', async (t) => {
   assert.deepEqual(sent().at(-1).body, { description: '', backup: 'everywhere', origin: { kind: '', project: '' } });
 });
 
+test('linked to GitLab later, a repository’s copy leaves the cloud unless told', async (t) => {
+  const { root, sent } = await openPage(t, server());
+  const where = () => control(dialog(), 'Where its original is');
+  const open = async () => { button(root.querySelectorAll('tbody tr')[0], 'Edit').click(); await settle(); };
+  await open();
+  pick(where(), 'gitlab');
+  assert.equal(control(dialog(), 'Backup copy').value, 'machines');
+  pick(where(), '');
+  assert.equal(control(dialog(), 'Backup copy').value, 'everywhere', 'as it was');
+  pick(where(), 'gitlab');
+  type(control(dialog(), 'Project'), 'group/sub/tool');
+  button(dialog(), 'Save').click();
+  await settle();
+  assert.equal(sent().at(-1).body.backup, 'machines');
+  await open();
+  pick(control(dialog(), 'Backup copy'), 'everywhere');
+  pick(where(), 'gitlab');
+  assert.equal(control(dialog(), 'Backup copy').value, 'everywhere', 'what one picked stays');
+});
+
 test('the repositories move to another machine, or come up from the copies', async (t) => {
   const { root, sent, poll } = await openPage(t, server());
   const machine = control(root, 'Machine that holds');

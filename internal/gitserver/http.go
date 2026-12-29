@@ -124,6 +124,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "This token may only read.", http.StatusForbidden)
 			return
 		}
+		if s.o.Locked() {
+			http.Error(w, errLocked.Error(), http.StatusServiceUnavailable)
+			return
+		}
 		if !s.moving.TryRLock() {
 			http.Error(w, errMoving.Error(), http.StatusServiceUnavailable)
 			return

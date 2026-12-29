@@ -61,11 +61,16 @@ never does.
   to other branches than the default one are kept here and sent later;
   the page says so. Pushes to the default branch, tags and
   deletions are refused, because someone else may be changing them.
+- **Fridolin has no sign-in** for the original (the connection is gone, or
+  the app may only read): the same, and the push says what is missing.
+  When it stays so, Fridolin tells the owner.
 - **Both sides changed** while a branch waited: Fridolin stops for that
   branch, tells the owner, and the page offers two ways out. **Keep
   them only here** takes the original's branch and keeps the commits from
   here as the branch `kept/…`, which stays on this server. **Send them as
-  a new branch** pushes them to the original beside its own. Neither overwrites a commit on either side.
+  a new branch** pushes them to the original beside its own. Neither overwrites a commit on either
+  side. A tag that is another one on each side is stopped the same way,
+  whichever commit is the later one.
 
 **Branches that stay here.** Every branch pushed here goes to the
 original, and on a public repository everyone can read it. Patterns such
@@ -84,6 +89,10 @@ of it stays here. A repository may turn the secret check off (test data
 often looks like a secret). The emails and words hold for every linked
 repository, except that a repository may allow an email the server's list
 refuses: the work address belongs in the work project.
+
+In a **lockdown** (`!lockdown`, [BRAINS.md](BRAINS.md)) the server only
+reads: it refuses pushes, exchanges nothing with an original and moves no
+repositories until it is unlocked.
 
 The checks hold for pushes that come through this server. Someone who has
 their own access to the original can still push there directly.
@@ -114,7 +123,9 @@ repository's token with the request; the node keeps it in memory only.
 
 While the node is offline the git server is too, and says so. When it does
 not come back, **Use the backup copies** on the page brings the
-repositories up on another machine from the core's copies.
+repositories up on another machine from the core's copies. One without a
+copy is named and stays missing; the others come up. A machine that comes
+back later still has its old repositories in `git/repos`.
 
 ## Backups
 

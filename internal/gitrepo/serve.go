@@ -15,7 +15,7 @@ import (
 // Serving git's smart protocol (stateless: one request, one process).
 
 // serveSync is how long a fetch or a push waits for the original before it
-// goes on with what is here.
+// goes on with what is here (Engine.serveSync).
 const serveSync = 20 * time.Second
 
 // pushLimit is how long one push may take in all.
@@ -255,6 +255,10 @@ func (p *push) judge(ctx context.Context, quarantine string) (string, error) {
 		return "", nil
 	}
 	host := upstreamHost(s.Upstream)
+	silent, back := host+" does not answer", "it does"
+	if d := s.Upstream.Down; d != "" {
+		silent, back = "Fridolin cannot ask "+host+" now ("+d+")", "it can"
+	}
 	uerr := e.pushUpstream(ctx, dir, env, s.Upstream, pushes)
 	switch {
 	case uerr == nil:
@@ -268,13 +272,13 @@ func (p *push) judge(ctx context.Context, quarantine string) (string, error) {
 	}
 	for _, r := range pushes {
 		if zero(r.oid) || !strings.HasPrefix(r.ref, "refs/heads/") || r.ref == head {
-			return "", fmt.Errorf("%s does not answer. Pushes to %s wait until it does, because someone may have changed it there: push another branch, or try again later", host, shortRef(r.ref))
+			return "", fmt.Errorf("%s. Pushes to %s wait until %s, because someone may have changed it there: push another branch, or try again later", silent, shortRef(r.ref), back)
 		}
 	}
 	for _, i := range forward {
 		p.updates[i].Where = Waiting
 	}
-	return host + " does not answer. The push is kept here and goes on once it does.", nil
+	return silent + ". The push is kept here and goes on once " + back + ".", nil
 }
 
 // finish notes, once git ended, what the original has now, and drops from

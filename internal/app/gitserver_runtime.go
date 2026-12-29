@@ -153,6 +153,7 @@ func newGitServer(b *App) *gitserver.Service {
 			c, ok := b.cfgs.Get().Fride.Instances[id]
 			return c.Repos, ok
 		},
+		Locked: b.locked,
 		Pushed: b.auditGitPush,
 		Tell: func(n gitserver.News) {
 			if n.Failing != "" {
@@ -374,6 +375,10 @@ func (b *App) newGitServerAPI() *httpapi.GitServerAPI {
 			detail := "settings"
 			err = s.UpdateRepo(name, func(r *gitserver.Repo) {
 				if req.Origin != nil {
+					if o != nil && o.Kind == gitserver.GitLab && (r.Origin == nil || r.Origin.Kind != gitserver.GitLab) && r.Backup == gitserver.BackupEverywhere {
+						// As for one that is added linked, unless req says.
+						r.Backup = gitserver.BackupMachines
+					}
 					r.Origin = o
 					detail = "settings; unlinked"
 					if o != nil {

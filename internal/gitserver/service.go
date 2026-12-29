@@ -46,6 +46,9 @@ type Options struct {
 	// InstanceRepos are the repositories a FrIDE instance works on, as
 	// its settings name them; false for one that is not there.
 	InstanceRepos func(id string) ([]string, bool)
+	// Locked reports whether the bridge is in lockdown: then only reading
+	// goes ahead, and the originals are left alone.
+	Locked func() bool
 	// Pushed hears of every push, after it.
 	Pushed func(Push)
 	// Tell tells the owner of something that needs them.
@@ -122,6 +125,9 @@ func New(o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.Locked == nil {
+		o.Locked = func() bool { return false }
+	}
 	s := &Service{o: o, nodes: map[string]Host{}, live: map[string]*live{}, infos: map[string]gitrepo.Info{}, woken: make(chan struct{}, 1), ctx: context.Background()}
 	if err := s.load(); err != nil {
 		s.broken = fmt.Errorf("the git server is off: its %s cannot be read: %w", stateFile, err)
@@ -148,25 +154,25 @@ func (s *Service) Start(ctx context.Context) {
 	defer t.Stop()
 	defer s.wg.Wait()
 	for {
-		if s.State().Enabled {
-			now := s.o.Now()
-			due := func(last *time.Time, every time.Duration) bool {
-				if !last.IsZero() && now.Sub(*last) < every {
-					return false
-				}
-				*last = now
-				return true
+		now := s.o.Now()
+		due := func(last *time.Time, every time.Duration) bool {
+			if !last.IsZero() && now.Sub(*last) < every {
+				return false
 			}
+			*last = now
+			return true
+		}
+		if s.State().Enabled {
 			if due(&synced, syncEvery) {
 				s.round(ctx)
 			}
 			if due(&copied, copyEvery) {
 				s.CopyAll(ctx)
 			}
-			if due(&maintained, maintainEvery) {
-				if err := s.maintain(ctx); err != nil {
-					s.o.Logf("git server: upkeep: %v", err)
-				}
+		}
+		if due(&maintained, maintainEvery) {
+			if err := s.maintain(ctx); err != nil {
+				s.o.Logf("git server: upkeep: %v", err)
 			}
 		}
 		select {
@@ -211,6 +217,9 @@ func (s *Service) hostName(id string) string {
 	return s.o.NodeName(id)
 }
 
+// noSignIn begins what an exchange without a sign-in for the original says.
+const noSignIn = "no sign-in: "
+
 // spec is what the host has to know of r. A sign-in that cannot be had is
 // an original that does not answer.
 func (s *Service) spec(ctx context.Context, st State, r Repo) gitrepo.Spec {
@@ -220,9 +229,14 @@ func (s *Service) spec(ctx context.Context, st State, r Repo) gitrepo.Spec {
 	}
 	sp.Checks = gitrepo.Checks{Emails: st.Emails, AllowEmails: r.AllowEmails, Words: st.Words, Secrets: !r.SecretsOK}
 	sp.Upstream = &gitrepo.Upstream{URL: r.Origin.URL}
+	if s.o.Locked() {
+		// A fetch looks at the original, and may send what waits.
+		sp.Upstream.Down = errLocked.Error()
+		return sp
+	}
 	user, token, err := s.o.SignIn(ctx, *r.Origin)
 	if err != nil {
-		sp.Upstream.Down = "no sign-in: " + err.Error()
+		sp.Upstream.Down = noSignIn + err.Error()
 		return sp
 	}
 	sp.Upstream.User, sp.Upstream.Token = user, token
@@ -283,6 +297,8 @@ func (s *Service) write(f func() error) error {
 	return f()
 }
 
+var errLocked = apperr.New(apperr.Forbidden, "the bridge is in lockdown: nothing is pushed, exchanged or moved until it is unlocked in the dashboard or with !unlock")
+
 var errMoving = apperr.New(apperr.Conflict, "the repositories are being moved to another machine: try again in a while")
 
 // AddRepo makes r, empty or, when it is linked, with what its original
@@ -320,7 +336,9 @@ func (s *Service) AddRepo(ctx context.Context, r Repo) error {
 		}); err != nil {
 			return err
 		}
-		if _, err := h.Do(ctx, gitrepo.Op{Kind: gitrepo.OpCreate, Spec: gitrepo.Spec{Name: r.Name, DefaultBranch: r.Head}}, nil, nil); err != nil {
+		// One that is on the machine though no list has it is left over
+		// from a try whose answer got lost.
+		if _, err := h.Do(ctx, gitrepo.Op{Kind: gitrepo.OpCreate, Replace: true, Spec: gitrepo.Spec{Name: r.Name, DefaultBranch: r.Head}}, nil, nil); err != nil {
 			return errors.Join(hostError(err), s.change(func(st *State) error {
 				st.Repos = slices.DeleteFunc(st.Repos, func(x Repo) bool { return x.Name == r.Name })
 				return nil
@@ -398,14 +416,15 @@ func (s *Service) RemoveRepo(ctx context.Context, name string) error {
 		if _, err := h.Do(ctx, gitrepo.Op{Kind: gitrepo.OpRemove, Spec: gitrepo.Spec{Name: name}}, nil, nil); err != nil && gitrepo.AsError(err).Code != gitrepo.CodeNotFound {
 			return hostError(err)
 		}
-		if err := s.dropCopies(name); err != nil {
-			return err
-		}
 		s.mu.Lock()
 		delete(s.live, name)
 		delete(s.infos, name)
 		s.mu.Unlock()
 		return s.change(func(st *State) error {
+			// In here, or a copy under way would be put in their place.
+			if err := s.dropCopies(name); err != nil {
+				return err
+			}
 			st.Repos = slices.DeleteFunc(st.Repos, func(r Repo) bool { return r.Name == name })
 			// A token for this one alone would open all with an empty list.
 			st.Tokens = slices.DeleteFunc(st.Tokens, func(t Token) bool { return slices.Equal(t.Repos, []string{name}) })
@@ -432,6 +451,9 @@ func (s *Service) SyncSoon(name string) error {
 	if r.Origin == nil {
 		return invalid("%s lives only here: there is nothing to exchange it with", name)
 	}
+	if s.o.Locked() {
+		return errLocked
+	}
 	s.background(name)
 	return nil
 }
@@ -442,6 +464,9 @@ func (s *Service) Resolve(ctx context.Context, name, ref, how string) error {
 }
 
 func (s *Service) exchange(ctx context.Context, name string, op gitrepo.Op) error {
+	if s.o.Locked() {
+		return errLocked
+	}
 	return s.write(func() error {
 		res, err := s.do(ctx, name, op)
 		s.noteSync(name, res.Sync, err)
@@ -456,15 +481,24 @@ func (s *Service) noteSync(name string, res *gitrepo.SyncResult, err error) {
 	var tell []News
 	s.mu.Lock()
 	l := s.liveOf(name)
+	fail := func(why string) {
+		l.err = why
+		if l.failures++; l.failures == failuresToTell {
+			tell = append(tell, News{Repo: name, Failing: why})
+		}
+	}
 	if err != nil {
 		if code := gitrepo.AsError(err).Code; code != CodeOffline && code != gitrepo.CodeNotFound && !errors.Is(err, context.Canceled) {
-			l.err = err.Error()
-			if l.failures++; l.failures == failuresToTell {
-				tell = append(tell, News{Repo: name, Failing: l.err})
-			}
+			fail(err.Error())
 		}
 	} else if res != nil {
-		l.last, l.err, l.failures, l.missing = res, "", 0, ""
+		l.last, l.missing = res, ""
+		if strings.HasPrefix(res.Unreachable, noSignIn) {
+			// Not a matter of waiting until the original is back.
+			fail(res.Unreachable)
+		} else {
+			l.err, l.failures = "", 0
+		}
 	}
 	s.mu.Unlock()
 	if err == nil && res != nil {
@@ -503,7 +537,7 @@ func (s *Service) round(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if r.Origin != nil {
+		if r.Origin != nil && !s.o.Locked() {
 			if err := s.Sync(ctx, r.Name); err != nil {
 				s.o.Logf("git server: %s with its original: %v", r.Name, err)
 			}
@@ -573,15 +607,21 @@ func (s *Service) restoreMissing(ctx context.Context) {
 	}
 }
 
+// maintain has the host look after the repositories, and empties the core's
+// own trash, which may be from before they moved to a node.
 func (s *Service) maintain(ctx context.Context) error {
-	return s.write(func() error {
+	err := gitrepo.EmptyTrash(s.o.Dir, s.o.Now())
+	if !s.State().Enabled {
+		return err
+	}
+	return errors.Join(err, s.write(func() error {
 		h, err := s.host()
 		if err != nil {
 			return err
 		}
 		_, err = h.Do(ctx, gitrepo.Op{Kind: gitrepo.OpMaintain}, nil, nil)
 		return err
-	})
+	}))
 }
 
 // Merged reports whether the work on branch of repository name, begun at
