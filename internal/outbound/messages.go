@@ -160,6 +160,26 @@ func PollAsText(p Poll) string {
 // msg.
 func StartupCheckAlert(msg string) string { return "⚠️ Bridge startup check: " + msg }
 
+// PruningHeld tells the owner that a snapshot lost most of the files of the
+// one before, so that old snapshots are kept. target is the node target it
+// went to, "" for the cloud.
+func PruningHeld(target string, before, now int) string {
+	where := ""
+	if target != "" {
+		where = " to " + target
+	}
+	return fmt.Sprintf("⚠️ Backups: the last snapshot%s has %d files, the one before had %d. "+
+		"New snapshots go on, but no old one is deleted until the files are back or you allow it.\n\n"+
+		"If you did not delete them, look at your brain folders. If you did: Vault page of the dashboard → Allow pruning.", where, now, before)
+}
+
+// BrainNotBackedUp tells the owner that the backups leave out the whole
+// folder of brain id, and why.
+func BrainNotBackedUp(id, why string) string {
+	return fmt.Sprintf("⚠️ Backups: the folder of brain %s is not backed up at the moment: %s\n\n"+
+		"The next snapshot takes it again once its brain.json is fixed.", id, textx.Truncate(why, 300))
+}
+
 // BackupRefusedAlert tells the owner that the scheduled backup of the
 // brain named name refused to run, and why.
 func BackupRefusedAlert(name, why string) string {

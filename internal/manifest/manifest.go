@@ -818,6 +818,39 @@ func ReadRoot(root *os.Root) (*Manifest, error) {
 	return m, nil
 }
 
+// ReadBackup reads from the brain.json in dir only what says which of the
+// folder's files may leave this machine: its version, its id, "backup" and
+// "node_policy"; the rest of the manifest it returns is empty. A mistake in
+// any other setting, such as text where an object belongs, does not get in
+// the way, so that it cannot take the whole folder out of the backups. A
+// file that is not JSON, one of a newer version, or a mistake in those
+// settings themselves is an error as for Read.
+func ReadBackup(dir string) (*Manifest, error) {
+	path := filepath.Join(dir, File)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	defer root.Close()
+	data, err := fsx.ReadBrainFileRoot(root, File)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	var p struct {
+		Version    int        `json:"version"`
+		ID         string     `json:"id"`
+		Backup     Backup     `json:"backup"`
+		NodePolicy []NodeRule `json:"node_policy"`
+	}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, JSONError(err))
+	}
+	if err := checkManifestVersion(p.Version); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &Manifest{Version: p.Version, ID: p.ID, Backup: p.Backup, NodePolicy: p.NodePolicy}, nil
+}
+
 // Decode decodes the contents of a brain.json, with defaults filled
 // in. It does not validate them, but refuses a newer version's.
 func Decode(data []byte) (*Manifest, error) {

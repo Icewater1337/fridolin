@@ -12,6 +12,42 @@ import (
 	"github.com/Icewater1337/fridolin/internal/chat"
 )
 
+// TestReadBackup: the backup settings are read past a mistake elsewhere in
+// brain.json, and only then.
+func TestReadBackup(t *testing.T) {
+	const backup = `"backup": {"enabled": true, "exclude": ["/work/"]}, "node_policy": [{"folder": "work"}]`
+	tests := []struct {
+		name, json string
+		ok         bool
+	}{
+		{"sound", `{"version": 1, "id": "x", ` + backup + `}`, true},
+		{"text where errands.calendar takes an object", `{"id": "x", "errands": {"calendar": "book"}, ` + backup + `}`, true},
+		{"another section of the wrong kind", `{"id": "x", "schedules": 3, ` + backup + `}`, true},
+		{"not JSON", `{"id": "x", ` + backup, false},
+		{"a newer version", `{"version": 99, "id": "x", ` + backup + `}`, false},
+		{"exclude of the wrong kind", `{"id": "x", "backup": {"enabled": true, "exclude": "/work/"}}`, false},
+		{"node_policy of the wrong kind", `{"id": "x", "backup": {"enabled": true}, "node_policy": "work"}`, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, File), []byte(tc.json), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			m, err := ReadBackup(dir)
+			if (err == nil) != tc.ok {
+				t.Fatalf("ReadBackup: %+v, %v", m, err)
+			}
+			if tc.ok && (m.ID != "x" || !m.Backup.Enabled || !slices.Equal(m.Backup.Exclude, []string{"/work/"}) || len(m.NodePolicy) != 1 || m.NodePolicy[0].Folder != "work") {
+				t.Errorf("read %+v", m)
+			}
+		})
+	}
+	if _, err := ReadBackup(t.TempDir()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("no brain.json: %v", err)
+	}
+}
+
 func TestManifestDefaultsAndEnumListsAreOwned(t *testing.T) {
 	defaults := DefaultBackupExcludes()
 	defaults[0] = "changed"

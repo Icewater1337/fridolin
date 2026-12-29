@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -351,8 +352,15 @@ func TestVaultSnapshotsDrillAndDrive(t *testing.T) {
 	h := newHarness(t, cfg)
 	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
 	brainDir := filepath.Join(h.Home(), "main")
-	for i := range 40 {
-		writeFile(t, filepath.Join(brainDir, "memories", "notes", "n"+string(rune('a'+i%26))+string(rune('a'+i/26))+".md"), "note")
+	writeNotes := func() {
+		for i := range 40 {
+			writeFile(t, filepath.Join(brainDir, "memories", "notes", "n"+string(rune('a'+i%26))+string(rune('a'+i/26))+".md"), "note")
+		}
+	}
+	writeNotes()
+	log := func(i int) string { return filepath.Join(brainDir, "logs", strconv.Itoa(i)) }
+	for i := range 30 {
+		writeFile(t, log(i), "log")
 	}
 	h.startVault()
 	st := h.vaultWait("the scheduled snapshots, checks and Drive copy", func(st vaultStatus) bool {
@@ -392,9 +400,41 @@ func TestVaultSnapshotsDrillAndDrive(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(brainDir, "memories")); err != nil {
 		t.Fatal(err)
 	}
-	st = h.vaultJob("/api/vault/snapshot", map[string]string{"kind": "nightly"})
+	nightly := map[string]string{"kind": "nightly"}
+	st = h.vaultJob("/api/vault/snapshot", nightly)
 	if st.Snapshots.DeletionHold == nil {
 		t.Fatalf("no deletion hold after the notes went: %+v", st.Snapshots.LastNightly)
+	}
+	h.WaitUpdate("no old one is deleted until the files are back")
+	// As many other files do not stand in for them; the notes do, whatever
+	// else was tidied up bit by bit meanwhile.
+	rotate := func(from int) {
+		for i := from; i < from+10; i++ {
+			if err := os.Remove(log(i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	pruned := st.Snapshots.LastPrune.At
+	rotate(0)
+	for i := range 40 {
+		writeFile(t, filepath.Join(brainDir, "other", strconv.Itoa(i)+".md"), "other")
+	}
+	if st = h.vaultJob("/api/vault/snapshot", nightly); st.Snapshots.DeletionHold == nil || !st.Snapshots.LastPrune.At.Equal(pruned) {
+		t.Fatalf("other files lifted the hold: %+v", st.Snapshots.LastNightly)
+	}
+	writeNotes()
+	rotate(10)
+	if st = h.vaultJob("/api/vault/snapshot", nightly); st.Snapshots.DeletionHold != nil || !st.Snapshots.LastPrune.At.After(pruned) {
+		t.Fatalf("the hold stayed with the notes back: %+v, last prune %+v", st.Snapshots.DeletionHold, st.Snapshots.LastPrune)
+	}
+
+	// They go again, and the owner allows it.
+	if err := os.RemoveAll(filepath.Join(brainDir, "memories")); err != nil {
+		t.Fatal(err)
+	}
+	if st = h.vaultJob("/api/vault/snapshot", nightly); st.Snapshots.DeletionHold == nil {
+		t.Fatalf("no deletion hold the second time: %+v", st.Snapshots.LastNightly)
 	}
 	if w := h.Do("POST", "/api/vault/prune/allow", map[string]any{}); w.Code != http.StatusOK {
 		t.Fatalf("allowing the prune: %d %s", w.Code, w.Body.String())
@@ -665,6 +705,53 @@ func TestReadableCopyFollowsNoSymlinkOut(t *testing.T) {
 	}
 	if a, b := statOrNil(src), statOrNil(p); a == nil || b == nil || !a.ModTime().Equal(b.ModTime()) {
 		t.Error("the copy does not carry the file's time")
+	}
+}
+
+// TestHoldPruning: a hold keeps every snapshot whose files went, so that
+// it lifts only when all of them are back, and one from before they were
+// kept never lifts by itself.
+func TestHoldPruning(t *testing.T) {
+	t.Parallel()
+	rec := func(kind, id string, files int) *snapshotRecord {
+		return &snapshotRecord{Kind: kind, ID: id, Files: files}
+	}
+	first := holdPruning(nil, rec(snapshotHourly, "a", 6666), rec(snapshotHourly, "b", 2699))
+	second := holdPruning(first, rec(snapshotNightly, "c", 13701), rec(snapshotNightly, "d", 9946))
+	want := []lostSnapshot{{"a", "b", snapshotHourly, 6666}, {"c", "d", snapshotNightly, 13701}}
+	if second.Snapshot != "b" || !slices.Equal(second.Lost, want) || len(first.Lost) != 1 {
+		t.Errorf("the hold: %+v, the first one %+v", second, first)
+	}
+	old := &deletionHold{Snapshot: "b", PrevFiles: 6666, Files: 2699}
+	if got := holdPruning(old, rec(snapshotHourly, "x", 100), rec(snapshotHourly, "y", 1)); len(got.Lost) != 0 {
+		t.Errorf("an old hold now lifts with part of its files: %+v", got)
+	}
+	if back, err := (takenSnapshots{}).filesBack(context.Background(), nil, old, func(string) {}); back || err != nil {
+		t.Errorf("an old hold lifted by itself: %v, %v", back, err)
+	}
+}
+
+// TestTellUnreadable: a brain folder the backups leave out for its
+// brain.json is told of once, and again when it breaks again.
+func TestTellUnreadable(t *testing.T) {
+	t.Parallel()
+	var told []string
+	s := &vaultService{tell: func(text string) { told = append(told, text) }}
+	look := func(unreadable bool) int {
+		s.layout.Store(&vaultLayout{backups: map[string]brainBackup{
+			"/b/notes": {ID: "notes", Skip: "its brain.json cannot be read: x", Unreadable: unreadable},
+			"/b/off":   {ID: "off", Skip: "its backup is off (backup.enabled)"},
+		}})
+		s.tellUnreadable()
+		return len(told)
+	}
+	for i, step := range []struct {
+		unreadable bool
+		want       int
+	}{{true, 1}, {true, 1}, {false, 1}, {true, 2}} {
+		if got := look(step.unreadable); got != step.want {
+			t.Errorf("step %d: told %d times, want %d: %q", i, got, step.want, told)
+		}
 	}
 }
 

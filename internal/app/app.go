@@ -484,6 +484,7 @@ func New(opts Options) (_ *App, err error) {
 	b.vault = newVaultService(cfgs, b.env, opts.Container, b.logger, b.vaultBrains, b.openMedia)
 	b.housekeeping = newHousekeeping(b, opts.Container)
 	b.vault.usage = b.b2
+	b.vault.tell = b.vaultNews
 	b.vault.tick, b.vault.backends = b.waits.vaultTick, opts.hooks.vaultBackends
 	b.vault.secretChange = b.waits.secretFoldersChange
 	b.targets = newTargetService(cfgs, b.vault, b.nodes, opts.Container, b.logger)

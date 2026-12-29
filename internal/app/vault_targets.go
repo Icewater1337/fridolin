@@ -21,6 +21,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/noderepo"
 	"github.com/Icewater1337/fridolin/internal/nodes"
+	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/rcrypt"
 	"github.com/Icewater1337/fridolin/internal/snapshot"
 	"github.com/Icewater1337/fridolin/internal/store"
@@ -507,7 +508,8 @@ func (r *targetRun) snapshot(ctx context.Context, kind string) {
 	} else {
 		rec.ID, rec.Files, rec.BytesAdded = shortID(sum.SnapshotID), sum.TotalFilesProcessed, sum.DataAdded
 	}
-	var hold bool
+	var hold, held *deletionHold // the hold, and one that starts now
+	var taken takenSnapshots
 	r.t.update(name, func(st *targetStatus) {
 		var prev *snapshotRecord
 		if kind == snapshotHourly {
@@ -517,18 +519,40 @@ func (r *targetRun) snapshot(ctx context.Context, kind string) {
 		}
 		st.Last = rec
 		if err == nil {
-			if base := st.massDeletion(kind, prev, rec); base != nil && st.DeletionHold == nil {
-				st.DeletionHold = &deletionHold{Since: rec.At, Snapshot: rec.ID, Kind: kind, PrevFiles: base.Files, Files: rec.Files}
-				r.t.log.Warn("vault: a snapshot to a node target lost most of the files of the one before; pruning waits until you allow it",
+			if base := st.massDeletion(kind, prev, rec); base != nil {
+				if st.DeletionHold == nil {
+					held = holdPruning(nil, base, rec)
+					st.DeletionHold = held
+				} else {
+					st.DeletionHold = holdPruning(st.DeletionHold, base, rec)
+				}
+				r.t.log.Warn("vault: a snapshot to a node target lost most of the files of the one before; pruning waits until they are back or you allow it",
 					"target", name, "files", rec.Files, "before", base.Files)
 			}
 		}
-		hold = st.DeletionHold != nil
+		hold, taken = st.DeletionHold, st.takenSnapshots
 	})
+	if err == nil {
+		r.t.vault.tellUnreadable()
+	}
+	if held != nil {
+		r.t.vault.tellOwner(outboundmsg.PruningHeld(name, held.PrevFiles, held.Files))
+	}
 	if err != nil || kind != snapshotNightly {
 		return
 	}
-	if !hold {
+	if hold != nil {
+		back, err := taken.filesBack(ctx, r.restic, hold, func(string) {})
+		if err != nil && ctx.Err() == nil {
+			r.t.log.Warn("vault: comparing the snapshots of a node target's deletion hold failed", "target", name, "err", err)
+		}
+		if back {
+			r.t.log.Info("vault: the files a node target's deletion hold waited for are back; pruning goes on", "target", name, "snapshot", hold.Snapshot)
+			r.t.update(name, func(st *targetStatus) { st.DeletionHold = nil })
+			hold = nil
+		}
+	}
+	if hold == nil {
 		keep := r.tg.Keep()
 		prune := &vaultRecord{At: time.Now().UTC()}
 		if err := r.restic.Forget(ctx, snapshot.Retention{Hourly: keep.Hourly, Daily: keep.Daily, Weekly: keep.Weekly, Monthly: keep.Monthly}, []string{snapshotTag}, true); err != nil {
