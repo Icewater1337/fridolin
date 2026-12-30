@@ -317,6 +317,9 @@ func (s *Service) AddRepo(ctx context.Context, r Repo) error {
 	if err := r.Check(); err != nil {
 		return err
 	}
+	if err := gitrepo.CheckNewName(r.Name); err != nil {
+		return invalid("%v", err)
+	}
 	return s.write(func() error {
 		h, err := s.host()
 		if err != nil {

@@ -620,7 +620,7 @@ func TestSettingsAreChecked(t *testing.T) {
 	ctx := context.Background()
 	c.add(Repo{Name: "notes"})
 	for _, r := range []Repo{
-		{Name: "Notes"}, {Name: ""}, {Name: "x", Backup: "cloud"}, {Name: "x", Description: "a\nb"}, {Name: "x", Keep: []string{"["}}, {Name: "x", AllowEmails: []string{"nobody"}},
+		{Name: "Notes"}, {Name: ""}, {Name: "nul"}, {Name: "con.x"}, {Name: "x", Backup: "cloud"}, {Name: "x", Description: "a\nb"}, {Name: "x", Keep: []string{"["}}, {Name: "x", AllowEmails: []string{"nobody"}},
 		{Name: "x", Origin: &Origin{Kind: "gitea", Project: "a/b", URL: originURL}}, {Name: "x", Origin: &Origin{Kind: GitHub, Project: "b", URL: originURL}},
 		{Name: "x", Origin: &Origin{Kind: GitHub, Project: "a/b", URL: "file:///etc"}},
 	} {

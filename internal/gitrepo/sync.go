@@ -208,7 +208,11 @@ func (e *Engine) fetchUpstream(ctx context.Context, dir string, u *Upstream) *Er
 
 // sync does it; the caller holds the repository.
 func (e *Engine) sync(ctx context.Context, s Spec) (*SyncResult, error) {
-	dir, u := e.dir(s.Name), s.Upstream
+	dir, err := e.dir(s.Name)
+	if err != nil {
+		return nil, err
+	}
+	u := s.Upstream
 	res := &SyncResult{At: e.now().UTC().Truncate(time.Second)}
 	if uerr := e.fetchUpstream(ctx, dir, u); uerr != nil {
 		if uerr.Code != CodeUnreachable {
@@ -384,7 +388,11 @@ func (e *Engine) resolve(ctx context.Context, op Op) (*SyncResult, error) {
 		return nil, err
 	}
 	defer release()
-	dir, u := e.dir(s.Name), s.Upstream
+	dir, err := e.dir(s.Name)
+	if err != nil {
+		return nil, err
+	}
+	u := s.Upstream
 	res, err := e.sync(ctx, s)
 	if err != nil {
 		return nil, err
@@ -447,7 +455,10 @@ func (e *Engine) merged(ctx context.Context, op Op) (merged, open bool, err erro
 		return false, false, errf(CodeBad, "%v", err)
 	}
 	e.freshen(ctx, op.Spec)
-	dir := e.dir(op.Spec.Name)
+	dir, err := e.dir(op.Spec.Name)
+	if err != nil {
+		return false, false, err
+	}
 	refs, err := e.refs(ctx, dir, "refs/heads", "refs/gone")
 	if err != nil {
 		return false, false, err

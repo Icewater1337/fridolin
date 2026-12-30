@@ -20,7 +20,10 @@ import (
 // seen among them: without those, a restored repository would take a
 // branch the original has removed since for a new one, and send it back.
 func (e *Engine) bundle(ctx context.Context, name string, out io.Writer) (string, error) {
-	dir := e.dir(name)
+	dir, err := e.dir(name)
+	if err != nil {
+		return "", err
+	}
 	refs, err := e.refs(ctx, dir)
 	if err != nil {
 		return "", err
@@ -105,7 +108,10 @@ func (e *Engine) restore(ctx context.Context, s Spec, replace bool, in io.Reader
 			return "", errors.Join(errors.New("the restored repository is not what the copy holds"), err)
 		}
 	}
-	dir := e.dir(s.Name)
+	dir, err := e.dir(s.Name)
+	if err != nil {
+		return "", err
+	}
 	if _, err := os.Lstat(dir); err == nil {
 		if !replace {
 			return "", errf(CodeExists, "a repository %s is there already", s.Name)
@@ -133,8 +139,10 @@ func (e *Engine) list(ctx context.Context) ([]Info, error) {
 	for _, n := range names {
 		i, err := e.info(ctx, n)
 		if err != nil {
-			if _, serr := os.Stat(e.dir(n)); errors.Is(serr, fs.ErrNotExist) {
-				continue // removed meanwhile
+			if dir, derr := e.dir(n); derr == nil {
+				if _, serr := os.Stat(dir); errors.Is(serr, fs.ErrNotExist) {
+					continue // removed meanwhile
+				}
 			}
 			return nil, fmt.Errorf("%s: %w", n, err)
 		}
@@ -158,7 +166,10 @@ func (e *Engine) names() ([]string, error) {
 }
 
 func (e *Engine) info(ctx context.Context, name string) (Info, error) {
-	dir := e.dir(name)
+	dir, err := e.dir(name)
+	if err != nil {
+		return Info{Name: name}, err
+	}
 	i := Info{Name: name, Bytes: size(dir)}
 	refs, err := e.refs(ctx, dir)
 	if err != nil {
@@ -241,7 +252,10 @@ func EmptyTrash(root string, now time.Time) error {
 }
 
 func (e *Engine) maintainRepo(ctx context.Context, name string) error {
-	dir := e.dir(name)
+	dir, err := e.dir(name)
+	if err != nil {
+		return err
+	}
 	refs, err := e.refs(ctx, dir, gonePrefix)
 	if err != nil {
 		return err
