@@ -255,6 +255,8 @@ func askSource(a store.Approval) string {
 	switch {
 	case a.Notify == housekeepingNotify:
 		return "housekeeping"
+	case a.Notify == diskNotify:
+		return "disk space"
 	case chat.IsScheduleChat(a.Thread):
 		return "scheduled agent " + strings.TrimPrefix(a.Thread, chat.ScheduleChatPrefix)
 	case chat.IsDelegateChat(a.Thread):

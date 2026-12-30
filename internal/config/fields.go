@@ -135,6 +135,7 @@ var fields = []fieldSpec{
 	{Field: Field{Name: "housekeeping.min_age_minutes"}},
 	{Field: Field{Name: "disk.enabled"}},
 	{Field: Field{Name: "disk.every_minutes"}},
+	{Field: Field{Name: "disk.dry_run"}},
 	{Field: Field{Name: "disk.low_gb"}},
 	{Field: Field{Name: "disk.tight_gb"}},
 	{Field: Field{Name: "disk.critical_gb"}},

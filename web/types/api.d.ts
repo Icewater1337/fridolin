@@ -553,6 +553,7 @@ export interface HousekeepingConfig {
 export interface DiskConfig {
   enabled?: boolean;
   every_minutes?: number;
+  dry_run?: boolean;
   low_gb?: number;
   tight_gb?: number;
   critical_gb?: number;
@@ -844,6 +845,7 @@ export interface NodeCapabilities {
   core_host?: CoreHostCap;
   /** It may hold the git server's repositories (docs/GITSERVER.md). */
   git_host?: { version: string };
+  disk_clean?: object;
   /** Any command, terminals without the sandbox, for the brains the core trusts with it. */
   full_access?: boolean;
 }
@@ -2455,12 +2457,27 @@ export interface DiskVolume {
   seen?: string;
   told?: DiskLevel;
   told_at?: string;
+  /** Its last cleanup. */
+  cleaned?: DiskCleanup;
+}
+
+/** What a cleanup deleted, or in a dry run would delete (disk.Cleanup). */
+export interface DiskCleanup {
+  at: string;
+  all?: boolean;
+  dry_run?: boolean;
+  items: { what: string; bytes?: number; error?: string }[];
+  free?: number;
+  error?: string;
 }
 
 /** GET /api/disk. */
 export interface DiskStatus {
   enabled: boolean;
   every_minutes: number;
+  dry_run: boolean;
+  /** A cleanup runs now. */
+  running: boolean;
   at: string | null;
   volumes: DiskVolume[];
 }

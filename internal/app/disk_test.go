@@ -14,7 +14,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/nodes"
 )
 
-const testGB = 1 << 30
+const testGB = 1_000_000_000
 
 // fakeDisks stands in for the disks the core sees by path, and for the
 // nodes with what they report.
@@ -96,7 +96,10 @@ func TestDiskWatchTellsTheOwnerOnce(t *testing.T) {
 		all := h.Updates().Items
 		var out []string
 		for _, u := range all[:len(all)-before] {
-			out = append(out, u.Text)
+			// Why nothing was cleaned up here is another message's matter.
+			if !strings.Contains(u.Text, "could not clean up there") || strings.Contains(u.Text, "disk space") {
+				out = append(out, u.Text)
+			}
 		}
 		return out
 	}

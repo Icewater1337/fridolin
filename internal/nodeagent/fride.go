@@ -510,6 +510,7 @@ func (a *Agent) declared() nodeproto.Capabilities {
 	a.declareWork(&c)
 	c.CoreHost = a.coreHostDeclared()
 	c.GitHost = a.gitHostDeclared()
+	c.DiskClean = a.diskCleanDeclared()
 	a.declareCorePrograms(&c)
 	return c
 }

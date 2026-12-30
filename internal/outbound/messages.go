@@ -727,12 +727,45 @@ func HousekeepingStopResult(what, failure string) string {
 
 // DiskAlert tells the owner that the disk of name is running out: free of
 // total bytes, written for people, are left. critical says that programs
-// may already fail.
-func DiskAlert(name, free, total string, critical bool) string {
+// may already fail; more are lines on what was done about it.
+func DiskAlert(name, free, total string, critical bool, more []string) string {
+	text := "⚠️ " + name + " is running out of disk space: " + free + " of " + total + " free."
 	if critical {
-		return "🚨 " + name + " has almost no disk space left: " + free + " of " + total + ". Programs there may start to fail."
+		text = "🚨 " + name + " has almost no disk space left: " + free + " of " + total + ". Programs there may start to fail."
 	}
-	return "⚠️ " + name + " is running out of disk space: " + free + " of " + total + " free."
+	for _, l := range more {
+		text += "\n" + textx.Truncate(l, 300)
+	}
+	return text
+}
+
+// DiskCleanNews follows up on an alert that went out before the cleanup
+// of the disk of name was over, with the lines the alert would have had.
+func DiskCleanNews(name string, lines []string) string {
+	text := "🧹 " + name + ":"
+	for _, l := range lines {
+		text += "\n" + textx.Truncate(l, 300)
+	}
+	return text
+}
+
+// DiskCleaned tells the owner that a cleanup made room again: items are
+// what it deleted, free what is free now.
+func DiskCleaned(name, before, free string, items []string) string {
+	text := "🧹 " + name + " had only " + before + " of disk space left, so I deleted caches and leftovers. " + free + " free now."
+	for _, it := range items {
+		text += "\n• " + textx.Truncate(it, 200)
+	}
+	return text
+}
+
+// DiskFolderResult tells the owner how deleting a folder they approved
+// went.
+func DiskFolderResult(path, name, size, free, failure string) string {
+	if failure != "" {
+		return "⚠️ I could not delete " + path + " on " + name + ": " + failure
+	}
+	return "🧹 Deleted " + path + " on " + name + " (" + size + "). " + free + " free now."
 }
 
 // DiskFine tells the owner that a disk DiskAlert was about has room again.

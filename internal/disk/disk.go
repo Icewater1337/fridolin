@@ -6,6 +6,7 @@ package disk
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -48,7 +49,8 @@ type Limits struct {
 // The limits of a large disk, and the parts of a small one (in thousandths)
 // that count instead when they are less: 40 GB is most of a small server.
 const (
-	gb = 1 << 30
+	// A gigabyte as the dashboard and macOS count it.
+	gb = 1e9
 
 	defaultLow, lowPermille           = 40 * gb, 100
 	defaultTight, tightPermille       = 20 * gb, 50
@@ -118,10 +120,12 @@ type Space struct {
 // so rare, and mistaking them costs so little (one line instead of two),
 // that nothing better is needed.
 func SameDisk(a, b Space) bool {
-	return sameSize(a, b) && near(a.Free, b.Free, max(3*gb, a.Total/100))
+	return SameSize(a, b) && near(a.Free, b.Free, max(3*gb, a.Total/100))
 }
 
-func sameSize(a, b Space) bool { return a.Total > 0 && near(a.Total, b.Total, a.Total/200) }
+// SameSize reports whether two measurements may be of one disk by its
+// size alone.
+func SameSize(a, b Space) bool { return a.Total > 0 && near(a.Total, b.Total, a.Total/200) }
 
 func near(x, y, by uint64) bool { return max(x, y)-min(x, y) <= by }
 
@@ -129,7 +133,7 @@ func near(x, y, by uint64) bool { return max(x, y)-min(x, y) <= by }
 // a disk of the core of the same size, which has the node's ID while the
 // node on that machine is heard from and the core's own otherwise.
 func (v Volume) Was(old Volume) bool {
-	return v.ID == old.ID || v.Core && old.Core && sameSize(v.Space, old.Space)
+	return v.ID == old.ID || v.Core && old.Core && SameSize(v.Space, old.Space)
 }
 
 // Volume is one disk the core watches.
@@ -145,6 +149,8 @@ type Volume struct {
 	Node string `json:"node,omitempty"`
 	// Core is set when files of the core lie on it.
 	Core bool `json:"core,omitempty"`
+	// Data is set when the core's data dir does.
+	Data bool `json:"data,omitempty"`
 	Space
 	Limits Limits    `json:"limits"`
 	Level  Level     `json:"level"`
@@ -154,6 +160,106 @@ type Volume struct {
 	// of none since it was fine, and ToldAt when.
 	Told   Level     `json:"told,omitempty"`
 	ToldAt time.Time `json:"told_at,omitzero"`
+	// Cleaned is the last cleanup, nil for none.
+	Cleaned *Cleanup `json:"cleaned,omitempty"`
+}
+
+// Cleanup is what a cleanup of a disk deleted.
+type Cleanup struct {
+	At time.Time `json:"at"`
+	// All is the second stage: every cache that can be made again.
+	All bool `json:"all,omitempty"`
+	// DryRun deleted nothing; Items are what would go.
+	DryRun bool   `json:"dry_run,omitempty"`
+	Items  []Item `json:"items"`
+	// Free are the bytes free afterwards, 0 when nobody measured.
+	Free uint64 `json:"free,omitempty"`
+	// Error says why it could not run, "" when it did.
+	Error string `json:"error,omitempty"`
+}
+
+// Item is one thing a cleanup deleted; Bytes is 0 when unknown.
+type Item struct {
+	What  string `json:"what"`
+	Bytes uint64 `json:"bytes,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// Bytes is what the cleanup deleted in all, as far as is known.
+func (c *Cleanup) Bytes() uint64 {
+	var n uint64
+	if c != nil {
+		for _, it := range c.Items {
+			n += it.Bytes
+		}
+	}
+	return n
+}
+
+// CleanDue reports whether v wants a cleanup now: below OK, and not
+// cleaned lately. The fuller it is, the sooner the next one; becoming
+// tight asks for the second stage at once.
+func (v Volume) CleanDue(now time.Time) bool {
+	if !v.Level.AtLeast(Low) {
+		return false
+	}
+	c := v.Cleaned
+	if c == nil || v.Level.AtLeast(Tight) && !c.All {
+		return true
+	}
+	wait := 6 * time.Hour
+	switch v.Level {
+	case Tight:
+		wait = time.Hour
+	case Critical:
+		wait = 30 * time.Minute
+	case OK, Low:
+	}
+	return now.Sub(c.At) >= wait
+}
+
+// Text is the volumes for the terminal, a line each and one per thing
+// their last cleanup deleted.
+func Text(vols []Volume, now time.Time) string {
+	if len(vols) == 0 {
+		return "no disk measured yet: the first look comes a minute after the bridge starts\n"
+	}
+	var b strings.Builder
+	for _, v := range vols {
+		fmt.Fprintf(&b, "%-9s %s: %s free of %s", v.Level, v.Name, Size(v.Free), Size(v.Total))
+		if ago := now.Sub(v.Seen); !v.Seen.IsZero() && ago > 10*time.Minute {
+			fmt.Fprintf(&b, " (seen %s ago)", ago.Round(time.Minute))
+		}
+		b.WriteString("\n")
+		c := v.Cleaned
+		if c == nil {
+			continue
+		}
+		did := "deleted"
+		if c.DryRun {
+			did = "would delete"
+		}
+		fmt.Fprintf(&b, "          cleanup %s ago ", now.Sub(c.At).Round(time.Minute))
+		switch {
+		case c.Error != "":
+			fmt.Fprintf(&b, "failed: %s\n", c.Error)
+		case len(c.Items) == 0:
+			b.WriteString("found nothing to delete\n")
+		default:
+			fmt.Fprintf(&b, "%s %s:\n", did, Size(c.Bytes()))
+		}
+		for _, it := range c.Items {
+			fmt.Fprintf(&b, "            %s", it.What)
+			if it.Bytes > 0 {
+				fmt.Fprintf(&b, ", %s", Size(it.Bytes))
+			}
+			if it.Error != "" {
+				fmt.Fprintf(&b, ": %s", it.Error)
+			}
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
 }
 
 // Size writes n bytes for people: "18.2 GB", from 100 GB on without the
@@ -165,5 +271,5 @@ func Size(n uint64) string {
 	case v >= 1:
 		return fmt.Sprintf("%.1f GB", v)
 	}
-	return fmt.Sprintf("%d MB", n>>20)
+	return fmt.Sprintf("%.0f MB", float64(n)/1e6)
 }

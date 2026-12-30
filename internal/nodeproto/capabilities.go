@@ -42,6 +42,8 @@ type Capabilities struct {
 	// Like core-host every node offers it, and the owner's choice of the
 	// machine approves it.
 	GitHost *GitHostCap `json:"git_host,omitempty"`
+	// DiskClean (disk-clean) frees space on the node's disk (diskclean.go).
+	DiskClean *DiskCleanCap `json:"disk_clean,omitempty"`
 	// FullAccess (full-access) lets the brains the core trusts with it
 	// (config nodes.full_access_brains) run any command here, the exec
 	// allowlist aside, and open terminals without the sandbox. The node
@@ -416,6 +418,9 @@ func (c Capabilities) Allows(method string) bool {
 	if slices.Contains(GitMethods, method) {
 		return c.GitHost != nil
 	}
+	if slices.Contains(DiskCleanMethods, method) {
+		return c.DiskClean != nil
+	}
 	if slices.Contains(BrainMethods, method) {
 		// Full access is the owner's trust in the brain here; it serves
 		// only with exec or terminal approved too, as it widens them.
@@ -427,7 +432,7 @@ func (c Capabilities) Allows(method string) bool {
 // Empty reports whether nothing that needs the owner's approval is
 // offered: core-host and git-host do not (see Capabilities.CoreHost).
 func (c Capabilities) Empty() bool {
-	return (c.Exec == nil || len(c.Exec.Allow) == 0 && len(c.Exec.AcceptFromCore) == 0) && (c.FS == nil || len(c.FS.Roots) == 0) && !c.Host && !c.Notify && c.Fride == nil && c.FrideHost == nil && c.AndroidBuild == nil && c.Backup == nil && c.Update == nil && c.Agent == nil && c.Terminal == nil && !c.FullAccess
+	return (c.Exec == nil || len(c.Exec.Allow) == 0 && len(c.Exec.AcceptFromCore) == 0) && (c.FS == nil || len(c.FS.Roots) == 0) && !c.Host && !c.Notify && c.Fride == nil && c.FrideHost == nil && c.AndroidBuild == nil && c.Backup == nil && c.Update == nil && c.Agent == nil && c.Terminal == nil && c.DiskClean == nil && !c.FullAccess
 }
 
 // Covers reports whether approved covers every part of declared: each
@@ -448,7 +453,7 @@ func Covers(approved, declared Capabilities) bool {
 	if declared.FrideHost != nil && (approved.FrideHost == nil || declared.FrideHost.Native && !approved.FrideHost.Native) {
 		return false
 	}
-	if declared.AndroidBuild != nil && approved.AndroidBuild == nil || declared.Update != nil && approved.Update == nil {
+	if declared.AndroidBuild != nil && approved.AndroidBuild == nil || declared.Update != nil && approved.Update == nil || declared.DiskClean != nil && approved.DiskClean == nil {
 		return false
 	}
 	if !coversBackup(approved.Backup, declared.Backup) {
@@ -521,6 +526,9 @@ func Intersect(declared, approved Capabilities) Capabilities {
 	}
 	if declared.GitHost != nil && approved.GitHost != nil {
 		out.GitHost = &GitHostCap{Version: declared.GitHost.Version}
+	}
+	if declared.DiskClean != nil && approved.DiskClean != nil {
+		out.DiskClean = &DiskCleanCap{}
 	}
 	out.Agent = intersectWork(declared.Agent, approved.Agent)
 	out.Terminal = intersectWork(declared.Terminal, approved.Terminal)
@@ -659,6 +667,9 @@ func (c Capabilities) Summary() string {
 	}
 	if c.GitHost != nil {
 		parts = append(parts, "git-host")
+	}
+	if c.DiskClean != nil {
+		parts = append(parts, "disk-clean")
 	}
 	if c.FullAccess {
 		parts = append(parts, "full-access")

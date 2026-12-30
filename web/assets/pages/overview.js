@@ -17,7 +17,7 @@ import { runtimeSummary, firstBrainHero } from '../components/brain.js';
 import { showActivity } from '../components/activity-item.js';
 
 /** @import { PageModule } from '../app/page.js' */
-/** @import { ActivityEntry, Brain, DiskLevel, HousekeepingCounts, HousekeepingFinding, HousekeepingStatus, SandboxStatus, Status, WhatsAppStatus } from '../../types/api.js' */
+/** @import { ActivityEntry, Brain, DiskCleanup, DiskLevel, DiskStatus, HousekeepingCounts, HousekeepingFinding, HousekeepingStatus, SandboxStatus, Status, WhatsAppStatus } from '../../types/api.js' */
 
 /** The agent CLI card's title, by agent_provider. */
 const CLI_TITLES = /** @type {Record<string, string>} */ ({ claude: 'Claude CLI', codex: 'Codex CLI', antigravity: 'Antigravity CLI (agy)' });
@@ -251,20 +251,55 @@ export default /** @satisfies {PageModule} */ ({
     /** @type {Record<DiskLevel, [string, 'ok' | 'warn' | 'bad']>} */
     const diskLevels = { ok: ['Fine', 'ok'], low: ['Low', 'warn'], tight: ['Tight', 'bad'], critical: ['Critical', 'bad'] };
     const levelOrder = /** @type {DiskLevel[]} */ (['critical', 'tight', 'low', 'ok']);
-    ctx.follow(resource('/api/disk'), (d) => paint(diskCard, d || {}, () => {
+    const diskResource = resource('/api/disk');
+    let diskBusy = false;
+    /** @param {DiskCleanup} c */
+    const cleanupLine = (c) => {
+      const bytes = c.items.reduce((n, it) => n + (it.bytes || 0), 0);
+      if (c.error) return h('div.muted.small', 'Cleanup ', timeAgo(c.at), ' not possible: ', c.error);
+      return h('details.small',
+        h('summary', 'Cleanup ', timeAgo(c.at), ': ', c.items.length ? `${c.dry_run ? 'would delete' : 'deleted'} ${fmtBytes(bytes)}` : 'nothing to delete'),
+        h('ul.plain-list', c.items.map((it) => h('li', it.what, it.bytes ? `, ${fmtBytes(it.bytes)}` : '', it.error ? h('span.error-text', ` ${it.error}`) : null))));
+    };
+    /** @param {DiskStatus | undefined} d */
+    const renderDisk = (d) => paint(diskCard, { ...(d || {}), busy: diskBusy }, () => {
       const volumes = [...((d && d.volumes) || [])].sort((a, b) => levelOrder.indexOf(a.level) - levelOrder.indexOf(b.level));
-      const [label, kind] = d && !d.enabled ? ['Off', /** @type {const} */ ('neutral')] : (volumes.length ? diskLevels[volumes[0].level] || diskLevels.ok : ['Not looked yet', /** @type {const} */ ('neutral')]);
+      const running = diskBusy || !!(d && d.running);
+      let p;
+      if (running) p = pill('Cleaning up…', 'info', { pulse: true });
+      else if (d && !d.enabled) p = pill('Off', 'neutral');
+      else if (!volumes.length) p = pill('Not looked yet', 'neutral');
+      else p = pill(...(diskLevels[volumes[0].level] || diskLevels.ok));
+      const check = btn('Check what could go', {
+        small: true, kind: 'ghost', icon: 'refresh', disabled: running,
+        onClick: async () => {
+          diskBusy = true;
+          renderDisk(diskResource.data());
+          try {
+            await post('/api/disk/clean', { all: true, dry_run: true }, { timeout: 1800000 });
+            toast('Looked for what could be deleted', 'info');
+          } finally {
+            diskBusy = false;
+            await diskResource.refresh();
+            renderDisk(diskResource.data());
+          }
+        },
+      });
       return [
-        h('div.card-head', h('div.card-title', icon('server'), h('h2', 'Disk space')), pill(label, kind)),
+        h('div.card-head', h('div.card-title', icon('server'), h('h2', 'Disk space')), p),
         h('div.card-body',
           volumes.length
             ? h('ul.plain-list', volumes.map((v) => h('li',
               h('strong', v.name), ` ${fmtBytes(v.free)} free of ${fmtBytes(v.total)} `,
-              v.level === 'ok' ? null : badge((diskLevels[v.level] || diskLevels.ok)[0], (diskLevels[v.level] || diskLevels.ok)[1]))))
+              v.level === 'ok' ? null : badge(...(diskLevels[v.level] || diskLevels.ok)),
+              v.cleaned ? cleanupLine(v.cleaned) : null)))
             : h('p.muted', 'How full the disks of the core and its nodes are shows up here a minute after the bridge starts.'),
-          d && d.at ? h('p.muted.small', 'Looked ', timeAgo(d.at)) : null),
+          d && d.at ? h('p.muted.small', 'Looked ', timeAgo(d.at)) : null,
+          d && d.dry_run ? h('p.muted.small', 'Dry run: set disk.dry_run to false in config.json to let Fridolin clean up a disk that runs full.') : null,
+          h('div.actions', check)),
       ];
-    }), 60000);
+    });
+    ctx.follow(diskResource, renderDisk, 60000);
 
     // The housekeeping job: its last report, what it would stop or did,
     // and a dry run on demand.

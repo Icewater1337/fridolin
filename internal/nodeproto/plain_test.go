@@ -14,7 +14,7 @@ func TestPlain(t *testing.T) {
 	c := Capabilities{
 		Exec: &ExecCap{Allow: []ExecRule{{Name: "git"}}}, FS: &FSCap{Roots: []FSRoot{{Path: "/a"}, {Path: "/b", Write: true}}},
 		Host: true, Notify: true, Fride: &FrideCap{}, AndroidBuild: &AndroidBuildCap{}, Backup: &BackupCap{}, Update: &UpdateCap{},
-		Agent: &WorkstationCap{Roots: []string{"/w"}}, Terminal: &WorkstationCap{Roots: []string{"/1", "/2", "/3", "/4"}}, CoreHost: &CoreHostCap{},
+		Agent: &WorkstationCap{Roots: []string{"/w"}}, Terminal: &WorkstationCap{Roots: []string{"/1", "/2", "/3", "/4"}}, CoreHost: &CoreHostCap{}, DiskClean: &DiskCleanCap{},
 	}
 	got := strings.Join(c.Plain(), "\n")
 	want := strings.Join([]string{
@@ -27,6 +27,7 @@ func TestPlain(t *testing.T) {
 		"build Android apps there",
 		"keep Fridolin's encrypted backups in folders there",
 		"update Fridolin there to the core's version",
+		"delete old caches and leftovers there when its disk fills up — large build folders only with your yes each time",
 		"run Claude Code, Codex or Antigravity sessions in /w — they can run any command there",
 		"open a terminal in /1, /2 and 2 more folders — anything you could type there",
 	}, "\n")
