@@ -27,6 +27,10 @@ func (e *Engine) config() []string {
 		"core.hooksPath=" + e.hooksDir(),
 		"gc.auto=0", "maintenance.auto=false", "receive.autogc=false",
 		"receive.maxInputSize=" + maxPush,
+		// A push of malformed objects (paths like .git, a crafted
+		// .gitmodules) would go on to every clone. Fetches stay unchecked:
+		// an original with old fsck warnings must still come in.
+		"receive.fsckObjects=true",
 		"core.quotePath=false",
 		"transfer.hideRefs=refs/seen", "transfer.hideRefs=refs/agreed", "transfer.hideRefs=refs/gone",
 		"uploadpack.allowFilter=true",

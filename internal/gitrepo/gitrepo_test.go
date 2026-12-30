@@ -840,3 +840,24 @@ func TestUpstreamErrors(t *testing.T) {
 		t.Errorf("the token is in %q", e.Msg)
 	}
 }
+
+func TestAPushOfMalformedObjectsIsRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, false)
+	w.clone("mine", w.url)
+	mine := w.at("mine")
+	w.commit("mine", "a", "1\n", "one")
+	blob := w.git(mine, "rev-parse", "HEAD:a")
+	// A tree with an entry named .git, which git refuses to check out.
+	cmd := exec.Command("git", "mktree")
+	cmd.Dir, cmd.Stdin = mine, strings.NewReader("100644 blob "+blob+"\t.git\n")
+	tree, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := w.git(mine, "commit-tree", "-m", "bad", "-p", "HEAD", strings.TrimSpace(string(tree)))
+	w.refusedPush("mine", "fsck", "origin", bad+":refs/heads/bad")
+	if w.here("bad") != "" {
+		t.Fatal("the malformed commit is on the server")
+	}
+}
