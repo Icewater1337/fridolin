@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Icewater1337/fridolin/internal/diskclean"
 	"github.com/Icewater1337/fridolin/internal/nodeagent"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/platform"
@@ -225,6 +226,12 @@ func nodeCmd(args []string, stdout, stderr io.Writer) int {
 			}
 			// Docker Sandboxes, where sbx is installed (and not turned off).
 			a.SandboxSbx = findSbx()
+			// On Windows the service is LocalSystem, whose caches are not
+			// the user's.
+			if cache, err := os.UserCacheDir(); err == nil && home != "" && runtime.GOOS != "windows" {
+				m := diskclean.This(home, cache, os.Environ())
+				a.DiskMachine = &m
+			}
 			// The machine's Tailscale, which the agent switches on when it
 			// finds it off while the core is out of reach.
 			if p := findTailscale(); p != "" {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/Icewater1337/fridolin/internal/diskclean"
 	"github.com/Icewater1337/fridolin/internal/hostsecrets"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/platform"
@@ -115,6 +116,9 @@ type Agent struct {
 	// (tailscale.go). `node run` sets what it finds.
 	Tailscale      Tailscale
 	TailscaleGrace time.Duration
+	// DiskMachine is the machine disk-clean cleans; nil offers none.
+	// `node run` sets it, so that no test ever cleans its developer's.
+	DiskMachine *diskclean.Machine
 
 	core        coreHost
 	moves       coreMoves
@@ -132,6 +136,7 @@ type Agent struct {
 	inst        frideInstances
 	ts          tailscaleHeal
 	git         gitHost
+	disk        diskCleaner
 }
 
 // Load makes the agent of the node in dir.

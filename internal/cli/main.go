@@ -82,6 +82,9 @@ Usage:
   fridolin housekeeping run [--dry-run] | status
                                            find and stop what the bridge left
                                            running; fridolin housekeeping --help
+  fridolin disk status | clean [--all] [--dry-run]
+                                           how full the disks are, and cleaning
+                                           them up; fridolin disk --help
   fridolin schedules list|run|pause|resume|logs
                                            the brains' scheduled agents;
                                            fridolin schedules --help
@@ -170,6 +173,8 @@ func Main() {
 		os.Exit(vaultCmd(args, os.Stdout, os.Stderr))
 	case "housekeeping":
 		os.Exit(housekeepingCmd(args, os.Stdout, os.Stderr))
+	case "disk":
+		os.Exit(diskCmd(args, os.Stdout, os.Stderr))
 	case "schedules":
 		os.Exit(schedulesCmd(args, os.Stdout, os.Stderr))
 	case "runs":

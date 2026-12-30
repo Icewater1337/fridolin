@@ -4,7 +4,9 @@ Content-Type: application/json
 
 {
   "at": null,
+  "dry_run": true,
   "enabled": true,
   "every_minutes": 5,
+  "running": false,
   "volumes": "<VOLUMES>"
 }

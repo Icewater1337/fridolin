@@ -48,6 +48,10 @@ const diskTellAgain = 24 * time.Hour
 type diskState struct {
 	At      time.Time     `json:"at,omitzero"`
 	Volumes []disk.Volume `json:"volumes"`
+	// Asked are the build folders the owner was asked about, by approval,
+	// and Refused when they said no to one (diskFolderKey).
+	Asked   map[string]diskAsk   `json:"asked,omitempty"`
+	Refused map[string]time.Time `json:"refused,omitempty"`
 }
 
 // diskService runs the watch.
@@ -57,14 +61,19 @@ type diskService struct {
 	look sync.Mutex
 	mu   sync.Mutex
 	st   diskState
+	// running is set while a cleanup runs.
+	running bool
 
 	// The system, as functions, so tests use stand-ins.
 	space func(path string) (total, free uint64, err error)
 	nodes func() ([]nodes.View, error)
+	call  func(ctx context.Context, node, method string, params, out any) error
+	// changed is when a temp file of a brain last changed.
+	changed func(fs.FileInfo) time.Time
 }
 
 func newDisks(b *App) *diskService {
-	d := &diskService{b: b, space: platform.DiskSpace, nodes: func() ([]nodes.View, error) {
+	d := &diskService{b: b, space: platform.DiskSpace, call: b.nodes.Call, changed: platform.LastChange, nodes: func() ([]nodes.View, error) {
 		if b.nodes == nil || !b.nodesEnabled {
 			return nil, nil
 		}
@@ -125,21 +134,44 @@ func (d *diskService) Start(ctx context.Context) {
 	}
 }
 
-// Look measures every disk, notes the levels and tells the owner of a
-// disk that runs out.
+// Look measures every disk and notes the levels, cleans up a disk that
+// runs out (disk_clean.go), and tells the owner of one that still does.
 func (d *diskService) Look(ctx context.Context, now time.Time) []disk.Volume {
 	d.look.Lock()
 	defer d.look.Unlock()
-	vols := d.measure(now)
-	d.mu.Lock()
+	vols := d.note(now, nil)
+	// A cleanup takes minutes: a disk that is all but full is told of
+	// before it.
+	d.tellOf(ctx, now, disk.Critical, nil)
+	var due []disk.Volume
+	for _, v := range vols {
+		if v.CleanDue(now) {
+			due = append(due, v)
+		}
+	}
+	var more map[string][]string
+	if len(due) > 0 {
+		more = d.cleanUp(ctx, now, due)
+		vols = d.volumes()
+	}
+	d.tellOf(ctx, now, disk.Tight, more)
+	return vols
+}
+
+// note measures every disk and keeps what it saw; free are the bytes free
+// a node answered just now, which its next heartbeat brings too.
+func (d *diskService) note(now time.Time, free map[string]uint64) []disk.Volume {
+	vols := d.measure(now, free)
 	at := now.UTC().Truncate(time.Second)
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	for i := range vols {
 		v := &vols[i]
 		var was disk.Volume
 		if j := slices.IndexFunc(d.st.Volumes, v.Was); j >= 0 {
 			was = d.st.Volumes[j]
 		}
-		v.Level, v.Since, v.Told, v.ToldAt = v.Limits.Next(was.Level, v.Free), was.Since, was.Told, was.ToldAt
+		v.Level, v.Since, v.Told, v.ToldAt, v.Cleaned = v.Limits.Next(was.Level, v.Free), was.Since, was.Told, was.ToldAt, was.Cleaned
 		if v.Level != was.Level || v.Since.IsZero() {
 			v.Since = at
 		}
@@ -153,14 +185,9 @@ func (d *diskService) Look(ctx context.Context, now time.Time) []disk.Volume {
 	slices.SortFunc(vols, func(a, b disk.Volume) int {
 		return cmp.Or(boolFirst(a.Core, b.Core), strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
-	news := newsOf(vols, now)
 	d.st.At, d.st.Volumes = at, vols
 	d.saveLocked()
-	d.mu.Unlock()
-	for _, u := range news {
-		d.tell(ctx, u)
-	}
-	return vols
+	return slices.Clone(vols)
 }
 
 func boolFirst(a, b bool) int {
@@ -180,10 +207,12 @@ func (d *diskService) known(id string) bool {
 }
 
 // measure is every disk as it is now, without its level: the nodes' own
-// reports and what the core sees, one entry a disk.
-func (d *diskService) measure(now time.Time) []disk.Volume {
+// reports and what the core sees, one entry a disk. free are the bytes
+// free some nodes answered since their last report.
+func (d *diskService) measure(now time.Time, free map[string]uint64) []disk.Volume {
 	cfg := d.b.cfgs.Get()
-	set := disk.Limits{Low: uint64(cfg.Disk.LowGB) << 30, Tight: uint64(cfg.Disk.TightGB) << 30, Critical: uint64(cfg.Disk.CriticalGB) << 30}
+	before := d.volumes()
+	set := disk.Limits{Low: uint64(cfg.Disk.LowGB) * 1e9, Tight: uint64(cfg.Disk.TightGB) * 1e9, Critical: uint64(cfg.Disk.CriticalGB) * 1e9}
 	var vols []disk.Volume
 	views, err := d.nodes()
 	if err != nil {
@@ -194,48 +223,73 @@ func (d *diskService) measure(now time.Time) []disk.Volume {
 		if n.Device != nodeproto.DeviceApproved || r == nil || r.DiskTotal == 0 || n.LastSeen == nil || now.Sub(*n.LastSeen) > diskSeenFor {
 			continue
 		}
-		s := disk.Space{Total: r.DiskTotal, Free: r.DiskFree}
-		vols = append(vols, disk.Volume{ID: "node:" + n.ID, Name: n.Name, Node: n.ID, Space: s, Limits: disk.LimitsFor(s.Total, set), Seen: n.LastSeen.UTC()})
+		s, seen := disk.Space{Total: r.DiskTotal, Free: r.DiskFree}, n.LastSeen.UTC()
+		if f := free[n.ID]; f > 0 {
+			s.Free, seen = f, now.UTC().Truncate(time.Second)
+		}
+		vols = append(vols, disk.Volume{ID: "node:" + n.ID, Name: n.Name, Node: n.ID, Space: s, Limits: disk.LimitsFor(s.Total, set), Seen: seen})
 	}
 	// core adds a disk the core sees at path, unless it is one already
 	// there; what the core sees is fresher than a node's report.
-	core := func(id, name, path string) {
-		total, free, err := d.space(path)
+	core := func(id, name, path string, data bool) {
+		total, left, err := d.space(path)
 		if err != nil || total == 0 {
 			return
 		}
-		s := disk.Space{Total: total, Free: free}
+		s := disk.Space{Total: total, Free: left}
 		for i := range vols {
-			if v := &vols[i]; disk.SameDisk(v.Space, s) {
-				v.Core, v.Free, v.Seen = true, free, now.UTC().Truncate(time.Second)
+			v := &vols[i]
+			// A disk that was the core's machine's stays that, however much
+			// was written or deleted since the node's last report.
+			known := slices.ContainsFunc(before, func(old disk.Volume) bool { return old.ID == v.ID && old.Core })
+			if disk.SameDisk(v.Space, s) || known && disk.SameSize(v.Space, s) {
+				v.Core, v.Free, v.Seen = true, left, now.UTC().Truncate(time.Second)
+				v.Data = v.Data || data
 				return
 			}
 		}
-		vols = append(vols, disk.Volume{ID: id, Name: name, Core: true, Space: s, Limits: disk.LimitsFor(total, set), Seen: now.UTC().Truncate(time.Second)})
+		vols = append(vols, disk.Volume{ID: id, Name: name, Core: true, Data: data, Space: s, Limits: disk.LimitsFor(total, set), Seen: now.UTC().Truncate(time.Second)})
 	}
 	for _, br := range d.b.brainMgr.Brains() {
-		core("core:"+br.ID(), "The core's machine", AbsPath(br.Dir()))
+		core("core:"+br.ID(), "The core's machine", AbsPath(br.Dir()), false)
 	}
 	name := "The core's machine"
 	if slices.ContainsFunc(vols, func(v disk.Volume) bool { return v.Core }) {
 		name = "The core's data disk"
 	}
-	core("core:data", name, AbsPath(cfg.DataDir))
+	core("core:data", name, AbsPath(cfg.DataDir), true)
 	return vols
+}
+
+// tellOf tells the owner of the disks at level from or worse, and of
+// those that have room again; more are further lines for a disk's alert,
+// by its ID.
+func (d *diskService) tellOf(ctx context.Context, now time.Time, from disk.Level, more map[string][]string) {
+	d.mu.Lock()
+	news := newsOf(d.st.Volumes, now, from, more)
+	if len(news) > 0 {
+		d.saveLocked()
+	}
+	d.mu.Unlock()
+	for _, u := range news {
+		d.tell(ctx, u)
+	}
 }
 
 // newsOf is what the owner is to hear of vols now, and notes in them that
 // they were told: a disk that came to be tight or critical, or still is a
 // day later, and one that has room again after that.
-func newsOf(vols []disk.Volume, now time.Time) []store.Update {
+func newsOf(vols []disk.Volume, now time.Time, from disk.Level, more map[string][]string) []store.Update {
 	var out []store.Update
 	for i := range vols {
 		v := &vols[i]
 		switch {
-		case v.Level.AtLeast(disk.Tight) && (v.Told == "" || !v.Told.AtLeast(v.Level) || now.Sub(v.ToldAt) >= diskTellAgain):
+		case v.Level.AtLeast(from) && (v.Told == "" || !v.Told.AtLeast(v.Level) || now.Sub(v.ToldAt) >= diskTellAgain):
 			v.Told, v.ToldAt = v.Level, now.UTC().Truncate(time.Second)
 			out = append(out, store.Update{Kind: updateDisk, Source: "disk", Alert: true,
-				Text: outboundmsg.DiskAlert(v.Name, disk.Size(v.Free), disk.Size(v.Total), v.Level == disk.Critical)})
+				Text: outboundmsg.DiskAlert(v.Name, disk.Size(v.Free), disk.Size(v.Total), v.Level == disk.Critical, more[v.ID])})
+		case v.Told != "" && v.ToldAt.Equal(now.UTC().Truncate(time.Second)) && v.Level.AtLeast(disk.Tight) && len(more[v.ID]) > 0:
+			out = append(out, store.Update{Kind: updateDisk, Source: "disk", Alert: true, Text: outboundmsg.DiskCleanNews(v.Name, more[v.ID])})
 		case v.Told != "" && v.Level == disk.OK:
 			v.Told, v.ToldAt = "", time.Time{}
 			out = append(out, store.Update{Kind: updateDisk, Source: "disk", Text: outboundmsg.DiskFine(v.Name, disk.Size(v.Free))})
@@ -265,6 +319,8 @@ func (d *diskService) volumes() []disk.Volume {
 type diskView struct {
 	Enabled      bool          `json:"enabled"`
 	EveryMinutes int           `json:"every_minutes"`
+	DryRun       bool          `json:"dry_run"`
+	Running      bool          `json:"running"`
 	At           *time.Time    `json:"at"`
 	Volumes      []disk.Volume `json:"volumes"`
 }
@@ -273,11 +329,14 @@ func (d *diskService) view() diskView {
 	cfg := d.b.cfgs.Get().Disk
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return diskView{Enabled: cfg.Enabled, EveryMinutes: int(cfg.Every / time.Minute), At: timeOrNil(d.st.At), Volumes: append([]disk.Volume{}, d.st.Volumes...)}
+	return diskView{Enabled: cfg.Enabled, EveryMinutes: int(cfg.Every / time.Minute), DryRun: cfg.DryRun, Running: d.running, At: timeOrNil(d.st.At), Volumes: append([]disk.Volume{}, d.st.Volumes...)}
 }
 
 func (b *App) newDiskAPI() *httpapi.DiskAPI {
-	return &httpapi.DiskAPI{Status: func(context.Context) (any, error) { return b.disks.view(), nil }}
+	return &httpapi.DiskAPI{
+		Status: func(context.Context) (any, error) { return b.disks.view(), nil },
+		Clean:  func(ctx context.Context, all, dry bool) (any, error) { return b.disks.CleanNow(ctx, all, dry) },
+	}
 }
 
 // opsDisk is a disk as system_status shows it.

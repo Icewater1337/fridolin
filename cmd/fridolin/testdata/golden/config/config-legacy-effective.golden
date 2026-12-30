@@ -46,6 +46,7 @@
     "quiet_ms": 2000
   },
   "disk": {
+    "dry_run": true,
     "enabled": true,
     "every_minutes": 5
   },

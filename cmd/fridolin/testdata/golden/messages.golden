@@ -714,6 +714,29 @@ diskAlert
 	⚠️ mac-mini is running out of disk space: 18.2 GB of 460 GB free.
 diskAlert(critical)
 	🚨 mac-mini has almost no disk space left: 2.9 GB of 460 GB. Programs there may start to fail.
+	I deleted 3.1 GB of caches and leftovers first; that was not enough.
+	The build folder /Users/you/os/out takes 107 GB; a program is using it, so I leave it alone.
+	2 large build folders could go: I ask you about each.
+diskAlert(dry run)
+	⚠️ mac-mini is running out of disk space: 18.2 GB of 460 GB free.
+	I could delete 12.0 GB of caches and leftovers, but disk.dry_run is on, so I deleted nothing.
+	There is nothing I could clean up.
+diskAlert(no cleanup)
+	⚠️ mac-mini is running out of disk space: 18.2 GB of 460 GB free.
+	I found no more caches or leftovers to delete.
+	I could not clean up there: the node is offline
+	One large build folder could go: I ask you about it.
+diskCleanNews
+	🧹 mac-mini:
+	I deleted 3.1 GB of caches and leftovers first; that was not enough.
+diskCleaned
+	🧹 mac-mini had only 18.2 GB of disk space left, so I deleted caches and leftovers. 52.0 GB free now.
+	• Go's build cache, 8.1 GB
+	• npm's cache, 1.3 GB
+diskFolderResult
+	🧹 Deleted /Users/you/os/out on mac-mini (107 GB). 125 GB free now.
+diskFolderResult(failed)
+	⚠️ I could not delete /Users/you/os/out on mac-mini: a program is using it
 diskFine
 	✅ mac-mini has room again: 82.0 GB free.
 housekeepingStopResult

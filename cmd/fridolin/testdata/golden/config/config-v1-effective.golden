@@ -105,6 +105,7 @@
   ],
   "disk": {
     "critical_gb": 10,
+    "dry_run": false,
     "enabled": true,
     "every_minutes": 10,
     "low_gb": 60,

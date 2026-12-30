@@ -1866,13 +1866,14 @@ checks that it ran.
 
 ### `disk`
 
-The watch over the free space of the disks the core and its nodes run on
-([DISK.md](DISK.md)).
+The watch over the free space of the disks the core and its nodes run on,
+and the cleanup of one that fills up ([DISK.md](DISK.md)).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `true` | watch the disks |
 | `every_minutes` | `5` | how often it looks |
+| `dry_run` | `true` | only say what a cleanup would delete; set it to `false` once that looks right |
 | `low_gb` | `0` | below this many GB free a disk is low; `0` is 40, or 10% of a disk smaller than 400 GB |
 | `tight_gb` | `0` | below this it is tight, and you get a message; `0` is 20, or 5% |
 | `critical_gb` | `0` | below this it is critical; `0` is 8, or 2% |

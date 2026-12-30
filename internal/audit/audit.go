@@ -50,6 +50,10 @@ const (
 	// Housekeeping is the housekeeping job: a run (Detail its summary) and
 	// each thing it stopped, removed or asked about (ID the approval).
 	Housekeeping = "housekeeping"
+	// Disk is a cleanup of a full disk (docs/DISK.md): By is "disk", ID the
+	// volume, Detail what it deleted or would delete, or the build folder
+	// the owner was asked about.
+	Disk = "disk"
 	// The owner's chat commands: a join code (!join), a dashboard sign-in
 	// link (!dashboard), a node approved (!approve) or revoked (!revoke).
 	// By is the sender, Chat where they asked, ID the node; Outcome is ok,

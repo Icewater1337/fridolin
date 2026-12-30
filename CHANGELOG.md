@@ -10,6 +10,17 @@ for compatibility.
 
 ### Added
 
+- **Fridolin cleans up a disk that fills up.** Below 40 GB free it deletes
+  caches and leftovers nobody used for a day, below 20 GB every cache that
+  can be made again, and asks you before it deletes a large build folder.
+  What may go is a fixed list in the node's own code. It starts as a dry
+  run: Overview → **Disk space** → **Check what could go** shows the list,
+  and `disk.dry_run: false` lets it act. Nodes on macOS and Linux offer the
+  new capability `disk-clean`, which **waits for your approval** once a
+  node runs this version (`!approve`, or the Nodes page); `"disk_clean":
+  false` in `node.json` keeps a node out. New: `fridolin disk status` and
+  `fridolin disk clean`. See docs/DISK.md.
+
 - **Fridolin watches its disks.** Every five minutes it looks at the free
   space of the machine it runs on, also from inside its container, and of
   each node. The Overview page shows them, and you get a message when a

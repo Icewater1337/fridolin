@@ -188,6 +188,7 @@ func TestCoversAndIntersect(t *testing.T) {
 		"new root":         {FS: &FSCap{Roots: []FSRoot{{Path: "/srv/c"}}}},
 		"notify":           {Notify: true},
 		"host on no exec":  {Host: true, Exec: &ExecCap{Allow: []ExecRule{{Name: "id"}}}},
+		"disk-clean":       {DiskClean: &DiskCleanCap{}},
 		"root on no roots": {FS: &FSCap{Roots: []FSRoot{{Path: "/"}}}},
 	} {
 		if Covers(approved, grown) {

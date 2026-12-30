@@ -692,6 +692,14 @@ func (b *App) deliverAnswer(ctx context.Context, a store.Approval) {
 		b.work.decided(a)
 		return
 	}
+	// Removing a folder on a node takes a while: not on the goroutine that
+	// brought the vote.
+	if a.Notify == diskNotify {
+		if !b.decisions.Go(func() { b.disks.decided(a) }) {
+			log.Printf("approval %s: the bridge is stopping; nothing is deleted on this vote", a.ID)
+		}
+		return
+	}
 	// A move's answers ask the nodes, which takes a while: not on the
 	// goroutine that brought the vote, and after the reply to an !approve
 	// or !deny that brought it.

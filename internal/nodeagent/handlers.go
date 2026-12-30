@@ -86,6 +86,9 @@ func (a *Agent) call(ctx context.Context, req nodeproto.Request) (any, *nodeprot
 	if slices.Contains(nodeproto.GitMethods, req.Method) {
 		return a.gitCall(ctx, req.Method, req.Params)
 	}
+	if slices.Contains(nodeproto.DiskCleanMethods, req.Method) {
+		return a.diskCleanCall(ctx, req.Method, req.Params)
+	}
 	if slices.Contains(nodeproto.CoreHostMethods, req.Method) {
 		return a.coreHostCall(ctx, req.Method, req.Params)
 	}

@@ -7,13 +7,16 @@ import (
 )
 
 // DiskConfig is the disk watch (docs/DISK.md): every EveryMinutes the
-// core looks at the free space of the disks it and its nodes run on, and
-// tells the owner when one runs out.
+// core looks at the free space of the disks it and its nodes run on,
+// cleans up a disk that runs out and tells the owner when that is not
+// enough.
 type DiskConfig struct {
 	// Enabled runs the watch (default true).
 	Enabled *bool `json:"enabled,omitempty"`
 	// EveryMinutes is how often it looks (default 5).
 	EveryMinutes int `json:"every_minutes,omitempty"`
+	// DryRun true (the default) only says what a cleanup would delete.
+	DryRun *bool `json:"dry_run,omitempty"`
 	// LowGB, TightGB and CriticalGB are the free space below which a disk
 	// is at that level. 0 is the default: 40, 20 and 8, or on a small disk
 	// 10, 5 and 2 percent of it.
@@ -27,16 +30,17 @@ type DiskConfig struct {
 type DiskSettings struct {
 	Enabled                    bool
 	Every                      time.Duration
+	DryRun                     bool
 	LowGB, TightGB, CriticalGB int
 }
 
 func diskSettingsOf(d DiskConfig) DiskSettings {
-	return DiskSettings{Enabled: d.Enabled == nil || *d.Enabled, Every: time.Duration(d.EveryMinutes) * time.Minute,
+	return DiskSettings{Enabled: d.Enabled == nil || *d.Enabled, Every: time.Duration(d.EveryMinutes) * time.Minute, DryRun: d.DryRun == nil || *d.DryRun,
 		LowGB: d.LowGB, TightGB: d.TightGB, CriticalGB: d.CriticalGB}
 }
 
 func diskConfigOf(d DiskSettings) DiskConfig {
-	return DiskConfig{Enabled: new(d.Enabled), EveryMinutes: int(d.Every / time.Minute),
+	return DiskConfig{Enabled: new(d.Enabled), EveryMinutes: int(d.Every / time.Minute), DryRun: new(d.DryRun),
 		LowGB: d.LowGB, TightGB: d.TightGB, CriticalGB: d.CriticalGB}
 }
 
@@ -46,6 +50,9 @@ const DefaultDiskEveryMinutes = 5
 func fillDiskDefaults(d *DiskConfig) {
 	if d.Enabled == nil {
 		d.Enabled = new(true)
+	}
+	if d.DryRun == nil {
+		d.DryRun = new(true)
 	}
 	if d.EveryMinutes == 0 {
 		d.EveryMinutes = DefaultDiskEveryMinutes

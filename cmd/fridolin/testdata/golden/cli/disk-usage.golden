@@ -1,0 +1,19 @@
+fridolin disk — how full the disks of the core and its nodes are
+
+Usage:
+  fridolin disk status [--json]
+                              each disk's free space and level, and what its last
+                              cleanup deleted
+  fridolin disk clean [--all] [--dry-run] [--json]
+                              clean up every disk now, however full it is:
+                              leftovers nobody used for a day, with --all every
+                              cache that can be made again; --dry-run only
+                              reports, whatever disk.dry_run says
+
+Large build folders go only when you say yes to the question the bridge asks
+once a disk is tight (docs/DISK.md). With no bridge running, status prints
+what it last saw.
+
+Flags:
+  --config PATH     config file (default: $FRIDOLIN_CONFIG, else
+                    ~/.fridolin/config.json)

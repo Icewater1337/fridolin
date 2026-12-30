@@ -72,6 +72,9 @@ func (c Capabilities) Plain() []string {
 	if c.Update != nil {
 		out = append(out, "update Fridolin there to the core's version")
 	}
+	if c.DiskClean != nil {
+		out = append(out, "delete old caches and leftovers there when its disk fills up — large build folders only with your yes each time")
+	}
 	if c.Agent != nil {
 		out = append(out, "run Claude Code, Codex or Antigravity sessions in "+folders(c.Agent.Roots)+" — they can run any command there")
 	}

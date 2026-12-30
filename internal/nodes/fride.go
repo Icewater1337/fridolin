@@ -45,6 +45,11 @@ var slowCalls = map[string]time.Duration{
 	// Forgetting reads the lease and removes the data dir and the secret
 	// files through one-off containers.
 	nodeproto.MethodCoreSecretsForget: 10 * time.Minute,
+	// A cleanup has docker and brew clean up too; looking for build folders
+	// and removing one goes through hundreds of thousands of files.
+	nodeproto.MethodDiskClean:   20 * time.Minute,
+	nodeproto.MethodDiskFolders: 10 * time.Minute,
+	nodeproto.MethodDiskRemove:  20 * time.Minute,
 }
 
 // FrideTask hands the FrIDE of node id a message.

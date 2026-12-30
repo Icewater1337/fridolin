@@ -54,6 +54,9 @@ type Config struct {
 	// GitHost false keeps the node from offering to hold the git server's
 	// repositories (git-host); unset or true offers it where git is.
 	GitHost *bool `json:"git_host,omitempty"`
+	// DiskClean false keeps the node from offering disk-clean, so the core
+	// never deletes caches or build folders here; unset or true offers it.
+	DiskClean *bool `json:"disk_clean,omitempty"`
 	// Box is set for a node in a box (box.go); nil for a native node.
 	Box *BoxConfig `json:"box,omitempty"`
 	// Service names the service of a second node on this machine:
@@ -102,6 +105,9 @@ func (c Config) Check() error {
 	}
 	if c.Capabilities.GitHost != nil {
 		return errors.New(`capabilities.git_host: the agent declares it where git is; "git_host": false turns it off`)
+	}
+	if c.Capabilities.DiskClean != nil {
+		return errors.New(`capabilities.disk_clean: the agent declares it; "disk_clean": false turns it off`)
 	}
 	if c.Capabilities.Update != nil {
 		return errors.New(`capabilities.update: the agent declares it; "update": false turns it off`)

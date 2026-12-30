@@ -70,14 +70,17 @@ test('the CLI card shows agy in Antigravity mode', async (t) => {
 });
 
 test('the disk card lists the disks, the fullest first', async (t) => {
-  const gb = 1024 ** 3;
+  const gb = 1e9;
   const limits = { low: 40 * gb, tight: 20 * gb, critical: 8 * gb };
   const root = await openOverview(t, {}, {
     '/api/disk': {
-      enabled: true, every_minutes: 5, at: '2026-12-30T10:00:00Z',
+      enabled: true, every_minutes: 5, dry_run: true, running: false, at: '2026-12-30T10:00:00Z',
       volumes: [
         { id: 'core:data', name: 'The core\u2019s data disk', core: true, total: 453 * gb, free: 377 * gb, limits, level: 'ok' },
-        { id: 'node:a', name: 'mac-mini', node: 'a', core: true, total: 460 * gb, free: 15 * gb, limits, level: 'tight' },
+        {
+          id: 'node:a', name: 'mac-mini', node: 'a', core: true, total: 460 * gb, free: 15 * gb, limits, level: 'tight',
+          cleaned: { at: '2026-12-30T09:59:00Z', all: true, dry_run: true, items: [{ what: 'npm\u2019s cache', bytes: 2 * gb }] },
+        },
       ],
     },
   });
@@ -85,6 +88,8 @@ test('the disk card lists the disks, the fullest first', async (t) => {
   assert.ok(text.includes('Disk space'), text);
   assert.ok(text.includes('Tight'), text);
   assert.ok(text.indexOf('mac-mini') < text.indexOf('data disk'), text);
+  assert.ok(text.includes('would delete 2.0 GB'), text);
+  assert.ok(text.includes('npm\u2019s cache'), text);
 });
 
 test('the housekeeping card shows the last dry run and what it would stop', async (t) => {
