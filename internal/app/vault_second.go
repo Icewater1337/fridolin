@@ -144,7 +144,7 @@ func (b vaultBackends) secondStore() (cloud.ObjectStore, error) {
 func (s *vaultService) tend(ctx context.Context, run *vaultRun) {
 	tick := time.NewTicker(cmp.Or(s.tick, defaultWaits().vaultTick))
 	defer tick.Stop()
-	s.countMoved(ctx, run, nil)
+	s.noteAllMoved(ctx, run)
 	for {
 		s.mu.Lock()
 		second, test := s.status.Second, s.status.LastFetchTest
@@ -152,6 +152,7 @@ func (s *vaultService) tend(ctx context.Context, run *vaultRun) {
 		now := time.Now()
 		if second == nil || second.Last == nil || second.Last.At.Before(s.startedAt()) || now.Sub(second.Last.At) >= vaultSecondEvery {
 			s.copySecond(ctx, run)
+			s.noteAllMoved(ctx, run)
 		}
 		if r := s.reachNow(); r != nil && r.OK && (test == nil || now.Sub(test.At) >= fetchTestEvery) {
 			s.fetchTest(ctx, run)

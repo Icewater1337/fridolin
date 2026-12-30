@@ -46,7 +46,9 @@ func withoutMoved(v *vaultService, targets []backup.Target) []backup.Target {
 	for i, t := range targets {
 		targets[i].Settings = func() backup.TargetSettings {
 			st := t.Settings()
-			st.Keep = v.movedExcludes(context.Background(), t.ID)
+			var known bool
+			st.Keep, known = v.movedExcludes(context.Background(), t.ID, t.Dir)
+			st.DeleteNothing = !known
 			return st
 		}
 	}

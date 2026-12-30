@@ -236,6 +236,9 @@ type vaultService struct {
 	busy     func(brain string) bool
 	gitFiles func(ctx context.Context, brain, dir string) ([]string, error)
 	changed  func(fs.FileInfo) time.Time
+	// viewed are the files of a brain's folder that people opened or
+	// changed on the Files page or the site since then; nil for none.
+	viewed func(brain string, since time.Time) ([]string, error)
 	// targets are the node targets, whose state Status shows too; nil
 	// for none.
 	targets *targetService
@@ -579,6 +582,9 @@ func (s *vaultService) serve(ctx context.Context, run *vaultRun, cfg *config.Set
 		run.movedMu.Lock()
 		defer run.movedMu.Unlock()
 		for _, m := range run.movedOpen {
+			fctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			_ = m.FlushManifest(fctx, true)
+			cancel()
 			if err := m.Close(); err != nil {
 				s.log.Warn("vault: closing the index of moved files", "err", err)
 			}

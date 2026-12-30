@@ -2844,6 +2844,8 @@ export interface FileEntry {
   mod_time: string;
   /** Left out for a folder. */
   kind?: FileKind;
+  /** The file was moved to the cloud; opening it brings it back. */
+  cloud?: boolean;
 }
 
 /** GET /api/files/list?root=&path=. */

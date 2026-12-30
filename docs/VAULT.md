@@ -551,6 +551,10 @@ vault: it refuses `secrets`, `vault/documents` and every other folder the
 vault keeps, and a file below PREFIX that is on disk stays, row, cold
 copy and all. `fridolin vault status` shows the last forget.
 
+With the full path of a file that was moved out of a brain folder, or of a
+folder with such files, it deletes their copies in B2 and on Google Drive
+([DISK.md](DISK.md#moving-files-to-the-cloud)).
+
 ## Node targets
 
 Besides the cloud, the snapshots can go to folders on your nodes: a

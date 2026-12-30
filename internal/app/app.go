@@ -491,7 +491,7 @@ func New(opts Options) (_ *App, err error) {
 	b.disks = newDisks(b)
 	b.vault.usage = b.b2
 	b.vault.coreFree = b.disks.coreFree
-	b.vault.busy, b.vault.gitFiles = b.brainAtWork, b.gitFilesOf
+	b.vault.busy, b.vault.gitFiles, b.vault.viewed = b.brainAtWork, b.gitFilesOf, b.filesViewed
 	b.vault.tell = b.vaultNews
 	b.vault.tick, b.vault.backends = b.waits.vaultTick, opts.hooks.vaultBackends
 	b.vault.secretChange = b.waits.secretFoldersChange

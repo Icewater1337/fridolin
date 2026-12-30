@@ -311,6 +311,27 @@ func TestBackupRefusesMassDeletion(t *testing.T) {
 	}
 }
 
+// TestBackupBrainDeletesNothingWhileMovedFilesAreUnknown: files that are
+// gone may be in the cloud, so the run only adds, also when forced.
+func TestBackupBrainDeletesNothingWhileMovedFilesAreUnknown(t *testing.T) {
+	fx := newBackupFixture(t, nil)
+	fx.addTarget(t, "notes")
+	br := fx.target("notes")
+	settings := br.Settings
+	br.Settings = func() TargetSettings { s := settings(); s.DeleteNothing = true; return s }
+	for _, force := range []bool{false, true} {
+		var ran [][]string
+		fx.runner = func(_ context.Context, args []string, _ io.Writer) ([]byte, error) {
+			ran = append(ran, args)
+			return nil, nil
+		}
+		res := fx.manager.backupBrain(context.Background(), br, "manual", force)
+		if !res.OK || len(ran) != 1 || ran[0][0] != "copy" || backupMaxDelete(ran[0]) != "" {
+			t.Errorf("force %v: %+v, ran %v", force, res, ran)
+		}
+	}
+}
+
 // TestBackupBrainKeepsItsConfig: the check and the sync of one brain use
 // the config the brain's backup started with, so a backup.root changed in
 // between cannot count one folder in Drive and sync into another.

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/Icewater1337/fridolin/internal/backup"
 	"github.com/Icewater1337/fridolin/internal/cloud"
@@ -37,6 +40,9 @@ import (
 // and in the second store. The vault never has a file of its own there.
 const movedPrefix = ".fridolin-vault/brains/"
 
+// movedDirName is the folder of the indexes in core/.
+const movedDirName = "moved"
+
 const (
 	// moveEvery spaces the rounds, and moveMost bounds one.
 	moveEvery = 24 * time.Hour
@@ -47,6 +53,9 @@ const (
 	// moveNewsFrom is what a round moves for the owner to hear of it, but
 	// for the first, which they always do.
 	moveNewsFrom = 100_000_000
+	// moveMostFailed ends a round in which so many files in a row did not
+	// go: then it is not the files.
+	moveMostFailed = 20
 )
 
 // movedNoteName is the list of the moved files at the top of a brain
@@ -79,8 +88,9 @@ type movedFolder struct {
 func (m *movedFolder) abs(rel string) string { return filepath.Join(m.dir, filepath.FromSlash(rel)) }
 
 // movedFolder returns brain id's, opening it when files of it were moved
-// before or create is set; else nil. An index that is gone, as on a core
-// that just came to another machine, is made again from the cold tier.
+// before or create is set; else nil. The cold tier knows them too, in its
+// manifest: an index that lacks some of those, because it is new, came back
+// from an old backup or was not made to the end, is made again from there.
 func (s *vaultService) movedFolder(ctx context.Context, run *vaultRun, id, dir string, create bool) (*movedFolder, error) {
 	run.movedMu.Lock()
 	defer run.movedMu.Unlock()
@@ -93,21 +103,14 @@ func (s *vaultService) movedFolder(ctx context.Context, run *vaultRun, id, dir s
 	} else if !fi.IsDir() {
 		return nil, fmt.Errorf("%s is no folder", dir)
 	}
-	db := filepath.Join(s.cfgs.Boot().Layout().Core(), "moved", id+".db")
+	db := s.movedIndex(id)
 	cold := cloud.Under(run.cold, movedPrefix+id)
-	_, err := os.Stat(db)
-	fresh := errors.Is(err, fs.ErrNotExist)
-	rebuild := false
-	if fresh {
-		_, err := cold.Stat(ctx, vault.ManifestKey)
-		switch {
-		case err == nil:
-			rebuild = true
-		case !errors.Is(err, cloud.ErrNotFound):
-			return nil, fmt.Errorf("asking the cold tier for the moved files of %s: %w", id, err)
-		case !create:
+	if _, err := os.Stat(db); errors.Is(err, fs.ErrNotExist) && !create {
+		if _, err := cold.Stat(ctx, vault.ManifestKey); errors.Is(err, cloud.ErrNotFound) {
 			run.moved[id] = nil
 			return nil, nil
+		} else if err != nil {
+			return nil, fmt.Errorf("asking the cold tier for the moved files of %s: %w", id, err)
 		}
 	}
 	if _, err := config.EnsureDir(filepath.Dir(db)); err != nil {
@@ -115,6 +118,7 @@ func (s *vaultService) movedFolder(ctx context.Context, run *vaultRun, id, dir s
 	}
 	second := secondStoreOf(run.b)
 	v, err := vault.New(vault.Options{Root: dir, DBPath: db, Store: cold, OnDemand: true, NeedSecond: true, FreeSpace: freeSpace, Logger: s.log,
+		ManifestEvery: vaultManifestEvery,
 		Second: func() (cloud.ObjectStore, error) {
 			st, err := second()
 			if err != nil || st == nil {
@@ -125,16 +129,32 @@ func (s *vaultService) movedFolder(ctx context.Context, run *vaultRun, id, dir s
 	if err != nil {
 		return nil, err
 	}
-	if rebuild {
-		if _, err := v.Rebuild(ctx); err != nil {
-			// Without its rows it would forget what was moved.
-			return nil, errors.Join(fmt.Errorf("reading what was moved of %s: %w", id, err), v.Close(), os.Remove(db))
+	behind, empty, err := v.Behind(ctx)
+	if behind {
+		_, err = v.Rebuild(ctx)
+	}
+	if err != nil {
+		err = fmt.Errorf("reading what was moved of %s: %w", id, err)
+		if behind || empty || create {
+			// It would not know all that was moved, and a move would then
+			// write a manifest without the rest.
+			return nil, errors.Join(err, v.Close())
 		}
+		// The cold tier is out of reach. The index still says what lies
+		// there; the next caller asks again.
+		s.log.Warn("vault: the index of moved files could not be compared with the cold tier", "brain", id, "err", err)
+		run.movedOpen = append(run.movedOpen, v)
+		return &movedFolder{id: id, dir: dir, v: v}, nil
 	}
 	m := &movedFolder{id: id, dir: dir, v: v}
 	run.moved[id] = m
 	run.movedOpen = append(run.movedOpen, v)
 	return m, nil
+}
+
+// movedIndex is the index of brain id's moved files.
+func (s *vaultService) movedIndex(id string) string {
+	return filepath.Join(s.cfgs.Boot().Layout().Core(), movedDirName, id+".db")
 }
 
 // movedFolders are those of the brains ids, nil for all, that have files
@@ -165,12 +185,58 @@ func (s *vaultService) movedFile(ctx context.Context, run *vaultRun, ids []strin
 		if !ok {
 			continue
 		}
-		if e, err := m.v.Stat(ctx, rel); err == nil && e.Tier == vault.TierCold {
+		files, err := m.v.ColdFiles(ctx)
+		if err != nil {
+			s.log.Warn("vault: reading what was moved", "brain", m.id, "err", err)
+		}
+		if rel, ok := sameName(files, rel); ok {
 			return m, rel
 		}
 	}
 	return nil, ""
 }
+
+// movedAt finds the file at the absolute path p that was ever moved and
+// still has its copies, whether or not it is back, or the folder at p that
+// has such files.
+func (s *vaultService) movedAt(ctx context.Context, run *vaultRun, p string) (*movedFolder, string) {
+	for _, m := range s.movedFolders(ctx, run, nil) {
+		rel, ok := m.rel("", p)
+		if !ok {
+			continue
+		}
+		files, err := m.v.Entries(ctx)
+		if err != nil {
+			s.log.Warn("vault: reading what was moved", "brain", m.id, "err", err)
+			continue
+		}
+		if name, ok := sameName(files, rel); ok {
+			return m, name
+		}
+		if slices.ContainsFunc(files, func(f vault.Entry) bool { return rel == "." || strings.HasPrefix(f.Path, rel+"/") }) {
+			return m, rel
+		}
+	}
+	return nil, ""
+}
+
+// sameName finds rel among files as the Mac's file system would: exactly,
+// or else in another spelling of its accents or in another case, when only
+// one file answers to that.
+func sameName(files []vault.Entry, rel string) (string, bool) {
+	found, n := "", 0
+	for _, f := range files {
+		if f.Path == rel {
+			return rel, true
+		}
+		if foldPath(f.Path) == foldPath(rel) {
+			found, n = f.Path, n+1
+		}
+	}
+	return found, n == 1
+}
+
+func foldPath(p string) string { return strings.ToLower(norm.NFC.String(p)) }
 
 // rel is p in m's folder: an absolute path, or for the folder of the brain
 // own one in it.
@@ -184,6 +250,9 @@ func (m *movedFolder) rel(own, p string) (string, bool) {
 	for _, dir := range []string{m.dir, fsx.Resolve(m.dir)} {
 		if r, err := filepath.Rel(dir, filepath.Clean(p)); err == nil && filepath.IsLocal(r) {
 			return strings.TrimPrefix(filepath.ToSlash(r), "./"), true
+		}
+		if r, err := filepath.Rel(foldPath(dir), foldPath(filepath.Clean(p))); err == nil && filepath.IsLocal(r) {
+			return filepath.ToSlash(r), true // sameName finds the file
 		}
 	}
 	return "", false
@@ -204,6 +273,9 @@ func (s *vaultService) getMoved(ctx context.Context, run *vaultRun, m *movedFold
 func (s *vaultService) movedIn(ctx context.Context, run *vaultRun, ids []string, list func(*movedFolder) ([]vault.Entry, error)) ([]vault.Entry, error) {
 	var out []vault.Entry
 	for _, m := range s.movedFolders(ctx, run, ids) {
+		if err := m.v.Settle(ctx); err != nil {
+			return nil, err
+		}
 		entries, err := list(m)
 		if err != nil {
 			return nil, err
@@ -218,24 +290,48 @@ func (s *vaultService) movedIn(ctx context.Context, run *vaultRun, ids []string,
 	return out, nil
 }
 
-// movedExcludes are brain id's moved files as patterns of its Drive
-// backup, which then neither takes them for deleted nor deletes its copies.
-func (s *vaultService) movedExcludes(ctx context.Context, id string) []string {
-	_, run, err := s.vault()
+// movedExcludes are the moved files of brain id, whose folder is dir, as
+// patterns of its Drive backup, which then neither takes them for deleted
+// nor deletes its copies. known is false when it cannot be told which files
+// were moved. The vault need not run for it.
+func (s *vaultService) movedExcludes(ctx context.Context, id, dir string) (patterns []string, known bool) {
+	files, err := s.movedNow(ctx, id, dir)
 	if err != nil {
-		return nil
+		s.log.Warn("vault: what was moved is not known, so the Drive backup deletes nothing", "brain", id, "err", err)
+		return nil, false
 	}
-	var out []string
-	for _, m := range s.movedFolders(ctx, run, []string{id}) {
-		files, err := m.v.ColdFiles(ctx)
-		if err != nil {
-			s.log.Warn("vault: reading what was moved", "brain", id, "err", err)
-		}
-		for _, f := range files {
-			out = append(out, "/"+backup.Literal(f.Path))
-		}
+	for _, f := range files {
+		patterns = append(patterns, "/"+backup.Literal(f.Path))
 	}
-	return out
+	return patterns, true
+}
+
+// movedNow lists brain id's moved files: from its vault, or from the index
+// alone while that does not run.
+func (s *vaultService) movedNow(ctx context.Context, id, dir string) ([]vault.Entry, error) {
+	var unopened error
+	if _, run, err := s.vault(); err == nil {
+		d, ok := s.currentLayout().absBrainDirs[id]
+		if !ok {
+			return nil, nil
+		}
+		m, err := s.movedFolder(ctx, run, id, d, false)
+		if err == nil && m == nil {
+			return nil, nil
+		}
+		if err == nil {
+			return m.v.ColdFiles(ctx)
+		}
+		unopened = err
+	}
+	files, err := vault.ColdIn(ctx, s.movedIndex(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		if unopened == nil && fsx.Exists(filepath.Join(dir, movedNoteName)) {
+			unopened = errors.New("the folder has files in the cloud, and this machine has no list of them while the vault is off")
+		}
+		return nil, unopened
+	}
+	return slices.DeleteFunc(files, func(f vault.Entry) bool { return fsx.Exists(filepath.Join(dir, filepath.FromSlash(f.Path))) }), err
 }
 
 // freeUp makes room by sending unused files to the cloud, in the
@@ -250,11 +346,18 @@ func (s *vaultService) freeUp(hot, folders int64, on func(dir string) bool) {
 	}
 	err := s.startJob("move", func(ctx context.Context, run *vaultRun) error {
 		rec := &moveRecord{At: time.Now().UTC()}
+		s.mu.Lock()
+		first := s.status.Moved == nil || s.status.Moved.Files == 0
+		s.mu.Unlock()
 		var errs []error
 		if hot > 0 {
 			rep, err := run.v.EvictFor(ctx, min(hot, moveMost), moveHotIdle)
 			s.recordEvict(ctx, rep, err)
 			errs = append(errs, err)
+			// Both lie on the disk that needs the room.
+			for _, e := range rep.Evicted {
+				folders -= e.Size
+			}
 		}
 		var from map[string]int
 		if folders > 0 {
@@ -268,9 +371,6 @@ func (s *vaultService) freeUp(hot, folders int64, on func(dir string) bool) {
 		if err := errors.Join(errs...); err != nil && rec.Error == "" {
 			rec.Error = err.Error()
 		}
-		s.mu.Lock()
-		first := s.status.Moved == nil || s.status.Moved.Last == nil || s.status.Moved.Files == 0
-		s.mu.Unlock()
 		s.countMoved(ctx, run, rec)
 		if rec.Files > 0 && (first || rec.Bytes >= moveNewsFrom) {
 			s.tellOwner(outboundmsg.FilesMoved(slices.Sorted(maps.Keys(from)), rec.Files, disk.Size(uint64(rec.Bytes)), movedNoteName))
@@ -283,54 +383,82 @@ func (s *vaultService) freeUp(hot, folders int64, on func(dir string) bool) {
 }
 
 // moveIdle moves unused files of the brain folders until need bytes went,
-// adds them to rec, and returns how many went by brain.
+// adds them to rec, and returns how many went by brain. One file goes after
+// the other, for a round may take an hour: each only while its brain is not
+// at work and it is still as it was listed.
 func (s *vaultService) moveIdle(ctx context.Context, run *vaultRun, need int64, on func(string) bool, rec *moveRecord) (map[string]int, error) {
 	files, err := s.idleFiles(ctx, time.Now(), on)
 	if err != nil {
 		return nil, err
 	}
-	byBrain := map[string][]string{}
-	for _, f := range files {
-		if need <= 0 {
-			break
-		}
-		need -= f.size
-		byBrain[f.brain] = append(byBrain[f.brain], f.rel)
-	}
-	from := map[string]int{}
+	from, touched, broken := map[string]int{}, map[string]*movedFolder{}, map[string]bool{}
 	dirs := s.currentLayout().absBrainDirs
-	for _, id := range slices.Sorted(maps.Keys(byBrain)) {
-		m, err := s.movedFolder(ctx, run, id, dirs[id], true)
-		if err != nil {
-			return from, err
+	var errs []error
+	for failed, i := 0, 0; i < len(files) && need > 0 && failed < moveMostFailed && ctx.Err() == nil; i++ {
+		f := files[i]
+		if broken[f.brain] {
+			continue
 		}
-		rep, err := m.v.EvictPaths(ctx, byBrain[id], vault.ReasonDisk)
+		m, err := s.movedFolder(ctx, run, f.brain, dirs[f.brain], true)
+		if err != nil {
+			errs, broken[f.brain] = append(errs, err), true
+			continue
+		}
+		rep, err := m.v.EvictPaths(ctx, []string{f.rel}, vault.ReasonDisk, func(string) bool { return s.stillIdle(m, f) })
+		if err != nil {
+			errs, broken[f.brain] = append(errs, err), true
+		}
 		for _, e := range rep.Evicted {
+			failed, touched[f.brain] = 0, m
+			need -= e.Size
 			rec.Files++
 			rec.Bytes += e.Size
-			from[id]++
+			from[f.brain]++
 		}
 		for _, why := range []map[string]string{rep.NoSecond, rep.Failed} {
-			for _, p := range slices.Sorted(maps.Keys(why)) {
-				s.log.Warn("vault: a file stays on disk", "brain", id, "path", p, "err", why[p])
-				rec.Error = cmp.Or(rec.Error, p+" stays on disk: "+why[p])
+			for p, text := range why {
+				failed++
+				s.log.Warn("vault: a file stays on disk", "brain", f.brain, "path", p, "err", text)
+				rec.Error = cmp.Or(rec.Error, p+" stays on disk: "+text)
 			}
 		}
-		if len(rep.Evicted) > 0 {
-			s.log.Info("vault: moved unused files to the cloud", "brain", id, "files", len(rep.Evicted))
-			err = errors.Join(err, m.v.FlushManifest(ctx, true))
-			s.noteMoved(ctx, run, m)
-		}
-		if err != nil {
-			return from, err
-		}
+		_ = m.v.FlushManifest(ctx, false) // it logs what goes wrong
 	}
-	return from, nil
+	for _, id := range slices.Sorted(maps.Keys(touched)) {
+		s.log.Info("vault: moved unused files to the cloud", "brain", id, "files", from[id])
+		errs = append(errs, touched[id].v.FlushManifest(ctx, true))
+		s.noteMoved(ctx, run, touched[id])
+	}
+	return from, errors.Join(errs...)
+}
+
+// stillIdle reports whether f, a file of m's folder, may go as it could
+// when idleFiles listed it.
+func (s *vaultService) stillIdle(m *movedFolder, f idleFile) bool {
+	if s.busy != nil && s.busy(f.brain) {
+		return false
+	}
+	fi, err := os.Lstat(m.abs(f.rel))
+	return err == nil && fi.Mode().IsRegular() && fi.Size() == f.size && s.lastChange(fi).Equal(f.last)
 }
 
 // noteMoved writes the list of m's moved files into its folder, and takes
 // it away once all are back.
 func (s *vaultService) noteMoved(ctx context.Context, run *vaultRun, m *movedFolder) {
+	s.writeMovedNote(ctx, m)
+	s.countMoved(ctx, run, nil)
+}
+
+// noteAllMoved brings all the lists up to date: files also come back by
+// hand, and a stop may have come between a move and its list.
+func (s *vaultService) noteAllMoved(ctx context.Context, run *vaultRun) {
+	for _, m := range s.movedFolders(ctx, run, nil) {
+		s.writeMovedNote(ctx, m)
+	}
+	s.countMoved(ctx, run, nil)
+}
+
+func (s *vaultService) writeMovedNote(ctx context.Context, m *movedFolder) {
 	files, err := m.v.ColdFiles(ctx)
 	if err == nil {
 		file := filepath.Join(m.dir, movedNoteName)
@@ -343,13 +471,15 @@ func (s *vaultService) noteMoved(ctx context.Context, run *vaultRun, m *movedFol
 			for _, f := range files {
 				lines = append(lines, outboundmsg.MovedFile{Path: f.Path, Size: disk.Size(uint64(max(f.Size, 0))), Changed: f.ModTime.Format("2006-01-02")})
 			}
-			err = fsx.WriteFileAtomic(file, []byte(outboundmsg.MovedNote(lines)), 0o600, false)
+			note := []byte(outboundmsg.MovedNote(lines))
+			if old, rerr := os.ReadFile(file); rerr != nil || !bytes.Equal(old, note) {
+				err = fsx.WriteFileAtomic(file, note, 0o600, false)
+			}
 		}
 	}
 	if err != nil && ctx.Err() == nil {
 		s.log.Warn("vault: the list of moved files", "brain", m.id, "err", err)
 	}
-	s.countMoved(ctx, run, nil)
 }
 
 // countMoved brings the status's numbers up to date; rec is the round that
@@ -421,13 +551,13 @@ func (d *diskService) moveFiles(ctx context.Context, now time.Time, v disk.Volum
 			c.Items = append(c.Items, disk.Item{What: "unused files, to the cloud", Cloud: true, Error: err.Error()})
 			return
 		}
-		bytes := map[string]uint64{}
+		size := map[string]uint64{}
 		for _, f := range files {
-			bytes[f.brain] += uint64(f.size)
+			size[f.brain] += uint64(f.size)
 		}
 		_, count := idleSum(files)
 		for _, id := range slices.Sorted(maps.Keys(count)) {
-			c.Items = append(c.Items, disk.Item{What: fmt.Sprintf("%d files of brain %s nobody used for 60 days, to the cloud", count[id], id), Bytes: bytes[id], Cloud: true})
+			c.Items = append(c.Items, disk.Item{What: fmt.Sprintf("%d files of brain %s nobody used for 60 days, to the cloud", count[id], id), Bytes: size[id], Cloud: true})
 		}
 		return
 	}
@@ -436,9 +566,14 @@ func (d *diskService) moveFiles(ctx context.Context, now time.Time, v disk.Volum
 		return
 	}
 	need := int64(min(goal-free, math.MaxInt64))
-	hot := int64(0)
+	hot, folders := int64(0), need
 	if v.Data {
 		hot = need
 	}
-	vs.freeUp(hot, need, on)
+	if v.Node != "" && c.Error != "" {
+		// The caches come first. Until its node can delete those, the
+		// owner's own files stay.
+		folders = 0
+	}
+	vs.freeUp(hot, folders, on)
 }

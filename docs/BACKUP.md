@@ -242,7 +242,9 @@ since you are looking at the dashboard.
 
 Files the vault moved to the cloud to make room
 ([DISK.md](DISK.md#moving-files-to-the-cloud)) do not count as deleted, and
-`current/` keeps its copies of them.
+`current/` keeps its copies of them, also while the vault is off. When it
+cannot be told what was moved, the backup only adds and changes files, and
+deletes nothing until it can.
 
 Look at the folder first. If the deletion was intended, click **Mirror the
 deletion…** next to that brain on the Backup page and confirm. This runs a

@@ -17,7 +17,8 @@ for compatibility.
   until there is room. Each file leaves only with two copies, in Backblaze
   B2 and on Google Drive. `Files in the cloud.md` in the folder lists them;
   ask for one, or run `fridolin vault get` with its path, and it is back in
-  its place. **Off by default**: `disk.move_files: true` turns it on, and
+  its place, as it is when you open it on the Files page. `fridolin vault
+  forget` with its path deletes both copies. **Off by default**: `disk.move_files: true` turns it on, and
   **Check what could go** then lists what would qualify. See docs/DISK.md,
   "Moving files to the cloud".
 

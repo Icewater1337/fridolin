@@ -3,10 +3,12 @@ package app
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -27,9 +30,10 @@ import (
 // files to the cloud"). A brain folder is also its owner's folder, so the
 // rules name what may go rather than what may not: large recordings,
 // pictures, documents and archives that nothing touched for two months,
-// that no brain named in a tool call since, that git does not track, that
-// do not lie beside code, and that the brain's backup settings let into
-// the cloud.
+// that no brain named in a tool call and nobody opened on the Files page
+// since, that no script or instruction of the brain names, that git does
+// not track, that do not lie beside code, and that the brain's backup
+// settings let into the cloud.
 
 const (
 	// idleFileFor is how long nobody may have used a file.
@@ -60,6 +64,12 @@ var codeKinds = map[string]bool{".py": true, ".js": true, ".mjs": true, ".ts": t
 var codeFiles = map[string]bool{"package.json": true, "go.mod": true, "pyproject.toml": true, "requirements.txt": true, "Cargo.toml": true,
 	"Makefile": true, "Dockerfile": true, "SKILL.md": true}
 
+// textKinds are, beside codeKinds, what a brain's skills and instructions
+// are written in, and textFolders where they are, beside the top.
+var textKinds = map[string]bool{".md": true, ".txt": true, ".json": true, ".jsonc": true, ".yaml": true, ".yml": true, ".toml": true}
+
+var textFolders = map[string]bool{"skills": true, "schedules": true, "agents": true, ".claude": true}
+
 // keptFolders are folder names nothing goes from: what a brain works with.
 var keptFolders = map[string]bool{"skills": true, "memories": true, "node_modules": true, "__pycache__": true, "venv": true}
 
@@ -78,6 +88,14 @@ type idleFile struct {
 func (s *vaultService) idleFiles(ctx context.Context, now time.Time, on func(dir string) bool) ([]idleFile, error) {
 	s.refreshLayout()
 	l := s.currentLayout()
+	// The owner's own sessions, which are also the brains' where those run
+	// without a state of their own (no sandbox) or with the owner's setup.
+	owner := sync.OnceValues(func() (map[string]bool, error) {
+		home := s.cfgs.Get().Home
+		return namedFiles(ctx, now.Add(-idleFileFor),
+			filepath.Join(cmp.Or(getenv(s.env, "CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")), "projects"),
+			filepath.Join(cmp.Or(getenv(s.env, "CODEX_HOME"), filepath.Join(home, ".codex")), "sessions"))
+	})
 	var out []idleFile
 	for _, id := range slices.Sorted(maps.Keys(l.absBrainDirs)) {
 		dir := l.absBrainDirs[id]
@@ -85,7 +103,7 @@ func (s *vaultService) idleFiles(ctx context.Context, now time.Time, on func(dir
 		if _, inside := l.rel(dir); inside || !known || b.Skip != "" || on != nil && !on(dir) || s.busy != nil && s.busy(id) {
 			continue
 		}
-		files, err := s.idleIn(ctx, now, id, dir, b, l)
+		files, err := s.idleIn(ctx, now, id, dir, b, l, owner)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -99,11 +117,14 @@ func (s *vaultService) idleFiles(ctx context.Context, now time.Time, on func(dir
 	return out, nil
 }
 
-func (s *vaultService) idleIn(ctx context.Context, now time.Time, id, dir string, b brainBackup, l vaultLayout) ([]idleFile, error) {
+func (s *vaultService) idleIn(ctx context.Context, now time.Time, id, dir string, b brainBackup, l vaultLayout, owner func() (map[string]bool, error)) ([]idleFile, error) {
 	since := now.Add(-idleFileFor)
 	var out []idleFile
-	var walk func(rel string, code bool) error
-	walk = func(rel string, code bool) error {
+	var texts []string // scripts, skills and instructions
+	// code says that rel lies in a folder of code, text that all that is
+	// written there counts as instructions.
+	var walk func(rel string, code, text bool) error
+	walk = func(rel string, code, text bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -114,28 +135,40 @@ func (s *vaultService) idleIn(ctx context.Context, now time.Time, id, dir string
 			}
 			return nil // it goes on without what it cannot see
 		}
-		if rel != "" {
-			for _, e := range entries {
-				if e.Name() == ".git" {
-					return nil // a repository of its own
-				}
-				code = code || codeFiles[e.Name()] || codeKinds[strings.ToLower(path.Ext(e.Name()))]
+		below := code
+		for _, e := range entries {
+			if e.Name() == ".git" && rel != "" && !text {
+				return nil // a repository of its own
 			}
+			code = code || codeFiles[e.Name()] || !e.IsDir() && codeKinds[strings.ToLower(path.Ext(e.Name()))]
+		}
+		if rel != "" {
+			// A script at the top of a brain folder does not make all of it
+			// a folder of code, only what lies beside it.
+			below = code
 		}
 		for _, e := range entries {
 			name, sub := e.Name(), path.Join(rel, e.Name())
-			if strings.HasPrefix(name, ".") || strings.ContainsFunc(name, unicode.IsControl) || b.excluded(sub) {
+			if strings.HasPrefix(name, ".") && !textFolders[name] || strings.ContainsFunc(name, unicode.IsControl) || b.excluded(sub) {
 				continue
 			}
 			if e.IsDir() {
 				abs := filepath.Join(dir, filepath.FromSlash(sub))
-				if _, brain := l.backups[abs]; keptFolders[name] || brain || slices.Contains(l.secretDirs, abs) {
+				if _, brain := l.backups[abs]; brain || slices.Contains(l.secretDirs, abs) {
 					continue
 				}
-				if err := walk(sub, code); err != nil {
+				words := text || textFolders[name]
+				if !words && keptFolders[name] || name == "node_modules" || packageName(name) {
+					continue
+				}
+				if err := walk(sub, below || words, words); err != nil {
 					return err
 				}
 				continue
+			}
+			if ext := strings.ToLower(path.Ext(name)); e.Type().IsRegular() && name != movedNoteName &&
+				(codeKinds[ext] || codeFiles[name] || textKinds[ext] && (text || rel == "") || ext == "" && (text || executable(e))) {
+				texts = append(texts, filepath.Join(dir, filepath.FromSlash(sub)))
 			}
 			if code || !e.Type().IsRegular() || !idleKinds[strings.ToLower(path.Ext(name))] {
 				continue
@@ -152,7 +185,7 @@ func (s *vaultService) idleIn(ctx context.Context, now time.Time, id, dir string
 		}
 		return nil
 	}
-	if err := walk("", false); err != nil || len(out) == 0 {
+	if err := walk("", false, false); err != nil || len(out) == 0 {
 		return nil, err
 	}
 	tracked := map[string]bool{}
@@ -170,9 +203,41 @@ func (s *vaultService) idleIn(ctx context.Context, now time.Time, id, dir string
 	if err != nil {
 		return nil, fmt.Errorf("reading what its runs used: %w", err)
 	}
+	owned, err := owner()
+	if err != nil {
+		return nil, fmt.Errorf("reading what your own sessions used: %w", err)
+	}
+	maps.Copy(used, owned)
+	if s.viewed != nil {
+		names, err := s.viewed(id, since)
+		if err != nil {
+			return nil, fmt.Errorf("reading what was opened on the Files page: %w", err)
+		}
+		for _, n := range names {
+			used[fileWord(path.Base(n))] = true
+		}
+	}
+	for _, p := range texts {
+		if err := namesInText(p, used); err != nil {
+			return nil, fmt.Errorf("reading what its scripts use: %w", err)
+		}
+	}
 	return slices.DeleteFunc(out, func(f idleFile) bool {
 		return tracked[norm.NFC.String(f.rel)] || used[fileWord(path.Base(f.rel))]
 	}), nil
+}
+
+// packageName reports whether a folder's name has an extension, as that of a
+// package has, which macOS shows as one document or library (talk.key,
+// Photos Library.photoslibrary). "3. Bills" and "v1.2" have none.
+func packageName(name string) bool {
+	ext := strings.TrimPrefix(path.Ext(strings.TrimPrefix(name, ".")), ".")
+	return ext != "" && !strings.ContainsFunc(ext, unicode.IsSpace) && strings.ContainsFunc(ext, unicode.IsLetter)
+}
+
+func executable(e fs.DirEntry) bool {
+	fi, err := e.Info()
+	return err == nil && fi.Mode()&0o111 != 0
 }
 
 func (s *vaultService) lastChange(fi fs.FileInfo) time.Time {
@@ -265,12 +330,32 @@ func namesInCalls(v any, in bool, used map[string]bool) {
 			namesInCalls(args, true, used)
 			return
 		}
-		for w := range strings.FieldsFuncSeq(v, betweenFileWords) {
-			if w = strings.TrimRight(w, "."); idleKinds[strings.ToLower(path.Ext(w))] {
-				used[fileWord(w)] = true
-			}
+		namesInWords(v, used)
+	}
+}
+
+func namesInWords(text string, used map[string]bool) {
+	for w := range strings.FieldsFuncSeq(text, betweenFileWords) {
+		if w = strings.TrimRight(w, "."); idleKinds[strings.ToLower(path.Ext(w))] {
+			used[fileWord(w)] = true
 		}
 	}
+}
+
+// namesInText adds the file names in the script or text at p to used. Of a
+// very long one, which nobody wrote by hand, it reads the start.
+func namesInText(p string, used map[string]bool) error {
+	f, err := os.Open(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 4<<20))
+	namesInWords(string(data), used)
+	return err
 }
 
 // betweenFileWords splits a command or path into words. A file name with

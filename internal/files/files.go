@@ -228,6 +228,9 @@ type Entry struct {
 	ModTime time.Time `json:"mod_time"`
 	// Kind is how the page opens a file (KindOf); "" for a folder.
 	Kind string `json:"kind,omitempty"`
+	// Cloud: the file was moved to the cloud (docs/DISK.md), and opening it
+	// brings it back.
+	Cloud bool `json:"cloud,omitempty"`
 }
 
 // MaxEntries bounds a listing.

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/chat"
 	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/disk"
+	"github.com/Icewater1337/fridolin/internal/httpapi"
 	"github.com/Icewater1337/fridolin/internal/manifest"
 )
 
@@ -338,5 +340,333 @@ func TestDriveFilterKeepsAMovedFileOnly(t *testing.T) {
 	got := backup.BrainFilter([]string{"tmp/", "/" + backup.Literal(`a [b] {c}*?\.pdf`)}, true)
 	if want := "- tmp/**\n- /a \\[b\\] \\{c\\}\\*\\?\\\\.pdf\n"; got != want {
 		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+// idleRels are the files of brain id that may go now.
+func (h *harness) idleRels(id string) []string {
+	h.t.Helper()
+	files, err := h.b.vault.idleFiles(h.t.Context(), time.Now(), nil)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	out := []string{}
+	for _, f := range files {
+		if f.brain == id {
+			out = append(out, f.rel)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TestIdleFilesLeaveWhatIsUsedInOtherWays: use that no transcript of the
+// brain shows.
+func TestIdleFilesLeaveWhatIsUsedInOtherWays(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "")
+	dir := h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
+	h.b.vault.gitFiles = nil
+	for _, rel := range []string{
+		"talk.key/Data/photo.jpg", "Photos Library.photoslibrary/originals/a.jpg", // in packages
+		"hero.jpg",               // beside code at the top
+		"img/logo.png",           // the page at the top names it
+		"templates/invoice.docx", // a script names it
+		"templates/letter.docx",  // a skill in a repository of its own does
+		"templates/monthly.xlsx", // a scheduled agent does
+		"docs/own-session.pdf",   // the owner's own Claude Code read it
+		"docs/price-list.pdf",    // someone opened it on the site
+		"docs/moved-here.pdf",    // someone moved it on the Files page
+		"docs/only-listed.pdf",   // may go: a search named it
+		"docs/in-the-list.pdf",   // may go: the list of moved files is no use
+		"3. Bills/2019.pdf",      // may go
+		"v1.2/old.zip",           // may go
+	} {
+		h.oldFile(dir, rel)
+	}
+	writeFile(t, filepath.Join(dir, "index.html"), `<img src="img/logo.png?v=2">`)
+	writeFile(t, filepath.Join(dir, "tools", "invoice.py"), `open(f"{HERE}/../templates/invoice.docx")`)
+	writeFile(t, filepath.Join(dir, "skills", ".git", "HEAD"), "ref: refs/heads/main")
+	writeFile(t, filepath.Join(dir, "skills", "letter", "SKILL.md"), "Start from `templates/letter.docx`.")
+	writeFile(t, filepath.Join(dir, "schedules", "month.md"), "Fill in templates/monthly.xlsx")
+	writeFile(t, filepath.Join(dir, movedNoteName), "| docs/in-the-list.pdf |")
+	writeFile(t, filepath.Join(h.b.cfgs.Get().Home, ".claude", "projects", "-x", "a.jsonl"),
+		`{"message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"docs/own-session.pdf"}}]}}`+"\n")
+	view := func(action, p string, change bool) {
+		h.b.auditFile(httpapi.FileAudit{By: "site:alex", Brain: "main", Root: "brain:main", Action: action, Path: p, Outcome: "ok", Change: change})
+	}
+	view("open", "docs/price-list.pdf", false)
+	view("search", "docs ?only-listed.pdf", false)
+	view("move", "old.pdf -> docs/moved-here.pdf", true)
+	want := []string{"3. Bills/2019.pdf", "docs/in-the-list.pdf", "docs/only-listed.pdf", "v1.2/old.zip"}
+	if got := h.idleRels("main"); !slices.Equal(got, want) {
+		t.Errorf("may go: %q\nwant     %q", got, want)
+	}
+}
+
+func TestPackageName(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]bool{"talk.key": true, "Photos Library.photoslibrary": true, "X.app": true,
+		"docs": false, "3. Bills": false, "v1.2": false, "St. Gallen": false, ".claude": false, "end.": false} {
+		if packageName(name) != want {
+			t.Errorf("%q: %v", name, !want)
+		}
+	}
+}
+
+// moveHarness is a bridge whose vault runs on local folders, with brain
+// main and its folder.
+func moveHarness(t *testing.T) (h *harness, dir, local string) {
+	t.Helper()
+	local = t.TempDir()
+	setenv(t, vaultLocalEnv, local)
+	h = newHarness(t, vaultConfig)
+	dir = h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
+	return h, dir, local
+}
+
+// free has the vault free bytes of the brain folders and waits for it.
+func (h *harness) free(bytes int64) *movedStatus {
+	h.t.Helper()
+	h.b.vault.mu.Lock()
+	if m := h.b.vault.status.Moved; m != nil {
+		m.Last = nil // a new day
+	}
+	h.b.vault.mu.Unlock()
+	h.b.vault.freeUp(0, bytes, nil)
+	return h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" }).Moved
+}
+
+func onDisk(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+// TestAMoveStopsForWork: a brain that starts to work keeps the rest, and a
+// file that changed since it was listed stays.
+func TestAMoveStopsForWork(t *testing.T) {
+	t.Parallel()
+	h, dir, _ := moveHarness(t)
+	file := h.oldFile(dir, "docs/budget.xlsx")
+	h.startVault()
+	asked := 0
+	h.b.vault.busy = func(string) bool { asked++; return asked > 1 } // idle when listed
+	if m := h.free(1); m.Files != 0 || m.Last.Error != "" || !onDisk(file) {
+		t.Errorf("while it works: %+v, %+v", m, m.Last)
+	}
+	asked = 0
+	h.b.vault.busy = func(string) bool {
+		if asked++; asked == 2 {
+			writeFile(t, file, "the owner saved it")
+		}
+		return false
+	}
+	if m := h.free(1); m.Files != 0 || m.Last.Error != "" || !onDisk(file) {
+		t.Errorf("after an edit: %+v, %+v", m, m.Last)
+	}
+}
+
+// TestOneBadFileDoesNotBlockTheMove: what counts is what went, and the
+// owner hears of the first file even after a round without one.
+func TestOneBadFileDoesNotBlockTheMove(t *testing.T) {
+	t.Parallel()
+	h, dir, _ := moveHarness(t)
+	h.startVault()
+	if m := h.free(1); m.Files != 0 {
+		t.Fatalf("%+v", m)
+	}
+	bad := h.oldFile(dir, "docs/bad.pdf")
+	older := time.Now().Add(-200 * 24 * time.Hour)
+	if err := errors.Join(os.Chtimes(bad, older, older), os.Chmod(bad, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(bad); err == nil {
+		t.Skip("this user reads every file")
+	}
+	good, spare := h.oldFile(dir, "docs/good.pdf"), h.oldFile(dir, "docs/spare.pdf")
+	m := h.free(1)
+	if m.Files != 1 || !strings.Contains(m.Last.Error, "docs/bad.pdf stays on disk") || !onDisk(bad) || onDisk(good) == onDisk(spare) {
+		t.Errorf("%+v, %+v", m, m.Last)
+	}
+	if got := strings.Join(updateTexts(h), "\n"); !strings.Contains(got, "moved a file") {
+		t.Errorf("told: %s", got)
+	}
+}
+
+// TestNoMoveWhileTheCleanupCannotRun: the caches come first.
+func TestNoMoveWhileTheCleanupCannotRun(t *testing.T) {
+	t.Parallel()
+	setenv(t, vaultLocalEnv, t.TempDir())
+	h, d, c := withCleaner(t, `{"vault": {"enabled": true, "hot_budget_gb": 3}, "disk": {"dry_run": false, "move_files": true}}`, 30*testGB)
+	c.disks.views[0].Effective.DiskClean = nil
+	file := h.oldFile(filepath.Join(h.home, "main"), "docs/a.pdf")
+	h.startVault()
+	c.look(t, d, time.Now())
+	if st := h.vaultStatus(); st.Job != "" || st.Moved != nil || !onDisk(file) {
+		t.Errorf("moved: %+v, job %q", st.Moved, st.Job)
+	}
+}
+
+// TestMovedFilesAreFoundInAnySpelling, on the Files page too, where a
+// moved file is listed and opening it brings it back.
+func TestMovedFilesAreFoundInAnySpelling(t *testing.T) {
+	t.Parallel()
+	h, dir, _ := moveHarness(t)
+	h.oldFile(dir, "docs/"+norm.NFD.String("Müller.pdf"))
+	h.oldFile(dir, "docs/plan.pdf")
+	h.startVault()
+	if m := h.free(1e6); m.Files != 2 {
+		t.Fatalf("%+v, %+v", m, m.Last)
+	}
+	if w := h.Do(http.MethodPost, "/api/vault/get", map[string]any{"path": filepath.Join(dir, "docs", norm.NFC.String("müller.PDF"))}); w.Code != http.StatusOK {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	list := h.Do(http.MethodGet, "/api/files/list?root=brain:main&path=docs", nil).Body.String()
+	if strings.Count(list, `"cloud":true`) != 1 || !strings.Contains(list, `"name":"plan.pdf"`) {
+		t.Errorf("the folder: %s", list)
+	}
+	if got := h.Do(http.MethodGet, "/api/files/search?root=brain:main&path=&q=PLAN", nil).Body.String(); !strings.Contains(got, `"docs/plan.pdf"`) {
+		t.Errorf("the search: %s", got)
+	}
+	if w := h.Do(http.MethodGet, "/api/files/view?root=brain:main&path=docs/plan.pdf", nil); w.Code != http.StatusOK || !onDisk(filepath.Join(dir, "docs", "plan.pdf")) {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if w := h.Do(http.MethodGet, "/api/files/view?root=brain:main&path=docs/none.pdf", nil); w.Code != http.StatusNotFound {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}
+
+// TestTheDriveBackupKnowsWhatMovedWithoutTheVault: from the index, or not
+// at all, and then it deletes nothing. A file put back by hand is backed up.
+func TestTheDriveBackupKnowsWhatMovedWithoutTheVault(t *testing.T) {
+	t.Parallel()
+	h, dir, _ := moveHarness(t)
+	h.oldFile(dir, "docs/a.pdf")
+	h.oldFile(dir, "docs/b.pdf")
+	h.startVault()
+	if m := h.free(1e6); m.Files != 2 {
+		t.Fatalf("%+v, %+v", m, m.Last)
+	}
+	check := func(what string, unknown bool, keep ...string) {
+		t.Helper()
+		s := withoutMoved(h.b.vault, BackupTargets(h.b.brainMgr.Brains(), nil))[0].Settings()
+		if !slices.Equal(s.Keep, keep) || s.DeleteNothing != unknown {
+			t.Errorf("%s: keeps %q, unknown %v", what, s.Keep, s.DeleteNothing)
+		}
+	}
+	check("running", false, "/docs/a.pdf", "/docs/b.pdf")
+	writeFile(t, filepath.Join(dir, "docs", "a.pdf"), "back by hand")
+	check("one is back", false, "/docs/b.pdf")
+	h.b.vault.Stop()
+	check("stopped", false, "/docs/b.pdf")
+	for _, x := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(h.b.vault.movedIndex("main") + x)
+	}
+	check("no index", true)
+	if err := os.Remove(filepath.Join(dir, movedNoteName)); err != nil {
+		t.Fatal(err)
+	}
+	check("nothing was moved", false)
+}
+
+// TestAnOldOrEmptyIndexIsMadeAgain: one that an interrupted start left
+// empty, or that came back from a backup. The snapshots leave it out.
+func TestAnOldOrEmptyIndexIsMadeAgain(t *testing.T) {
+	t.Parallel()
+	h, dir, _ := moveHarness(t)
+	h.oldFile(dir, "docs/a.pdf")
+	h.startVault()
+	h.free(1e6)
+	db := h.b.vault.movedIndex("main")
+	h.b.vault.Stop()
+	old, err := os.ReadFile(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.startVault()
+	h.oldFile(dir, "docs/b.pdf")
+	h.free(1e6)
+	for name, index := range map[string][]byte{"old": old, "empty": nil} {
+		h.b.vault.Stop()
+		for _, x := range []string{"-wal", "-shm"} {
+			_ = os.Remove(db + x)
+		}
+		if err := os.WriteFile(db, index, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.startVault()
+		_, run, err := h.b.vault.vault()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{"docs/a.pdf", "docs/b.pdf"} {
+			if m, _ := h.b.vault.movedFile(t.Context(), run, nil, "main", f); m == nil {
+				t.Errorf("%s index: %s is lost", name, f)
+			}
+		}
+	}
+	if ex := dataDirExcludes(h.DataDir(), nil); !slices.Contains(ex, filepath.Dir(db)) {
+		t.Errorf("the snapshots take the index: %q", ex)
+	}
+}
+
+// TestForgetAMovedFile deletes both its copies, also of one that is back.
+func TestForgetAMovedFile(t *testing.T) {
+	t.Parallel()
+	h, dir, local := moveHarness(t)
+	file := h.oldFile(dir, "docs/passport.pdf")
+	h.oldFile(dir, "docs/b.pdf")
+	h.startVault()
+	h.free(1e6)
+	if w := h.Do(http.MethodPost, "/api/vault/get", map[string]any{"path": file}); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if w := h.Do(http.MethodPost, "/api/vault/forget", map[string]any{"prefix": filepath.Join(dir, "docs", "none.pdf")}); w.Code != http.StatusNotFound {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	copies := func() (n int) {
+		for _, store := range []string{"cold-sealed", "second"} {
+			for _, f := range []string{"passport.pdf", "b.pdf"} {
+				if onDisk(filepath.Join(local, store, ".fridolin-vault", "brains", "main", "docs", f)) {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	for i, p := range []string{file, dir} {
+		if w := h.Do(http.MethodPost, "/api/vault/forget", map[string]any{"prefix": p}); w.Code != http.StatusAccepted {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		st := h.vaultWait("forgotten", func(st vaultStatus) bool { return st.Job == "" && st.LastForget != nil && st.LastForget.Prefix == p })
+		if st.LastForget.Forgotten != 1 || st.LastForget.Error != "" || copies() != 2-2*i {
+			t.Errorf("%s: %+v, %d copies left", p, st.LastForget, copies())
+		}
+	}
+	if !onDisk(file) || onDisk(filepath.Join(dir, movedNoteName)) {
+		t.Error("the file went, or the list stays")
+	}
+}
+
+// TestAMoveStopsAtWhatTheVaultFreed: on one disk, what the vault's own
+// files gave is not taken from the brain folders again.
+func TestAMoveStopsAtWhatTheVaultFreed(t *testing.T) {
+	t.Parallel()
+	h, dir, _ := moveHarness(t)
+	file := h.oldFile(dir, "docs/a.pdf")
+	own := h.oldFile(h.DataDir(), "vault/documents/main/rec.pdf")
+	recent := time.Now().Add(-20 * 24 * time.Hour) // too new for the vault's own policy
+	if err := os.Chtimes(own, recent, recent); err != nil {
+		t.Fatal(err)
+	}
+	h.startVault()
+	if err := h.b.vault.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	h.vaultWait("the sync", func(st vaultStatus) bool { return st.Job == "" })
+	if !onDisk(own) {
+		t.Fatal("the vault evicted it by itself")
+	}
+	h.b.vault.freeUp(200_000, 200_000, nil)
+	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" })
+	if onDisk(own) || !onDisk(file) {
+		t.Errorf("on disk: the vault's own %v, the brain's %v", onDisk(own), onDisk(file))
 	}
 }

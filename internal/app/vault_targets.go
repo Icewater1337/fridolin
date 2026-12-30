@@ -720,7 +720,12 @@ func (t *targetService) Views() []targetView {
 	l := t.vault.currentLayout()
 	out := make([]targetView, 0, len(cfg.Vault.Targets))
 	for _, tg := range cfg.Vault.Targets {
-		v := targetView{Name: tg.Name, Kind: tg.Kind, Node: tg.Node, Folder: tg.Folder, NightlyAt: tg.Night(), Hourly: tg.Hourly,
+		// The job before its state: a job that ends in between has then
+		// noted what came of it.
+		t.mu.Lock()
+		job := t.jobs[tg.Name]
+		t.mu.Unlock()
+		v := targetView{Job: job, Name: tg.Name, Kind: tg.Kind, Node: tg.Node, Folder: tg.Folder, NightlyAt: tg.Night(), Hourly: tg.Hourly,
 			IncludeDataDir: tg.IncludeDataDir, Retention: tg.Keep(), WindowHours: int(tg.Window() / time.Hour),
 			Online: t.nodes.Online(tg.Node), Brains: []string{}, targetStatus: t.state(tg.Name)}
 		if n, err := t.nodes.Registry().Get(tg.Node); err == nil {
@@ -734,9 +739,6 @@ func (t *targetService) Views() []targetView {
 			}
 		}
 		slices.Sort(v.Brains)
-		t.mu.Lock()
-		v.Job = t.jobs[tg.Name]
-		t.mu.Unlock()
 		out = append(out, v)
 	}
 	return out

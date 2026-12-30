@@ -12,7 +12,10 @@ Usage:
                                       relative to the data dir, such as
                                       brains-folders/Personal): its index rows and its
                                       copies in the cold tier are deleted; files on
-                                      disk stay (docs/VAULT.md, "Forgetting a folder")
+                                      disk stay (docs/VAULT.md, "Forgetting a folder").
+                                      The full path of a file moved out of a brain
+                                      folder, or of a folder with such files, deletes
+                                      their copies in the cloud
   fridolin vault rebuild              rebuild vault.db from the cold tier and the disk, then
                                       bring back every pinned file that is only cold
   fridolin vault restore-drill [--target NAME]

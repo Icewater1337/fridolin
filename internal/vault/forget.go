@@ -49,10 +49,15 @@ func (r *ForgetReport) fail(rel string, err error) {
 // row, cold copy and all, and is reported in Kept: Forget never takes the
 // only copy of something. Cold objects below prefix that no row names go
 // too. The manifest is written again afterwards.
+//
+// In an OnDemand vault prefix may also be one file, or "." for all of them,
+// and what is on disk is its owner's own: there the copies go, and the file
+// stays.
 func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error) {
 	prefix = strings.TrimSuffix(prefix, "/")
 	rep := ForgetReport{Prefix: prefix}
-	if _, err := cleanStrict(prefix); err != nil {
+	all := v.opts.OnDemand && prefix == "."
+	if _, err := cleanStrict(prefix); err != nil && !all {
 		return rep, err
 	}
 	if own := path.Dir(ManifestKey); prefix == own || strings.HasPrefix(prefix, own+"/") || strings.HasPrefix(own, prefix+"/") {
@@ -64,17 +69,23 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 	if err != nil {
 		return rep, fmt.Errorf("vault: the second copies cannot be deleted now: %w", err)
 	}
-	rows, err := queryRows(ctx, v.db, `WHERE path = ? OR path LIKE ? ESCAPE '\' ORDER BY path`, prefix, likeEscape(prefix)+"/%")
+	where, args := `WHERE path = ? OR path LIKE ? ESCAPE '\' ORDER BY path`, []any{prefix, likeEscape(prefix) + "/%"}
+	if all {
+		where, args, prefix = `ORDER BY path`, nil, ""
+	}
+	rows, err := queryRows(ctx, v.db, where, args...)
 	if err != nil {
 		return rep, err
 	}
 	named := map[string]bool{}
 	dirs := map[string]bool{}
+	file := false // prefix is one
 	var gone []row
 	for _, r := range rows {
 		named[r.ColdKey] = true
 		named[r.Path] = true
-		if v.onDisk(r.Path) {
+		file = file || r.Path == prefix
+		if v.keeps(r.Path) {
 			rep.Kept = append(rep.Kept, r.Path)
 			continue
 		}
@@ -91,14 +102,35 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 		}
 		gone = gone[n:]
 	}
-	// Objects no row names: an earlier forget that stopped between the
-	// object and the row, or an index rebuilt without them.
+	if !file {
+		if err := v.forgetOrphans(ctx, second, prefix, named, &rep); err != nil {
+			return rep, err
+		}
+	}
+	if !v.opts.OnDemand {
+		if err := v.dropColdListings(prefix, dirs); err != nil {
+			v.log.Warn("vault: removing the cold listings below a forgotten folder", "prefix", prefix, "err", err)
+		}
+	}
+	if rep.Forgotten+rep.Orphans > 0 {
+		v.manifestDue = true
+		if err := v.flushManifestLocked(ctx); err != nil {
+			rep.fail(ManifestKey, err)
+		}
+	}
+	return rep, nil
+}
+
+// forgetOrphans deletes the objects below the folder prefix no row names:
+// an earlier forget stopped between the object and the row, or an index was
+// rebuilt without them. named are those that rows name.
+func (v *Vault) forgetOrphans(ctx context.Context, second cloud.ObjectStore, prefix string, named map[string]bool, rep *ForgetReport) error {
 	objects, err := v.opts.Store.List(ctx, prefix)
 	if err != nil {
-		return rep, fmt.Errorf("vault: listing %s in the cold tier: %w", prefix, err)
+		return fmt.Errorf("vault: listing %s in the cold tier: %w", prefix, err)
 	}
 	for _, o := range objects {
-		if named[o.Key] || o.Key == ManifestKey || v.onDisk(o.Key) {
+		if named[o.Key] || o.Key == ManifestKey || v.keeps(o.Key) {
 			continue
 		}
 		if err := v.opts.Store.Delete(ctx, o.Key); err != nil {
@@ -111,10 +143,10 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 		// Second copies whose cold object is gone.
 		copies, err := second.List(ctx, prefix)
 		if err != nil {
-			return rep, fmt.Errorf("vault: listing %s among the second copies: %w", prefix, err)
+			return fmt.Errorf("vault: listing %s among the second copies: %w", prefix, err)
 		}
 		for _, o := range copies {
-			if named[o.Key] || v.onDisk(o.Key) {
+			if named[o.Key] || v.keeps(o.Key) {
 				continue
 			}
 			if err := second.Delete(ctx, o.Key); err != nil {
@@ -122,17 +154,11 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 			}
 		}
 	}
-	if err := v.dropColdListings(prefix, dirs); err != nil {
-		v.log.Warn("vault: removing the cold listings below a forgotten folder", "prefix", prefix, "err", err)
-	}
-	if rep.Forgotten+rep.Orphans > 0 {
-		v.manifestDue = true
-		if err := v.flushManifestLocked(ctx); err != nil {
-			rep.fail(ManifestKey, err)
-		}
-	}
-	return rep, nil
+	return nil
 }
+
+// keeps reports whether Forget leaves rel alone because it is on disk.
+func (v *Vault) keeps(rel string) bool { return !v.opts.OnDemand && v.onDisk(rel) }
 
 // onDisk reports whether rel is a regular file in the hot tier.
 func (v *Vault) onDisk(rel string) bool {
@@ -151,7 +177,7 @@ func (v *Vault) forgetBatch(ctx context.Context, second cloud.ObjectStore, rows 
 	}
 	var done []row
 	for _, r := range rows {
-		if v.onDisk(r.Path) {
+		if v.keeps(r.Path) {
 			rep.Kept = append(rep.Kept, r.Path) // came back meanwhile
 			continue
 		}
@@ -178,6 +204,11 @@ func (v *Vault) forgetBatch(ctx context.Context, second cloud.ObjectStore, rows 
 	for _, r := range done {
 		rep.Forgotten++
 		rep.Bytes += r.Size
+		if v.opts.OnDemand {
+			if err := v.removeColdListing(r.Path); err != nil {
+				v.log.Warn("vault: updating .cold.json for a forgotten file", "path", r.Path, "err", err)
+			}
+		}
 	}
 	return nil
 }

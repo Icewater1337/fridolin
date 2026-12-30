@@ -202,35 +202,60 @@ const ReasonDisk = "disk"
 
 // EvictPaths sends the files at rels cold, whatever the policy says of
 // them, as Evict does: each only once it is shown to be in the cold tier
-// and in the second store. It uploads first what is not up to date there.
-func (v *Vault) EvictPaths(ctx context.Context, rels []string, reason string) (EvictReport, error) {
+// and in the second store. It takes one file after the other: uploads it
+// when it is not up to date there, and then evicts it. still, nil for
+// always, is asked before each of the two whether the file may go; one that
+// may not stays, and the report does not name it.
+func (v *Vault) EvictPaths(ctx context.Context, rels []string, reason string, still func(rel string) bool) (EvictReport, error) {
 	var rep EvictReport
-	synced, err := v.SyncPaths(ctx, rels)
-	if err != nil {
-		return rep, err
-	}
-	for rel, why := range synced.Failed {
-		rep.fail(rel, errors.New(why))
-	}
-	v.jobMu.Lock()
-	defer v.jobMu.Unlock()
+	var err error
 	if rep.HotBytesBefore, err = v.HotBytes(ctx); err != nil {
 		return rep, err
 	}
+	if still == nil {
+		still = func(string) bool { return true }
+	}
 	for _, rel := range rels {
-		r, ok, err := getRow(ctx, v.db, rel)
+		if !still(rel) {
+			continue
+		}
+		synced, err := v.SyncPaths(ctx, []string{rel})
 		if err != nil {
 			return rep, err
 		}
-		if !ok || r.Tier == TierCold {
+		if why := synced.Failed[rel]; why != "" {
+			rep.fail(rel, errors.New(why))
 			continue
 		}
-		if _, err := v.evictSafely(ctx, r, reason, &rep); err != nil {
+		if err := v.evictPath(ctx, rel, reason, still, &rep); err != nil {
 			return rep, err
 		}
 	}
 	rep.HotBytesAfter, err = v.HotBytes(ctx)
 	return rep, err
+}
+
+func (v *Vault) evictPath(ctx context.Context, rel, reason string, still func(rel string) bool, rep *EvictReport) error {
+	v.jobMu.Lock()
+	defer v.jobMu.Unlock()
+	r, ok, err := getRow(ctx, v.db, rel)
+	if err != nil || !ok || r.Tier == TierCold {
+		return err
+	}
+	if r.Tier == TierBoth {
+		// The second copy takes as long as the first, so it comes before
+		// the last question.
+		if err := v.ensureSecond(ctx, r); err == nil {
+			if !still(rel) {
+				return nil
+			}
+			if r, ok, err = getRow(ctx, v.db, rel); err != nil || !ok {
+				return err
+			}
+		}
+	}
+	_, err = v.evictSafely(ctx, r, reason, rep)
+	return err
 }
 
 // evictSafely sends r cold once its copies are there, notes in rep what
@@ -265,17 +290,19 @@ func (v *Vault) evictSafely(ctx context.Context, r row, reason string, rep *Evic
 	return r.Size, nil
 }
 
-// ColdFiles lists the files that are only in the cold tier, by path.
+// ColdFiles lists the files that are only in the cold tier, by path. An
+// OnDemand vault settles its index first.
 func (v *Vault) ColdFiles(ctx context.Context) ([]Entry, error) {
+	if v.opts.OnDemand {
+		if err := v.Settle(ctx); err != nil {
+			return nil, err
+		}
+	}
 	rows, err := queryRows(ctx, v.db, `WHERE tier = 'cold' ORDER BY path`)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Entry, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, r.entry())
-	}
-	return out, nil
+	return entriesOf(rows), nil
 }
 
 // evictTemp marks the name a file is moved to while its eviction checks
@@ -339,6 +366,8 @@ func (v *Vault) evictOne(ctx context.Context, r row, reason string) error {
 	if err := v.root.Remove(filepath.FromSlash(aside)); err != nil {
 		return errors.Join(err, v.removeColdListing(r.Path), v.root.Rename(filepath.FromSlash(aside), filepath.FromSlash(r.Path)))
 	}
+	// The file is gone, so the index must say so, also when ctx ends now.
+	ctx = context.WithoutCancel(ctx)
 	cur.Tier = TierCold
 	cur.UpdatedAt = ms(v.now())
 	if err := putRow(ctx, v.db, cur); err != nil {
@@ -482,7 +511,11 @@ func (v *Vault) besideRows(note func(p, name string)) error {
 			continue
 		}
 		if err != nil {
-			return err
+			// Somebody's own folder may hold what the vault cannot follow,
+			// such as a link that took a folder's place. That is no reason
+			// to lose sight of the files elsewhere.
+			v.log.Warn("vault: not looking for what an interrupted eviction left", "folder", dir, "err", err)
+			continue
 		}
 		for _, e := range entries {
 			if !e.IsDir() {

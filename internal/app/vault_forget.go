@@ -52,19 +52,45 @@ func (s *vaultService) checkForget(prefix string) (string, error) {
 // Forget starts the job that forgets prefix (POST /api/vault/forget and
 // fridolin vault forget): its rows and cold copies go, what is on disk
 // stays.
+//
+// An absolute path names a file that was moved out of a brain folder, or a
+// folder with such files (moved_files.go).
 func (s *vaultService) Forget(prefix string) error {
+	if filepath.IsAbs(prefix) {
+		return s.forgetMoved(prefix)
+	}
 	prefix, err := s.checkForget(prefix)
 	if err != nil {
 		return err
 	}
 	return s.startJob("forget", func(ctx context.Context, run *vaultRun) error {
-		_, err := s.forget(ctx, run.v, prefix)
+		_, err := s.forget(ctx, run.v, prefix, prefix)
 		return err
 	})
 }
 
-func (s *vaultService) forget(ctx context.Context, v *vault.Vault, prefix string) (vault.ForgetReport, error) {
+// forgetMoved starts the job that deletes the copies of the moved files at
+// or below p. What is back on disk stays there.
+func (s *vaultService) forgetMoved(p string) error {
+	_, run, err := s.vault()
+	if err != nil {
+		return err
+	}
+	m, rel := s.movedAt(context.Background(), run, p)
+	if m == nil {
+		return apperr.New(apperr.NotFound, "no file was moved from "+p)
+	}
+	return s.startJob("forget", func(ctx context.Context, run *vaultRun) error {
+		_, err := s.forget(ctx, m.v, rel, m.abs(rel))
+		s.noteMoved(ctx, run, m)
+		return err
+	})
+}
+
+// forget has v forget prefix, which the record calls name.
+func (s *vaultService) forget(ctx context.Context, v *vault.Vault, prefix, name string) (vault.ForgetReport, error) {
 	rep, err := v.Forget(ctx, prefix)
+	prefix = name
 	r := &vaultForgetRecord{At: time.Now().UTC(), Prefix: prefix, Forgotten: rep.Forgotten, Bytes: rep.Bytes,
 		Orphans: rep.Orphans, Kept: len(rep.Kept), Failed: len(rep.Failed)}
 	if err != nil {
@@ -112,7 +138,7 @@ func (s *vaultService) forgetNoted(ctx context.Context, v *vault.Vault, cfg *con
 			s.log.Info("vault: not forgetting a noted folder", "prefix", f.Prefix, "why", err)
 			continue
 		}
-		rep, err := s.forget(ctx, v, f.Prefix)
+		rep, err := s.forget(ctx, v, f.Prefix, f.Prefix)
 		if err != nil || len(rep.Failed) > 0 {
 			left = append(left, f)
 		}

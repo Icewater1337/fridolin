@@ -101,15 +101,32 @@ that is full, ahead of the vault's usual rules.
 
 - it is a document (PDF, Word, Excel, PowerPoint and the like), a picture,
   a recording, a video or an archive, of 256 KB or more;
-- it did not change for 60 days, and no brain named it in a tool call in
-  that time (Fridolin reads the brains' session transcripts for that,
-  because the file system does not say who read a file);
+- it did not change for 60 days, and nobody used it in that time: no brain
+  named it in a tool call, nor did your own Claude Code and Codex sessions
+  on that machine (Fridolin reads the session transcripts for that, because
+  the file system does not say who read a file), and nobody opened it on
+  the Files page or the site;
+- no script of the brain names it, nor its skills, scheduled agents or the
+  instructions at the top of its folder. Fridolin looks for the file's
+  name: a script that puts a name together (`invoice-{month}.docx`) or
+  takes all files of a folder does not show that it needs them. Keep such
+  a folder on the disk with a `.py` file beside the files, or leave it out
+  of the backups;
 - git does not track it, and it is in no repository of its own;
 - it does not lie beside code or below such a folder, nor in a hidden
-  folder, `skills/` or `memories/`;
+  folder, `skills/` or `memories/`. At the top of a brain folder, code
+  keeps only the files right beside it, not those in the folders below;
+- it is not inside a folder that macOS shows as one item, such as
+  `talk.key` or `Photos Library.photoslibrary`: Fridolin leaves every
+  folder alone whose name has an extension;
 - the brain's backup settings and node policies let it into the cloud: what
   stays out of the backups never moves;
-- the brain is not at work.
+- the brain is not at work. Fridolin moves one file after the other and
+  asks again before each, also whether the file is still unchanged.
+
+When the disk belongs to a node and its caches could not be deleted, for
+example because `disk-clean` still waits for your approval, the brain
+folders' files stay: the caches come first.
 
 Notes, databases, code and settings never move.
 
@@ -123,12 +140,22 @@ backups know the files are not deleted.
 `fridolin vault get "/full/path/of/the/file.pdf"`. It comes back to its
 place with its old date, and stays for at least another 60 days. It comes
 back as a file only its owner may read (mode 0600), without Finder tags
-and other extended attributes. Fridolin fetches a few moved files each day
+and other extended attributes. The Files page and the site's `/files` show
+a moved file with the mark *In the cloud*; opening it there brings it back
+too. Fridolin fetches a few moved files each day
 as a test, like the vault's other cold files.
 
 Before you take a brain out of Fridolin, get its moved files back: they
 are found by the brain's id, so they are out of reach until a brain with
 that id is there again.
+
+**Deleting a moved file for good.** Getting it back and deleting it leaves
+its two copies in the cloud. `fridolin vault forget
+"/full/path/of/the/file.pdf"` deletes both, whether or not the file is
+back; a file on the disk stays. The path of a folder does the same for all
+moved files below it. **A file that is in the cloud alone is gone then**,
+but for the snapshots, which keep what they took of it for as long as
+their retention says.
 
 **Check what could go** lists all that would qualify now, by brain, without
 moving anything.
