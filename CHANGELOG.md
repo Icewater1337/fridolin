@@ -269,6 +269,13 @@ for compatibility.
   node lost its connection. They now go in pieces of 512 KB, which about
   2 Mbit/s carry even with five at once. Only the core needs this version.
 
+- **Leaving files out of the backups no longer holds pruning.** The
+  mass-deletion guard of the snapshots, those to nodes included, took files
+  that `backup.exclude` newly leaves out for deleted ones, and pruning then
+  waited for *Allow pruning…*. They no longer count, and a hold that waits
+  for them lifts with the next nightly snapshot. A whole brain folder that
+  stays out still counts ([docs/VAULT.md](docs/VAULT.md)).
+
 - **A mistake in brain.json no longer stops a brain's backups.** The vault
   reads only `backup` and `node_policy` from the `brain.json` on disk, so
   a wrong value in another setting no longer leaves the whole folder out of

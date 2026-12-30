@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -50,6 +51,7 @@ func TestTranslateExclude(t *testing.T) {
 func TestExcluded(t *testing.T) {
 	owner := []string{"node_modules/", "*.log", ".DS_Store", ".venv/", "__pycache__/", "/work/", "/work-clones/", "/exports/**.zip"}
 	pats := ExcludePatterns(owner, false)
+	byRestic := ResticExcluded(ResticExcludes("/brains/a[1]", pats))
 	for rel, want := range map[string]bool{
 		"work":                        true,
 		"work/":                       true,
@@ -82,6 +84,9 @@ func TestExcluded(t *testing.T) {
 	} {
 		if got := Excluded(rel, pats); got != want {
 			t.Errorf("Excluded(%q) = %v, want %v", rel, got, want)
+		}
+		if got := byRestic("/brains/a[1]/" + path.Clean(rel)); runtime.GOOS != "windows" && got != want {
+			t.Errorf("ResticExcluded(%q) = %v, want %v", rel, got, want)
 		}
 	}
 	// include_secret_files lets the secret files through, and only them.

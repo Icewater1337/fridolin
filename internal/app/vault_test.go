@@ -726,7 +726,7 @@ func TestHoldPruning(t *testing.T) {
 	if got := holdPruning(old, rec(snapshotHourly, "x", 100), rec(snapshotHourly, "y", 1)); len(got.Lost) != 0 {
 		t.Errorf("an old hold now lifts with part of its files: %+v", got)
 	}
-	if back, err := (takenSnapshots{}).filesBack(context.Background(), nil, old, func(string) {}); back || err != nil {
+	if back, err := (takenSnapshots{}).filesBack(context.Background(), nil, old, func(string) bool { return false }, func(string) {}); back || err != nil {
 		t.Errorf("an old hold lifted by itself: %v, %v", back, err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -173,6 +174,9 @@ func TestNodeTargetEndToEnd(t *testing.T) {
 			writeFile(t, filepath.Join(dir, filepath.FromSlash(name)), "data of "+name)
 		}
 	}
+	for i := range 40 {
+		writeFile(t, filepath.Join(personal, "clone", strconv.Itoa(i)), "a clone's file")
+	}
 	mp := writeBrainJSON(t, personal, "personal", workBackup)
 	mo := writeBrainJSON(t, other, "other", manifest.Backup{Enabled: true})
 	writeFile(t, filepath.Join(home, "config.json"), `{"data_dir": "`+filepath.ToSlash(data)+`"}`)
@@ -277,6 +281,16 @@ func TestNodeTargetEndToEnd(t *testing.T) {
 	got = runJob(func() error { return ts.Check("nas", "") })
 	if c := got.LastCheck; c == nil || !c.OK {
 		t.Fatalf("check: %+v", c)
+	}
+
+	// A folder left out from now on does not count as deleted.
+	less := workBackup
+	less.Exclude = append(slices.Clone(less.Exclude), "/clone/")
+	writeBrainJSON(t, personal, "personal", less)
+	files := got.LastNightly.Files
+	got = runJob(func() error { return ts.Snapshot("nas", "") })
+	if n := got.LastNightly; n.Files != files-40 || got.DeletionHold != nil {
+		t.Fatalf("a folder left out: %+v after %d files, hold %+v", n, files, got.DeletionHold)
 	}
 
 	// Two layers: restic's inside rclone crypt's.
