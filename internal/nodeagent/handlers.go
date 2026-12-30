@@ -416,8 +416,8 @@ func (a *Agent) stats() nodeproto.HostStats {
 	if total, avail, err := platform.Memory(); err == nil {
 		s.MemTotal, s.MemAvailable = total, avail
 	}
-	if free, err := platform.FreeBytes(a.Dir); err == nil {
-		s.DiskFree = free
+	if total, free, err := platform.DiskSpace(a.Dir); err == nil {
+		s.DiskTotal, s.DiskFree = total, free
 	}
 	if pct, ok := platform.Battery(); ok {
 		s.Battery = &pct

@@ -36,6 +36,7 @@ func newDoctorRegistry() *doctor.Registry {
 	r.Add(driveDoctorChecks...)
 	r.Add(encryptionDoctorCheck)
 	r.Add(housekeepingDoctorChecks...)
+	r.Add(diskDoctorChecks...)
 	r.Add(plaudDoctorCheck)
 	r.Add(connectionDoctorChecks...)
 	r.Add(targetDoctorChecks...)

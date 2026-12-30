@@ -92,9 +92,11 @@ type App struct {
 	// housekeeping is the job that stops what the bridge left running
 	// (housekeeping_runtime.go).
 	housekeeping *housekeepingService
-	targets      *targetService
-	google       *google.Auth
-	plaud        *plaud.Manager
+	// disks watches the free disk space (disk_runtime.go).
+	disks   *diskService
+	targets *targetService
+	google  *google.Auth
+	plaud   *plaud.Manager
 	// github is the GitHub App and the runs' tokens (github_runtime.go).
 	github *githubService
 	// gitIDs are the git identities the nodes' FrIDEs get.
@@ -486,6 +488,7 @@ func New(opts Options) (_ *App, err error) {
 	// expired-login notice: the owner may not open the dashboard for weeks.
 	b.vault = newVaultService(cfgs, b.env, opts.Container, b.logger, b.vaultBrains, b.openMedia)
 	b.housekeeping = newHousekeeping(b, opts.Container)
+	b.disks = newDisks(b)
 	b.vault.usage = b.b2
 	b.vault.tell = b.vaultNews
 	b.vault.tick, b.vault.backends = b.waits.vaultTick, opts.hooks.vaultBackends
@@ -547,7 +550,7 @@ func (b *App) Start(ctx context.Context) error {
 		Watch: func(ctx context.Context) { b.watchRequiredFiles(ctx, requiredFilesEvery) },
 		// The tailnet first: the node port listens on it.
 		Background: []func(context.Context){b.startTailnet, b.runLease, b.runB2Usage, b.backup.Start, b.plaud.Start, b.site.Start, b.startNodes, b.sched.Start, b.vault.Start, b.targets.Start},
-		Loops:      []func(context.Context){b.watchApprovals, b.housekeeping.Start, b.watchCalendarGrants, b.gitIDs.Start, b.git.Start, b.watchErrands},
+		Loops:      []func(context.Context){b.watchApprovals, b.housekeeping.Start, b.disks.Start, b.watchCalendarGrants, b.gitIDs.Start, b.git.Start, b.watchErrands},
 	})
 }
 

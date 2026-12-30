@@ -17,7 +17,7 @@ import { runtimeSummary, firstBrainHero } from '../components/brain.js';
 import { showActivity } from '../components/activity-item.js';
 
 /** @import { PageModule } from '../app/page.js' */
-/** @import { ActivityEntry, Brain, HousekeepingCounts, HousekeepingFinding, HousekeepingStatus, SandboxStatus, Status, WhatsAppStatus } from '../../types/api.js' */
+/** @import { ActivityEntry, Brain, DiskLevel, HousekeepingCounts, HousekeepingFinding, HousekeepingStatus, SandboxStatus, Status, WhatsAppStatus } from '../../types/api.js' */
 
 /** The agent CLI card's title, by agent_provider. */
 const CLI_TITLES = /** @type {Record<string, string>} */ ({ claude: 'Claude CLI', codex: 'Codex CLI', antigravity: 'Antigravity CLI (agy)' });
@@ -46,6 +46,7 @@ export default /** @satisfies {PageModule} */ ({
     const sandboxCard = h('div.card');
     const coreBox = h('div');
     const backupCard = h('div.card');
+    const diskCard = h('div.card');
     const housekeepingCard = h('div.card');
     const brainsBox = h('div');
     const brainList = h('div.brain-list');
@@ -60,6 +61,7 @@ export default /** @satisfies {PageModule} */ ({
       waCard,
       coreBox,
       h('div.grid.three', claudeCard, sandboxCard, backupCard),
+      diskCard,
       housekeepingCard,
       h('section.section',
         h('div.section-head', h('h2.section-title', 'Brains'), btn('Manage', { href: '#/brains', small: true, kind: 'ghost', icon: 'right' })),
@@ -244,6 +246,25 @@ export default /** @satisfies {PageModule} */ ({
           h('a.small', { href: '#/backup' }, b.connected || stranded ? 'Backup settings' : 'Set up backups')),
       ];
     });
+
+    // The disks the core and its nodes run on, the fullest first.
+    /** @type {Record<DiskLevel, [string, 'ok' | 'warn' | 'bad']>} */
+    const diskLevels = { ok: ['Fine', 'ok'], low: ['Low', 'warn'], tight: ['Tight', 'bad'], critical: ['Critical', 'bad'] };
+    const levelOrder = /** @type {DiskLevel[]} */ (['critical', 'tight', 'low', 'ok']);
+    ctx.follow(resource('/api/disk'), (d) => paint(diskCard, d || {}, () => {
+      const volumes = [...((d && d.volumes) || [])].sort((a, b) => levelOrder.indexOf(a.level) - levelOrder.indexOf(b.level));
+      const [label, kind] = d && !d.enabled ? ['Off', /** @type {const} */ ('neutral')] : (volumes.length ? diskLevels[volumes[0].level] || diskLevels.ok : ['Not looked yet', /** @type {const} */ ('neutral')]);
+      return [
+        h('div.card-head', h('div.card-title', icon('server'), h('h2', 'Disk space')), pill(label, kind)),
+        h('div.card-body',
+          volumes.length
+            ? h('ul.plain-list', volumes.map((v) => h('li',
+              h('strong', v.name), ` ${fmtBytes(v.free)} free of ${fmtBytes(v.total)} `,
+              v.level === 'ok' ? null : badge((diskLevels[v.level] || diskLevels.ok)[0], (diskLevels[v.level] || diskLevels.ok)[1]))))
+            : h('p.muted', 'How full the disks of the core and its nodes are shows up here a minute after the bridge starts.'),
+          d && d.at ? h('p.muted.small', 'Looked ', timeAgo(d.at)) : null),
+      ];
+    }), 60000);
 
     // The housekeeping job: its last report, what it would stop or did,
     // and a dry run on demand.

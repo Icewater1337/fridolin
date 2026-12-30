@@ -130,6 +130,7 @@ unread ones; opening the tab reads them. They are kept in bridge.db's
 | FrIDE's failures, a FrIDE node without its Claude login | Updates, as an alert |
 | A node agent session's end | Updates (as an alert when it failed) |
 | What a brain's run sends the owner's chat through `/send` (progress notes, "closed 3 FrIDE threads") | Updates; as an alert with `"alert": true` ("icebase offline") |
+| A disk that runs full, or has room again | Updates (as an alert while it runs full) |
 | Housekeeping's summary and stop results | Updates (as an alert when something is left it cannot fix) |
 | A brain's calendar that stopped working, files replaced on the core's host | Updates, as an alert |
 | What a script sends through `/send` (scripts token or none), anything for a group or another person | WhatsApp, as before |

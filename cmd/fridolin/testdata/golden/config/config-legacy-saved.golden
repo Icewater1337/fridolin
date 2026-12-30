@@ -51,6 +51,7 @@
   },
   "policy": {},
   "housekeeping": {},
+  "disk": {},
   "selfheal": {},
   "schedules": {},
   "fride": {},

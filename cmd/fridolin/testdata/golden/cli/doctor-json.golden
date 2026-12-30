@@ -171,6 +171,13 @@
       "detail": "off (housekeeping.enabled), and never run here"
     },
     {
+      "id": "disks",
+      "title": "disks have room",
+      "required": false,
+      "status": "ok",
+      "detail": "off (disk.enabled)"
+    },
+    {
       "id": "openai",
       "title": "OpenAI connection",
       "required": false,

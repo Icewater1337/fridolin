@@ -45,6 +45,10 @@
     "max_wait_ms": 10000,
     "quiet_ms": 2000
   },
+  "disk": {
+    "enabled": true,
+    "every_minutes": 5
+  },
   "fride": {
     "news": "quiet"
   },

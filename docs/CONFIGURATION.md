@@ -1864,6 +1864,19 @@ found a problem it cannot fix, never in a dry run. The Overview page shows
 its last report, `fridolin housekeeping status` too, and `fridolin doctor`
 checks that it ran.
 
+### `disk`
+
+The watch over the free space of the disks the core and its nodes run on
+([DISK.md](DISK.md)).
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | watch the disks |
+| `every_minutes` | `5` | how often it looks |
+| `low_gb` | `0` | below this many GB free a disk is low; `0` is 40, or 10% of a disk smaller than 400 GB |
+| `tight_gb` | `0` | below this it is tight, and you get a message; `0` is 20, or 5% |
+| `critical_gb` | `0` | below this it is critical; `0` is 8, or 2% |
+
 ### `selfheal`
 
 The self-heal watcher ([docs/SELFHEAL.md](SELFHEAL.md)): a failure is

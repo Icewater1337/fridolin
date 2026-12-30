@@ -388,6 +388,7 @@ func (b *App) apiMux() http.Handler {
 		Nodes:         b.newNodesAPI,
 		Policy:        b.newPolicyAPI,
 		Housekeeping:  b.newHousekeepingAPI,
+		Disk:          b.newDiskAPI,
 		SelfHeal:      b.newSelfHealAPI,
 		Files:         b.newFilesAPI,
 		Schedules:     b.newSchedulesAPI,

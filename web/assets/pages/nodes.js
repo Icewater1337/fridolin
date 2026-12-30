@@ -430,7 +430,7 @@ export default /** @satisfies {PageModule} */ ({
         kv([
           ['CPUs', res.cpus ? String(res.cpus) : null],
           ['Memory', memory],
-          ['Disk free', res.disk_free ? gb(res.disk_free) : null],
+          ['Disk', res.disk_free ? `${gb(res.disk_free)} free${res.disk_total ? ` of ${gb(res.disk_total)}` : ''}` : null],
           ['Battery', typeof res.battery === 'number' ? `${res.battery}%` : null],
           ['Address', l.address],
         ]),

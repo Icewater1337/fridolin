@@ -725,6 +725,21 @@ func HousekeepingStopResult(what, failure string) string {
 	return "🧹 Housekeeping stopped " + textx.Truncate(what, 200) + "."
 }
 
+// DiskAlert tells the owner that the disk of name is running out: free of
+// total bytes, written for people, are left. critical says that programs
+// may already fail.
+func DiskAlert(name, free, total string, critical bool) string {
+	if critical {
+		return "🚨 " + name + " has almost no disk space left: " + free + " of " + total + ". Programs there may start to fail."
+	}
+	return "⚠️ " + name + " is running out of disk space: " + free + " of " + total + " free."
+}
+
+// DiskFine tells the owner that a disk DiskAlert was about has room again.
+func DiskFine(name, free string) string {
+	return "✅ " + name + " has room again: " + free + " free."
+}
+
 // NodeAgentNews is a node agent session's news for the chat that started
 // it (docs/NODES.md, "Workstation").
 type NodeAgentNews struct {

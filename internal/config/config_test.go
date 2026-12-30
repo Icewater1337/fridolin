@@ -105,3 +105,22 @@ func TestSelfHealDefaultsOn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDiskLimitsGoUp(t *testing.T) {
+	for _, tc := range []struct {
+		d  DiskConfig
+		ok bool
+	}{
+		{DiskConfig{}, true},
+		{DiskConfig{LowGB: 60, TightGB: 30, CriticalGB: 10}, true},
+		{DiskConfig{LowGB: 60, CriticalGB: 70}, false},
+		{DiskConfig{LowGB: 20, TightGB: 30}, false},
+		{DiskConfig{LowGB: -1}, false},
+		{DiskConfig{EveryMinutes: 2000}, false},
+	} {
+		fillDiskDefaults(&tc.d)
+		if err := tc.d.validate(); (err == nil) != tc.ok {
+			t.Errorf("%+v: %v", tc.d, err)
+		}
+	}
+}

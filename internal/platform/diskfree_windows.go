@@ -4,16 +4,15 @@ package platform
 
 import "golang.org/x/sys/windows"
 
-// FreeBytes returns the bytes free to the calling user on the volume that
-// holds path, which must exist.
-func FreeBytes(path string) (uint64, error) {
+// DiskSpace returns the size of the volume that holds path, which must
+// exist, and the bytes free to the calling user on it.
+func DiskSpace(path string) (total, free uint64, err error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	var free uint64
-	if err := windows.GetDiskFreeSpaceEx(p, &free, nil, nil); err != nil {
-		return 0, err
+	if err := windows.GetDiskFreeSpaceEx(p, &free, &total, nil); err != nil {
+		return 0, 0, err
 	}
-	return free, nil
+	return total, free, nil
 }
