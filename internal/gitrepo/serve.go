@@ -46,7 +46,11 @@ func (e *Engine) advertise(ctx context.Context, op Op, out io.Writer) error {
 		return err
 	}
 	e.freshen(ctx, op.Spec)
-	return e.serve(ctx, e.dir(op.Spec.Name), protocolEnv(op.Protocol), strings.NewReader(""), out, svc, "--stateless-rpc", "--advertise-refs", ".")
+	dir, err := e.dir(op.Spec.Name)
+	if err != nil {
+		return err
+	}
+	return e.serve(ctx, dir, protocolEnv(op.Protocol), strings.NewReader(""), out, svc, "--stateless-rpc", "--advertise-refs", ".")
 }
 
 // upload answers a fetch.
@@ -55,7 +59,11 @@ func (e *Engine) upload(ctx context.Context, op Op, in io.Reader, out io.Writer)
 	if err != nil {
 		return err
 	}
-	return e.serve(ctx, e.dir(op.Spec.Name), protocolEnv(op.Protocol), in, out, svc, "--stateless-rpc", ".")
+	dir, err := e.dir(op.Spec.Name)
+	if err != nil {
+		return err
+	}
+	return e.serve(ctx, dir, protocolEnv(op.Protocol), in, out, svc, "--stateless-rpc", ".")
 }
 
 // preReceive is the hook a push waits in: it hands the refs to the engine
@@ -99,6 +107,10 @@ type push struct {
 // receive takes a push: git keeps the new objects in quarantine while its
 // hook waits for judge, and changes the refs only when that said yes.
 func (e *Engine) receive(ctx context.Context, op Op, in io.Reader, out io.Writer) ([]Update, error) {
+	repo, err := e.dir(op.Spec.Name)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, pushLimit)
 	defer cancel()
 	dir, err := os.MkdirTemp(e.tmpDir(), "push-")
@@ -113,7 +125,7 @@ func (e *Engine) receive(ctx context.Context, op Op, in io.Reader, out io.Writer
 		defer close(judged)
 		p.wait(ctx, done)
 	}()
-	err = e.serve(ctx, e.dir(op.Spec.Name), append(protocolEnv(op.Protocol), "FRIDOLIN_PUSH_DIR="+dir), in, out, "receive-pack", "--stateless-rpc", ".")
+	err = e.serve(ctx, repo, append(protocolEnv(op.Protocol), "FRIDOLIN_PUSH_DIR="+dir), in, out, "receive-pack", "--stateless-rpc", ".")
 	close(done)
 	<-judged
 	// What the original took is noted even when this push then failed here.
@@ -189,7 +201,10 @@ func (p *push) judge(ctx context.Context, quarantine string) (string, error) {
 			return "", fmt.Errorf("%s: only branches and tags can be pushed here", u.Ref)
 		}
 	}
-	dir := e.dir(s.Name)
+	dir, err := e.dir(s.Name)
+	if err != nil {
+		return "", err
+	}
 	var env []string
 	if quarantine != "" {
 		// Where git put the new objects, and the repository's behind them.
@@ -288,7 +303,10 @@ func (p *push) finish(ctx context.Context) error {
 	if p.refused || len(p.updates) == 0 {
 		return nil
 	}
-	dir := e.dir(s.Name)
+	dir, err := e.dir(s.Name)
+	if err != nil {
+		return err
+	}
 	have, err := e.refs(ctx, dir, "refs/heads", "refs/tags")
 	if err != nil {
 		return err

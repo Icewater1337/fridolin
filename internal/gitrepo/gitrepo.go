@@ -155,7 +155,8 @@ type Op struct {
 	Ref string `json:"ref,omitempty"`
 	How string `json:"how,omitempty"`
 	// Since is when the work OpMerged asks about began: a branch with no
-	// commit since then was never worked on, however merged it looks.
+	// commit of its own since then (one the default branch did not have
+	// when the branch got it) was never worked on, however merged it looks.
 	Since time.Time `json:"since,omitzero"`
 	// Replace lets OpCreate and OpRestore put a repository in the place of
 	// one that is there, which goes to the trash.
@@ -330,6 +331,8 @@ var (
 	branchRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/+@#-]{0,199}$`)
 	oidRe    = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 	protoRe  = regexp.MustCompile(`^[a-z0-9=:]{0,128}$`)
+	// Windows's device names, with any extension: no folder there.
+	reservedRe = regexp.MustCompile(`^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)`)
 )
 
 // CheckName reports what is wrong with a repository's name: it is a
@@ -337,6 +340,20 @@ var (
 func CheckName(name string) error {
 	if !nameRe.MatchString(name) || strings.HasSuffix(name, ".git") || strings.HasSuffix(name, ".lock") || strings.HasSuffix(name, ".") || strings.Contains(name, "..") {
 		return fmt.Errorf("%q cannot be a repository's name: lower-case letters, digits, dots, dashes and underscores, up to 64, not ending in .git", name)
+	}
+	return nil
+}
+
+// CheckNewName is CheckName for a repository that is to be made: it also
+// refuses Windows's device names, on every system, so that a repository
+// can move to any machine. One already made under such a name elsewhere
+// stays where it is.
+func CheckNewName(name string) error {
+	if err := CheckName(name); err != nil {
+		return err
+	}
+	if reservedRe.MatchString(name) {
+		return fmt.Errorf("%q cannot be a repository's name: Windows keeps it for a device", name)
 	}
 	return nil
 }
@@ -433,9 +450,15 @@ func (e *Engine) Do(ctx context.Context, op Op, in io.Reader, out io.Writer) (Re
 	if !protoRe.MatchString(op.Protocol) {
 		op.Protocol = ""
 	}
-	dir := e.dir(op.Spec.Name)
+	dir, err := e.dir(op.Spec.Name)
+	if err != nil {
+		return Result{}, errf(CodeBad, "%v", err)
+	}
 	switch op.Kind {
 	case OpCreate:
+		if err := CheckNewName(op.Spec.Name); err != nil {
+			return Result{}, errf(CodeBad, "%v", err)
+		}
 		return Result{}, e.create(ctx, op.Spec, op.Replace)
 	case OpRestore:
 		digest, err := e.restore(ctx, op.Spec, op.Replace, in)
@@ -472,15 +495,19 @@ func (e *Engine) Do(ctx context.Context, op Op, in io.Reader, out io.Writer) (Re
 	return Result{}, errf(CodeBad, "no operation %q", op.Kind)
 }
 
-func (e *Engine) dir(name string) string { return filepath.Join(e.reposDir(), folder(name)) }
+func (e *Engine) dir(name string) (string, error) {
+	f, err := folder(name)
+	return filepath.Join(e.reposDir(), f), err
+}
 
 // folder is the name of repository name's folder. Do checked the name; one
-// that would lead out of the folder it is joined to is none here either.
-func folder(name string) string {
+// that would lead out of the folder it is joined to, or that this system
+// keeps for a device (nul on Windows), has none.
+func folder(name string) (string, error) {
 	if !filepath.IsLocal(name) {
-		return ".git" // no repository: CheckName takes no empty name
+		return "", fmt.Errorf("%q cannot be a repository's folder on this machine", name)
 	}
-	return name + ".git"
+	return name + ".git", nil
 }
 
 // state is what the engine knows of repository name.
@@ -507,7 +534,10 @@ func (e *Engine) hold(ctx context.Context, name string) (func(), error) {
 }
 
 func (e *Engine) create(ctx context.Context, s Spec, replace bool) error {
-	dir := e.dir(s.Name)
+	dir, err := e.dir(s.Name)
+	if err != nil {
+		return err
+	}
 	if _, err := os.Lstat(dir); err == nil && replace {
 		if err := e.remove(ctx, s.Name); err != nil {
 			return err
@@ -553,8 +583,12 @@ func (e *Engine) remove(ctx context.Context, name string) error {
 		return err
 	}
 	defer release()
+	dir, err := e.dir(name)
+	if err != nil {
+		return err
+	}
 	e.forget(name)
-	to := filepath.Join(e.trashDir(), e.now().UTC().Format("20060102-150405")+"-"+folder(name))
+	to := filepath.Join(e.trashDir(), e.now().UTC().Format("20060102-150405")+"-"+filepath.Base(dir))
 	base := strings.TrimSuffix(to, ".git")
 	for i := 2; ; i++ {
 		if _, err := os.Lstat(to); errors.Is(err, fs.ErrNotExist) {
@@ -562,7 +596,7 @@ func (e *Engine) remove(ctx context.Context, name string) error {
 		}
 		to = fmt.Sprintf("%s-%d.git", base, i)
 	}
-	return os.Rename(e.dir(name), to)
+	return os.Rename(dir, to)
 }
 
 // forget drops what the engine remembers of the exchanges with name's

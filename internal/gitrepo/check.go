@@ -139,7 +139,11 @@ func (e *Engine) check(ctx context.Context, s Spec, env []string, tips []tip) er
 	if len(tips) == 0 {
 		return nil
 	}
-	dir, c := e.dir(s.Name), s.Checks
+	dir, err := e.dir(s.Name)
+	if err != nil {
+		return err
+	}
+	c := s.Checks
 	var f findings
 	var starts strings.Builder
 	for _, t := range tips {

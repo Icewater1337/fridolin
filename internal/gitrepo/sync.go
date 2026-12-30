@@ -208,7 +208,11 @@ func (e *Engine) fetchUpstream(ctx context.Context, dir string, u *Upstream) *Er
 
 // sync does it; the caller holds the repository.
 func (e *Engine) sync(ctx context.Context, s Spec) (*SyncResult, error) {
-	dir, u := e.dir(s.Name), s.Upstream
+	dir, err := e.dir(s.Name)
+	if err != nil {
+		return nil, err
+	}
+	u := s.Upstream
 	res := &SyncResult{At: e.now().UTC().Truncate(time.Second)}
 	if uerr := e.fetchUpstream(ctx, dir, u); uerr != nil {
 		if uerr.Code != CodeUnreachable {
@@ -384,7 +388,11 @@ func (e *Engine) resolve(ctx context.Context, op Op) (*SyncResult, error) {
 		return nil, err
 	}
 	defer release()
-	dir, u := e.dir(s.Name), s.Upstream
+	dir, err := e.dir(s.Name)
+	if err != nil {
+		return nil, err
+	}
+	u := s.Upstream
 	res, err := e.sync(ctx, s)
 	if err != nil {
 		return nil, err
@@ -440,14 +448,18 @@ func (e *Engine) resolve(ctx context.Context, op Op) (*SyncResult, error) {
 
 // merged reports whether the work on branch op.Ref, begun at op.Since, is
 // in the default branch: its last commit is there, or one commit that
-// changes the same (a squash or a rebase). open says the branch is there
-// with work that is not.
+// changes the same (a squash or a rebase). Work is a commit of the
+// branch's own (ownWork). open says the branch is there with work that is
+// not.
 func (e *Engine) merged(ctx context.Context, op Op) (merged, open bool, err error) {
 	if err := CheckBranch(op.Ref); err != nil {
 		return false, false, errf(CodeBad, "%v", err)
 	}
 	e.freshen(ctx, op.Spec)
-	dir := e.dir(op.Spec.Name)
+	dir, err := e.dir(op.Spec.Name)
+	if err != nil {
+		return false, false, err
+	}
 	refs, err := e.refs(ctx, dir, "refs/heads", "refs/gone")
 	if err != nil {
 		return false, false, err
@@ -468,6 +480,9 @@ func (e *Engine) merged(ctx context.Context, op Op) (merged, open bool, err erro
 	}
 	for _, t := range tips {
 		worked, err := e.committedSince(ctx, dir, t, op.Since)
+		if err == nil && worked {
+			worked, err = e.ownWork(ctx, dir, "refs/heads/"+op.Ref, t, head)
+		}
 		if err != nil {
 			return false, false, err
 		}
@@ -490,6 +505,65 @@ func (e *Engine) committedSince(ctx context.Context, dir, tip string, since time
 	}
 	at, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 	return err == nil && !time.Unix(at, 0).Before(since.Truncate(time.Second)), nil
+}
+
+// ownWork reports whether tip, a commit branch had, holds a commit of
+// the branch's own: one main did not have when the branch got it. A tip
+// off main's first-parent line is one (a merge brought it in, or it is not
+// in main). A tip on that line is a fast-forward or a mere copy of main,
+// which only the reflogs tell apart; without them it counts as a copy, so
+// a thread stays open rather than closes for nothing.
+func (e *Engine) ownWork(ctx context.Context, dir, branch, tip, main string) (bool, error) {
+	line, err := e.run(ctx, dir, nil, "rev-list", "--first-parent", main)
+	if err != nil {
+		return false, err
+	}
+	if !slices.Contains(strings.Fields(line), tip) {
+		return true, nil
+	}
+	mains, err := e.reflog(ctx, dir, main)
+	if err != nil {
+		return false, err
+	}
+	had, err := e.reflog(ctx, dir, branch)
+	if err != nil {
+		return false, err
+	}
+	for _, b := range had {
+		// Where main stood then: its newest entry not after the branch's.
+		i := slices.IndexFunc(mains, func(m refEntry) bool { return m.at <= b.at })
+		if i >= 0 && !e.contains(ctx, dir, b.oid, mains[i].oid) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// refEntry is a value a ref had, and since when (Unix seconds).
+type refEntry struct {
+	oid string
+	at  int64
+}
+
+// reflog is what ref had, newest first; nothing for a ref without a log
+// (one gone, or set before the engine kept logs).
+func (e *Engine) reflog(ctx context.Context, dir, ref string) ([]refEntry, error) {
+	if _, err := e.run(ctx, dir, nil, "rev-parse", "--verify", "-q", ref); err != nil {
+		return nil, nil
+	}
+	out, err := e.run(ctx, dir, nil, "log", "--walk-reflogs", "--date=unix", "--format=%H %gd", ref, "--")
+	if err != nil {
+		return nil, err
+	}
+	var es []refEntry
+	for line := range strings.Lines(out) {
+		oid, sel, _ := strings.Cut(strings.TrimSpace(line), " ")
+		_, stamp, _ := strings.Cut(strings.TrimSuffix(sel, "}"), "@{")
+		if at, err := strconv.ParseInt(stamp, 10, 64); err == nil {
+			es = append(es, refEntry{oid, at})
+		}
+	}
+	return es, nil
 }
 
 // mergedTip reports whether the work up to commit tip is in main.

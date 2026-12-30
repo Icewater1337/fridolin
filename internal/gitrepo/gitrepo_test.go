@@ -67,6 +67,15 @@ func newWorld(t *testing.T, linked bool) *world {
 	return w
 }
 
+// repo is the repository's folder on the server.
+func (w *world) repo() string {
+	dir, err := w.e.dir("proj")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return dir
+}
+
 func (w *world) original() string { return w.at("original.git") }
 
 func (w *world) at(p string) string { return filepath.Join(w.dir, p) }
@@ -181,7 +190,7 @@ func (w *world) commit(clone, file, content, msg string) string {
 
 // here and there are a branch's commit on the server and in the original.
 func (w *world) here(branch string) string {
-	out, _ := w.tryGit(w.e.dir("proj"), "rev-parse", "--verify", "-q", "refs/heads/"+branch)
+	out, _ := w.tryGit(w.repo(), "rev-parse", "--verify", "-q", "refs/heads/"+branch)
 	return out
 }
 
@@ -278,9 +287,9 @@ func TestATagOnBothSides(t *testing.T) {
 			later := w.commit("mine", "a", "1\n", "mine")
 			w.git(w.at("mine"), "push", "-q", "origin", "main")
 			// As in a repository that had them before it was linked.
-			w.git(w.e.dir("proj"), "tag", "-a", "-m", "ours", "v1", later)
-			w.git(w.e.dir("proj"), "tag", "-a", "-m", "ours", "v2", first)
-			w.git(w.e.dir("proj"), "tag", "file", "main:README")
+			w.git(w.repo(), "tag", "-a", "-m", "ours", "v1", later)
+			w.git(w.repo(), "tag", "-a", "-m", "ours", "v2", first)
+			w.git(w.repo(), "tag", "file", "main:README")
 			w.git(w.at("colleague"), "fetch", "-q")
 			w.git(w.at("colleague"), "tag", "-a", "-m", "theirs", "v1", first)
 			w.git(w.at("colleague"), "tag", "-a", "-m", "theirs", "v2", later)
@@ -289,13 +298,13 @@ func TestATagOnBothSides(t *testing.T) {
 			tag := func(dir, name string) string { return w.git(dir, "rev-parse", "refs/tags/"+name) }
 			ours, theirs := map[string]string{}, map[string]string{}
 			for _, n := range []string{"v1", "v2", "file"} {
-				ours[n], theirs[n] = tag(w.e.dir("proj"), n), tag(w.original(), n)
+				ours[n], theirs[n] = tag(w.repo(), n), tag(w.original(), n)
 			}
 			if r := w.sync(); len(r.Conflicts) != 3 || len(r.Sent) != 0 || r.Changed != 0 {
 				t.Fatalf("sync = %+v", r)
 			}
 			for n := range ours {
-				if tag(w.e.dir("proj"), n) != ours[n] || tag(w.original(), n) != theirs[n] {
+				if tag(w.repo(), n) != ours[n] || tag(w.original(), n) != theirs[n] {
 					t.Fatalf("%s moved", n)
 				}
 			}
@@ -311,10 +320,10 @@ func TestATagOnBothSides(t *testing.T) {
 				t.Fatalf("after: %+v", after)
 			}
 			for n := range ours {
-				if tag(w.e.dir("proj"), n) != theirs[n] || tag(w.original(), n) != theirs[n] {
+				if tag(w.repo(), n) != theirs[n] || tag(w.original(), n) != theirs[n] {
 					t.Errorf("%s is not theirs on both sides", n)
 				}
-				w.git(w.e.dir("proj"), "cat-file", "-e", ours[n])
+				w.git(w.repo(), "cat-file", "-e", ours[n])
 			}
 			if how == ResolveTheirs {
 				if b := "kept/v1-" + short(ours["v1"]); w.here(b) != later || w.there(b) != "" {
@@ -620,7 +629,7 @@ func TestChecks(t *testing.T) {
 		t.Fatal("a refused push left something")
 	}
 	// Nothing of a refused push stays in the repository.
-	if out := w.git(w.e.dir("proj"), "count-objects", "-v"); strings.Contains(out, "garbage: 1") {
+	if out := w.git(w.repo(), "count-objects", "-v"); strings.Contains(out, "garbage: 1") {
 		t.Fatal(out)
 	}
 
@@ -722,7 +731,7 @@ func TestMaintain(t *testing.T) {
 	w.git(w.at("mine"), "push", "-q", "origin", "main", "main:x/y")
 	w.git(w.at("mine"), "push", "-q", "origin", ":x/y")
 	gones := func() int {
-		refs, err := w.e.refs(context.Background(), w.e.dir("proj"), "refs/gone")
+		refs, err := w.e.refs(context.Background(), w.repo(), "refs/gone")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -794,6 +803,25 @@ func TestMerged(t *testing.T) {
 	w.git(mine, "merge", "-q", "--no-ff", "-m", "merge", "two")
 	w.git(mine, "push", "-q", "origin", "main")
 	is("two", merged)
+	// A branch that is only a copy of a newer commit of main is no work
+	// (#1169), and stays so when main moves on.
+	w.commit("mine", "e", "1\n", "e, on main")
+	w.git(mine, "push", "-q", "origin", "main")
+	w.git(mine, "push", "-q", "origin", "main:copy")
+	is("copy", none)
+	w.commit("mine", "e", "1\n2\n", "e2, on main")
+	w.git(mine, "push", "-q", "origin", "main")
+	is("copy", none)
+	// One with a commit of its own, fast-forwarded into main, is merged.
+	w.git(mine, "checkout", "-q", "-b", "ff")
+	w.commit("mine", "f", "1\n", "f")
+	w.git(mine, "push", "-q", "origin", "ff")
+	is("ff", open)
+	time.Sleep(1100 * time.Millisecond) // the reflogs count in seconds
+	w.git(mine, "checkout", "-q", "main")
+	w.git(mine, "merge", "-q", "--ff-only", "ff")
+	w.git(mine, "push", "-q", "origin", "main")
+	is("ff", merged)
 	since = time.Now().Add(time.Hour)
 	is("two", none)
 }
@@ -807,8 +835,14 @@ func TestNames(t *testing.T) {
 	}
 	e := &Engine{root: "/r"}
 	for _, name := range []string{"../a", "/etc", "", "a/../../b"} {
-		if d := e.dir(name); filepath.Dir(d) != e.reposDir() {
-			t.Errorf("%q is in %s", name, d)
+		if d, err := e.dir(name); err == nil {
+			t.Errorf("%q has the folder %s", name, d)
+		}
+	}
+	for name, ok := range map[string]bool{"con": false, "nul": false, "nul.git": false, "con.x": false, "com1": false, "lpt9.y": false, "aux": false, "prn": false,
+		"com0": true, "console": true, "nully": true, "lpt": true, "auxx.a": true, "my-con": true} {
+		if (CheckNewName(name) == nil) != ok {
+			t.Errorf("CheckNewName(%q) = %v", name, CheckNewName(name))
 		}
 	}
 	for u, ok := range map[string]bool{"https://github.com/you/project.git": true, "https://git.example:8443/a/b/c.git": true, "http://github.com/a/b": false,
@@ -838,5 +872,50 @@ func TestUpstreamErrors(t *testing.T) {
 	e := u.upstreamError(context.Background(), &gitError{what: "push", stderr: "fatal: odd: tok-123 " + strings.Fields(upstreamEnv(u)[2])[2], err: errors.New("x")})
 	if strings.Contains(e.Msg, "tok-123") || strings.Contains(e.Msg, strings.Fields(upstreamEnv(u)[2])[2]) {
 		t.Errorf("the token is in %q", e.Msg)
+	}
+}
+
+func TestAPushOfMalformedObjectsIsRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, false)
+	w.clone("mine", w.url)
+	mine := w.at("mine")
+	w.commit("mine", "a", "1\n", "one")
+	blob := w.git(mine, "rev-parse", "HEAD:a")
+	// A tree with an entry named .git, which git refuses to check out.
+	cmd := exec.Command("git", "mktree")
+	cmd.Dir, cmd.Stdin = mine, strings.NewReader("100644 blob "+blob+"\t.git\n")
+	tree, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := w.git(mine, "commit-tree", "-m", "bad", "-p", "HEAD", strings.TrimSpace(string(tree)))
+	w.refusedPush("mine", "fsck", "origin", bad+":refs/heads/bad")
+	if w.here("bad") != "" {
+		t.Fatal("the malformed commit is on the server")
+	}
+}
+
+func TestWindowsDeviceNames(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, false)
+	for _, name := range []string{"nul", "CON", "con.x", "com1"} {
+		if _, err := w.e.Do(context.Background(), Op{Kind: OpCreate, Spec: Spec{Name: name}}, nil, nil); err == nil {
+			t.Errorf("%s was made", name)
+		}
+	}
+	// One made under such a name before, on a system that has no such
+	// devices, stays listed and served.
+	if !filepath.IsLocal("nul") {
+		return
+	}
+	if err := os.Rename(w.repo(), filepath.Join(w.e.reposDir(), "nul.git")); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.do(Op{Kind: OpList}); len(r.Repos) != 1 || r.Repos[0].Name != "nul" {
+		t.Fatalf("listed: %+v", r.Repos)
+	}
+	if _, err := w.e.Do(context.Background(), Op{Kind: OpAdvertise, Service: UploadPack, Spec: Spec{Name: "nul"}}, nil, io.Discard); err != nil {
+		t.Fatal(err)
 	}
 }
