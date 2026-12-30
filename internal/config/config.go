@@ -209,6 +209,8 @@ type File struct {
 	// Housekeeping is the job that stops what the bridge left running
 	// (housekeeping.go).
 	Housekeeping HousekeepingConfig `json:"housekeeping"`
+	// Disk is the watch over the free disk space (disk.go).
+	Disk DiskConfig `json:"disk"`
 	// SelfHeal is the failure repair step (selfheal.go).
 	SelfHeal SelfHealConfig `json:"selfheal"`
 	// Schedules are the scheduled agents' settings (schedules.go).

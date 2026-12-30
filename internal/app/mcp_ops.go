@@ -46,7 +46,7 @@ func (b *App) registerOpsTools(r *tools.Set[mcpCaller]) {
 		Available: b.opsTools,
 		Describe: func(mcpCaller) mcp.Tool {
 			return mcp.Tool{
-				Description: "How Fridolin stands now, as one JSON snapshot: each brain's runs (its chats' and, beside them, its scheduled agents'), with when each started, what waits, and its live session; the scheduled agents with their state, last and next run and failures; housekeeping; backups and the vault; the nodes and what they offer; FrIDE's instances and open threads; the Plaud phones; and the core's version, uptime and free disk. Chats are named by kind (dm, group, schedule:<name>, delegate, internal), never by number. It holds no message text and no secrets.",
+				Description: "How Fridolin stands now, as one JSON snapshot: each brain's runs (its chats' and, beside them, its scheduled agents'), with when each started, what waits, and its live session; the scheduled agents with their state, last and next run and failures; housekeeping; the free space of the core's and the nodes' disks; backups and the vault; the nodes and what they offer; FrIDE's instances and open threads; the Plaud phones; and the core's version, uptime and free disk. Chats are named by kind (dm, group, schedule:<name>, delegate, internal), never by number. It holds no message text and no secrets.",
 				InputSchema: tools.Schema(nil),
 			}
 		},

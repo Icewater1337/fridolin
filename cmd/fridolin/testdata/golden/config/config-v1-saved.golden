@@ -222,6 +222,13 @@
     "rss_mb": 4096,
     "min_age_minutes": 30
   },
+  "disk": {
+    "enabled": true,
+    "every_minutes": 10,
+    "low_gb": 60,
+    "tight_gb": 30,
+    "critical_gb": 10
+  },
   "selfheal": {
     "mode": "log",
     "max_attempts": 5,

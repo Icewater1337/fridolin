@@ -310,6 +310,18 @@
         "min_age_minutes": {"type": "integer", "minimum": 0, "maximum": 10080, "description": "Processes younger than this are left alone. Default 60."}
       }
     },
+    "disk": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The disk watch (docs/DISK.md): the free space of the disks the core and its nodes run on. The three levels are free space in GB; 0 is the default, 40, 20 and 8 GB, or 10, 5 and 2 percent of a small disk.",
+      "properties": {
+        "enabled": {"type": "boolean", "description": "Watch the disks. Default true."},
+        "every_minutes": {"type": "integer", "minimum": 0, "maximum": 1440, "description": "How often it looks. Default 5."},
+        "low_gb": {"type": "integer", "minimum": 0, "maximum": 1048576, "description": "Below this a disk is low."},
+        "tight_gb": {"type": "integer", "minimum": 0, "maximum": 1048576, "description": "Below this it is tight, and the owner is told."},
+        "critical_gb": {"type": "integer", "minimum": 0, "maximum": 1048576, "description": "Below this it is critical: programs may fail."}
+      }
+    },
     "selfheal": {
       "type": "object",
       "additionalProperties": false,

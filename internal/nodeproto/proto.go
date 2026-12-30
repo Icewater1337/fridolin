@@ -311,6 +311,8 @@ type HostStats struct {
 	MemAvailable uint64 `json:"mem_available,omitempty"`
 	// DiskFree is the bytes free where the agent keeps its state.
 	DiskFree uint64 `json:"disk_free,omitempty"`
+	// DiskTotal is the size of that disk; 0 from an agent of before it.
+	DiskTotal uint64 `json:"disk_total,omitempty"`
 	// Battery is the charge in percent, nil without a battery or where
 	// reading it is not cheap.
 	Battery *int `json:"battery,omitempty"`

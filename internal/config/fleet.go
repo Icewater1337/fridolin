@@ -458,6 +458,7 @@ func fillFleetDefaults(c *File) {
 	def(&c.Policy.MaxPendingIrreversible, DefaultMaxPendingIrreversible)
 	def(&c.Policy.ApprovalTimeoutHours, DefaultApprovalTimeoutHours)
 	fillHousekeepingDefaults(&c.Housekeeping)
+	fillDiskDefaults(&c.Disk)
 	fillSelfHealDefaults(&c.SelfHeal)
 	fillSchedulesDefaults(&c.Schedules)
 	fillRunFilesDefaults(&c.RunFiles)
@@ -585,6 +586,9 @@ func (c *File) validateFleet() error {
 		}
 	}
 	if err := c.Housekeeping.validate(); err != nil {
+		return err
+	}
+	if err := c.Disk.validate(); err != nil {
 		return err
 	}
 	if err := c.SelfHeal.validate(); err != nil {

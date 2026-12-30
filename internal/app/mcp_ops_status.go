@@ -28,11 +28,13 @@ type systemStatus struct {
 	Brains       []opsBrain      `json:"brains"`
 	Agents       []opsAgent      `json:"scheduled_agents"`
 	Housekeeping opsHousekeeping `json:"housekeeping"`
-	Backups      opsBackups      `json:"backups"`
-	Nodes        []opsNode       `json:"nodes,omitempty"`
-	Fride        *opsFride       `json:"fride,omitempty"`
-	Plaud        *opsPlaud       `json:"plaud,omitempty"`
-	Problems     []string        `json:"problems,omitempty"`
+	// Disks are the disks of the core and its nodes (disk_runtime.go).
+	Disks    []opsDisk  `json:"disks"`
+	Backups  opsBackups `json:"backups"`
+	Nodes    []opsNode  `json:"nodes,omitempty"`
+	Fride    *opsFride  `json:"fride,omitempty"`
+	Plaud    *opsPlaud  `json:"plaud,omitempty"`
+	Problems []string   `json:"problems,omitempty"`
 }
 
 type opsCore struct {
@@ -271,6 +273,7 @@ func (b *App) systemStatus(ctx context.Context) systemStatus {
 	}
 
 	st.Housekeeping = b.housekeeping.opsView()
+	st.Disks = b.disks.opsView()
 
 	st.Backups.Drive = b.backup.Summary()
 	vs := b.vault.Status(ctx)

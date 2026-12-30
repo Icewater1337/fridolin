@@ -245,6 +245,8 @@ func TestGoldenGETEndpoints(t *testing.T) {
 		{"policy", "/api/policy", nil},
 		{"approvals", "/api/approvals", nil},
 		{"housekeeping", "/api/housekeeping", nil},
+		// The disks are the machine's.
+		{"disk", "/api/disk", []string{"volumes"}},
 		{"schedules", "/api/schedules", nil},
 		{"schedule-runs", "/api/schedules/main/brief/runs", nil},
 		{"schedule-log-unknown", "/api/schedules/main/brief/runs/20261023T060000-abcdef/log", nil},

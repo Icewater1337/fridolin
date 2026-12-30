@@ -15,7 +15,7 @@ import { pushButton } from './push.js';
 const updates = () => resource('/api/app/updates');
 
 const KIND_ICONS = /** @type {Record<string, string>} */ ({
-  agent: '⏱', fride: '🛠', 'node-agent': '🖥', housekeeping: '🧹', brain: '🧠', bridge: '⚙',
+  agent: '⏱', fride: '🛠', 'node-agent': '🖥', housekeeping: '🧹', disk: '💽', brain: '🧠', bridge: '⚙',
 });
 
 /**

@@ -550,6 +550,14 @@ export interface HousekeepingConfig {
   min_age_minutes?: number;
 }
 
+export interface DiskConfig {
+  enabled?: boolean;
+  every_minutes?: number;
+  low_gb?: number;
+  tight_gb?: number;
+  critical_gb?: number;
+}
+
 export interface SchedulesConfig {
   enabled?: boolean;
   jitter_minutes?: number;
@@ -667,6 +675,7 @@ export interface ConfigFile {
   nodes: NodesConfig;
   policy: PolicyConfig;
   housekeeping: HousekeepingConfig;
+  disk: DiskConfig;
   schedules: SchedulesConfig;
   run_files?: RunFilesConfig;
   connections?: ConnectionsConfig;
@@ -884,6 +893,7 @@ export interface HostStats {
   mem_total?: number;
   mem_available?: number;
   disk_free?: number;
+  disk_total?: number;
   /** Percent. */
   battery?: number;
 }
@@ -1386,7 +1396,7 @@ export interface AppUpdates {
 
 export interface AppUpdate {
   id: number;
-  /** What sent it: agent, fride, node-agent, housekeeping, brain or bridge. */
+  /** What sent it: agent, fride, node-agent, housekeeping, disk, brain or bridge. */
   kind: string;
   /** Its name: the agent, "FrIDE #12", the brain. */
   source: string;
@@ -2424,6 +2434,38 @@ export interface PlaudStatus {
 }
 
 // ---------------------------------------------------------------------------
+// GET /api/disk
+
+/** How full a disk is (disk.Level). */
+export type DiskLevel = 'ok' | 'low' | 'tight' | 'critical';
+
+/** One disk of the core or a node (disk.Volume). */
+export interface DiskVolume {
+  id: string;
+  name: string;
+  node?: string;
+  core?: boolean;
+  /** Bytes. */
+  total: number;
+  free: number;
+  /** The free bytes below which it is at each level. */
+  limits: { low: number; tight: number; critical: number };
+  level: DiskLevel;
+  since?: string;
+  seen?: string;
+  told?: DiskLevel;
+  told_at?: string;
+}
+
+/** GET /api/disk. */
+export interface DiskStatus {
+  enabled: boolean;
+  every_minutes: number;
+  at: string | null;
+  volumes: DiskVolume[];
+}
+
+// ---------------------------------------------------------------------------
 // GET /api/housekeeping
 
 export interface HousekeepingMember {
@@ -3259,6 +3301,7 @@ export interface ApiGet {
   '/api/site/builders': SiteBuilders;
   '/api/plaud/status': PlaudStatus;
   '/api/housekeeping': HousekeepingStatus;
+  '/api/disk': DiskStatus;
   '/api/github': GitHubStatus;
   '/api/google/client': GoogleClient;
   '/api/calendar/health': CalendarHealth;

@@ -1,0 +1,10 @@
+GET /api/disk
+200 OK
+Content-Type: application/json
+
+{
+  "at": null,
+  "enabled": true,
+  "every_minutes": 5,
+  "volumes": "<VOLUMES>"
+}

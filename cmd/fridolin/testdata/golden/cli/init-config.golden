@@ -23,6 +23,7 @@
   "dashboard": {},
   "data_dir": "~/.fridolin",
   "debounce": {},
+  "disk": {},
   "fride": {},
   "housekeeping": {},
   "http_listen": "127.0.0.1:8765",

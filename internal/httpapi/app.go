@@ -61,7 +61,7 @@ type AppUpdates struct {
 type AppUpdate struct {
 	ID int64 `json:"id"`
 	// Kind is what sent it: agent, fride, node-agent, errand,
-	// housekeeping, brain or bridge.
+	// housekeeping, disk, brain or bridge.
 	Kind string `json:"kind"`
 	// Source names it: the agent, "FrIDE #12", the brain.
 	Source string `json:"source"`

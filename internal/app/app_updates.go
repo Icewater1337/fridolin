@@ -23,6 +23,7 @@ const (
 	updateFride        = "fride"
 	updateNodeAgent    = "node-agent"
 	updateHousekeeping = "housekeeping"
+	updateDisk         = "disk"
 	updateBrain        = "brain"
 	updateBridge       = "bridge"
 )

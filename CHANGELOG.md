@@ -10,6 +10,14 @@ for compatibility.
 
 ### Added
 
+- **Fridolin watches its disks.** Every five minutes it looks at the free
+  space of the machine it runs on, also from inside its container, and of
+  each node. The Overview page shows them, and you get a message when a
+  disk drops under 20 GB and again under 8 GB (on a small disk 5% and 2%).
+  On by default; the new config section `disk` sets the limits. Nodes
+  report the size of their disk once they run this version. See
+  docs/DISK.md.
+
 - **A git server of your own.** Fridolin can hold your git repositories
   (dashboard → **Git**): some that live only there, and some linked to a
   project on GitHub or GitLab, whose pushes go on to the original. It

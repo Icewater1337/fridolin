@@ -710,6 +710,12 @@ housekeepingSummary(problems only)
 	• restic-lock b2 1a2b3c4d: failed: restic unlock: the repository is locked
 
 	The Overview page of the dashboard has the whole report.
+diskAlert
+	⚠️ mac-mini is running out of disk space: 18.2 GB of 460 GB free.
+diskAlert(critical)
+	🚨 mac-mini has almost no disk space left: 2.9 GB of 460 GB. Programs there may start to fail.
+diskFine
+	✅ mac-mini has room again: 82.0 GB free.
 housekeepingStopResult
 	🧹 Housekeeping stopped PID 812 (python3).
 housekeepingStopResult(failed)

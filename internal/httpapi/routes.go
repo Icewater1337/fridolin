@@ -134,6 +134,7 @@ type APIDeps struct {
 	Nodes        func() *NodesAPI
 	Policy       func() *PolicyAPI
 	Housekeeping func() *HousekeepingAPI
+	Disk         func() *DiskAPI
 	// SelfHeal is the failure and repair log (nil: no route).
 	SelfHeal    func() *SelfHealAPI
 	Files       func() *FilesAPI
@@ -274,6 +275,7 @@ func NewAPIMux(d APIDeps) http.Handler {
 	d.Files().Register(mux)
 	d.Policy().Register(mux)
 	d.Housekeeping().Register(mux)
+	d.Disk().Register(mux)
 	if d.SelfHeal != nil {
 		d.SelfHeal().Register(mux)
 	}
