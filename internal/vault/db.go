@@ -51,6 +51,15 @@ var migrations = []string{
 	);`,
 }
 
+// added are columns of files that came later. They raise no version, which
+// an older build refuses: it names the columns it knows, so it works beside
+// these, and going back keeps the vault running. What it writes to a row
+// sets them back to their defaults, which only makes work twice.
+var added = []struct{ name, def string }{
+	{"second_sha256", "TEXT NOT NULL DEFAULT ''"}, // the hash of the bytes the second store has
+	{"verified_at", "INTEGER NOT NULL DEFAULT 0"}, // when Verify last fetched it back
+}
+
 // openDB opens (creating, 0600) and migrates vault.db.
 func openDB(path string) (*sql.DB, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o600)
@@ -104,6 +113,18 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	for _, c := range added {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('files') WHERE name = ?`, c.name).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE files ADD COLUMN ` + c.name + ` ` + c.def); err != nil {
+			return fmt.Errorf("adding %s: %w", c.name, err)
+		}
+	}
 	return nil
 }
 
@@ -125,17 +146,22 @@ type row struct {
 	Provenance   Provenance
 	HasCompanion bool
 	UpdatedAt    int64 // unix ms
+	// SecondSHA256 is the hash of what the second store has under
+	// ColdKey: a second copy while it is ColdSHA256 (hasSecond).
+	SecondSHA256 string
+	VerifiedAt   int64 // unix ms, 0 = never
 }
 
 const rowColumns = `path, size, mtime_ns, sha256, tier, last_access, hydrated_at, pinned, class, class_reason,
-	cold_key, cold_sha256, uploaded_at, provenance, has_companion, updated_at`
+	cold_key, cold_sha256, uploaded_at, provenance, has_companion, updated_at, second_sha256, verified_at`
 
 type scanner interface{ Scan(...any) error }
 
 func scanRow(s scanner) (row, error) {
 	var r row
 	err := s.Scan(&r.Path, &r.Size, &r.MtimeNS, &r.SHA256, &r.Tier, &r.LastAccess, &r.HydratedAt, &r.Pinned,
-		&r.Class, &r.ClassReason, &r.ColdKey, &r.ColdSHA256, &r.UploadedAt, &r.Provenance, &r.HasCompanion, &r.UpdatedAt)
+		&r.Class, &r.ClassReason, &r.ColdKey, &r.ColdSHA256, &r.UploadedAt, &r.Provenance, &r.HasCompanion, &r.UpdatedAt,
+		&r.SecondSHA256, &r.VerifiedAt)
 	return r, err
 }
 
@@ -146,9 +172,10 @@ type execer interface {
 // putRow inserts or replaces r.
 func putRow(ctx context.Context, db execer, r row) error {
 	_, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO files (`+rowColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.Path, r.Size, r.MtimeNS, r.SHA256, r.Tier, r.LastAccess, r.HydratedAt, r.Pinned,
-		r.Class, r.ClassReason, r.ColdKey, r.ColdSHA256, r.UploadedAt, r.Provenance, r.HasCompanion, r.UpdatedAt)
+		r.Class, r.ClassReason, r.ColdKey, r.ColdSHA256, r.UploadedAt, r.Provenance, r.HasCompanion, r.UpdatedAt,
+		r.SecondSHA256, r.VerifiedAt)
 	return err
 }
 

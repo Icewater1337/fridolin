@@ -165,6 +165,29 @@ func VaultStatusText(data []byte, now time.Time) (string, error) {
 	if r := st.LastEvict; r != nil {
 		line("last eviction: %s, %d files, %s freed%s", ago(r.At, now), r.Evicted, gib(r.FreedBytes), map[bool]string{true: ", still over budget"}[r.OverBudget])
 	}
+	if c := st.Second; c != nil && !c.Enabled {
+		line("second copies: none — %s", c.Off)
+	} else if c != nil {
+		line("second copies: on Google Drive, %d cold files wait for theirs", c.Waiting)
+		if r := c.Last; r != nil {
+			line("  last round: %s, %d files, %s", ago(r.At, now), r.Copied, gib(r.Bytes))
+			if r.Error != "" {
+				line("  %d failed: %s", r.Failed, r.Error)
+			}
+		}
+	}
+	if r := st.LastFetchTest; r != nil {
+		line("last fetch test: %s, %d cold files (%s) came back intact, %d did not", ago(r.At, now), r.Files, gib(r.Bytes), len(r.Failed))
+		for _, p := range slices.Sorted(maps.Keys(r.Failed)) {
+			line("  FAIL %s: %s", p, r.Failed[p])
+		}
+		for _, p := range slices.Sorted(maps.Keys(r.Mended)) {
+			line("  mended %s: %s", p, r.Mended[p])
+		}
+		if r.Error != "" {
+			line("  %s", r.Error)
+		}
+	}
 	if r := st.LastForget; r != nil {
 		msg := fmt.Sprintf("last forget: %s, %s: %d files, %s", ago(r.At, now), r.Prefix, r.Forgotten, gib(r.Bytes))
 		if r.Kept > 0 {

@@ -80,7 +80,7 @@ func (v *Vault) Rebuild(ctx context.Context) (RebuildReport, error) {
 		r := row{Path: o.Key, Size: o.Size, MtimeNS: o.ModTime.UnixNano(), Tier: TierCold, ColdKey: o.Key,
 			Provenance: v.provenance(o.Key), Class: ClassActive, UpdatedAt: ms(now)}
 		if m, ok := man[o.Key]; ok && m.Size == o.Size {
-			r.MtimeNS, r.ColdSHA256 = m.MtimeNS, m.SHA256
+			r.MtimeNS, r.ColdSHA256, r.SecondSHA256 = m.MtimeNS, m.SHA256, m.Second
 			if m.Provenance.valid() {
 				r.Provenance = m.Provenance
 			}

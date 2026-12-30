@@ -24,7 +24,8 @@ import (
 // the snapshots bucket, a full one each night and one of the brain folders
 // and audit/ each hour, kept 24 hourly, 14 daily, 8 weekly and 12 monthly;
 // `restic check` each week and a check that reads 5% of the data each
-// month; a weekly `restic copy` to a second repository on Google Drive.
+// month; a weekly `restic copy` to a second repository on Google Drive; a
+// restore drill each month (vault_second.go).
 // No live SQLite file is snapshotted: bridge.db and vault.db go in as
 // VACUUM INTO copies in core/snapshot-staging/, and Litestream replicates
 // them continuously besides.
@@ -62,7 +63,9 @@ type snapshotRecord struct {
 	ID         string    `json:"id,omitempty"`
 	Files      int       `json:"files"`
 	BytesAdded int64     `json:"bytes_added"`
-	Error      string    `json:"error,omitempty"`
+	// Bytes is the size of all its files: what a restore takes.
+	Bytes int64  `json:"bytes,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 type checkRecord struct {
@@ -346,7 +349,8 @@ func (vs *vaultSnapshots) tick(ctx context.Context, now time.Time) {
 		return
 	}
 	hourly, nightly, check, read, copyDrive := vs.due(now)
-	if !hourly && !nightly && !check && !read && !copyDrive {
+	drill := vs.drillDue(now)
+	if !hourly && !nightly && !check && !read && !copyDrive && !drill {
 		return
 	}
 	if !vs.mu.TryLock() {
@@ -367,6 +371,9 @@ func (vs *vaultSnapshots) tick(ctx context.Context, now time.Time) {
 		}
 		if copyDrive {
 			vs.copyDriveLocked(ctx)
+		}
+		if drill {
+			vs.scheduledDrillLocked(ctx)
 		}
 	}()
 }
@@ -614,7 +621,7 @@ func (vs *vaultSnapshots) snapshotLocked(ctx context.Context, kind string) {
 		rec.Error = err.Error()
 		vs.s.log.Warn("vault: snapshot failed", "kind", kind, "err", err)
 	} else {
-		rec.ID, rec.Files, rec.BytesAdded = shortID(sum.SnapshotID), sum.TotalFilesProcessed, sum.DataAdded
+		rec.ID, rec.Files, rec.BytesAdded, rec.Bytes = shortID(sum.SnapshotID), sum.TotalFilesProcessed, sum.DataAdded, sum.TotalBytesProcessed
 	}
 	leftOut := vs.s.currentLayout().leftOutBy(excludes)
 	var meant bool // the files it has less than the one before are left out
@@ -829,7 +836,7 @@ func (vs *vaultSnapshots) drillLocked(ctx context.Context) {
 			return
 		}
 		vs.s.mu.Lock()
-		vs.s.status.LastDrill = rec
+		vs.s.status.LastDrill, vs.s.status.DrillWaits = rec, ""
 		vs.s.saveLocked()
 		vs.s.mu.Unlock()
 	}()

@@ -356,3 +356,16 @@ func (d *diskService) opsView() []opsDisk {
 	}
 	return out
 }
+
+// coreFree is what is free on the fullest of the core's own disks, false
+// while none was measured.
+func (d *diskService) coreFree() (uint64, bool) {
+	var free uint64
+	known := false
+	for _, v := range d.volumes() {
+		if (v.Core || v.Data) && (!known || v.Free < free) {
+			free, known = v.Free, true
+		}
+	}
+	return free, known
+}

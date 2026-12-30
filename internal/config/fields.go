@@ -118,6 +118,7 @@ var fields = []fieldSpec{
 	{Field: Field{Name: "vault.activity_days"}},
 	{Field: Field{Name: "vault.cold_after_days"}},
 	{Field: Field{Name: "vault.headroom_percent"}},
+	{Field: Field{Name: "vault.single_copy"}},
 	{Field: Field{Name: "vault.snapshots_bucket"}},
 	{Field: Field{Name: "vault.endpoint"}},
 	{Field: Field{Name: "vault.b2_daily_budget"}},

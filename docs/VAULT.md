@@ -53,13 +53,42 @@ companion only after `cold_after_days`; past months of `audit/` and
 archived workspaces at once; and, while the hot tier is over its budget
 less the headroom, whatever was used longest ago. A file is deleted from
 disk only after its cold copy is checked: the hash recorded at upload is
-the file's hash on disk, and the cold object has its size. Eviction runs
-every 15 minutes.
+the file's hash on disk, and the cold object has its size; and after it
+has a second copy ([below](#the-second-copy)). Eviction runs every 15
+minutes.
 
 A folder with cold files carries a `.cold.json` listing them with size,
 date and hash, so `ls` still shows everything. Files of a message a brain
 is running or has waiting (an *open thread*) stay hot, and when one went
 cold it is brought back before the run starts.
+
+## The second copy
+
+A file sent cold is only in B2. Three things make that safe:
+
+- **A second copy on Google Drive.** Before a file leaves the disk, the
+  vault puts a copy into `fridolin-vault-second/` on the Drive the
+  [Backup page](BACKUP.md) connected, behind the cold tier's two layers
+  ([Encryption](#encryption)), and checks its size. When that fails, the
+  file stays on disk until the next eviction. Files that went cold before
+  there was a second copy get theirs in the background, every half hour
+  until none is left. Without Google Drive, or with `vault.single_copy`,
+  files go cold with the copy in B2 alone, and doctor says so.
+- **A fetch test each day.** The vault fetches up to 10 cold files (or
+  500 MB) from both places, those not checked for the longest time first,
+  and compares their bytes with the hash from their upload. It writes
+  nothing to disk. A copy that is gone or damaged is replaced from the
+  other one, and checked again the next day. You get a message when a file
+  could not be mended in two tests in a row.
+- **A restore drill each month** ([below](#commands-and-the-dashboard)),
+  after the last one, whoever started it, and again the day after one that
+  failed. It needs room for the whole snapshot and 10 GB besides, on the
+  core's own disk; until there is, it waits, and the Vault page says for
+  what. You get a message when it fails.
+
+Bringing a file back takes the copy in B2, and the one on Google Drive
+when that is gone, damaged or not reachable. `fridolin vault forget`
+deletes both.
 
 ## Brains and the vault
 
@@ -324,6 +353,7 @@ search leaves about 128 bits).
 | Store | Where | Outer layer (key) | Inner layer (key) |
 |---|---|---|---|
 | Cold tier | vault bucket, `vault-sealed/` | rclone crypt, XSalsa20-Poly1305, names too (`fridolin.vault.crypt.password`, `.password2`) | seal, XChaCha20-Poly1305 per file (`fridolin.vault.seal.key`) |
+| Second copies of cold files | Drive, `fridolin-vault-second/` | rclone crypt, names too (`fridolin.vault.crypt.password`, `.password2`) | seal (`fridolin.vault.seal.key`) |
 | Secret folders | vault bucket, `secret-folders-sealed/` | rclone crypt, names too (`fridolin.vault.crypt.password`, `.password2`) | seal (`fridolin.vault.seal.key`) |
 | Snapshots (restic) | snapshots bucket, `restic-crypt/` | rclone crypt (`fridolin.snapshots.crypt.password`) | restic, AES-256-CTR + Poly1305 (`fridolin.restic.password`) |
 | Weekly copy on Drive | Drive, `fridolin-restic-crypt/` | rclone crypt (`fridolin.snapshots.crypt.password`) | restic (`fridolin.restic.password`) |
@@ -477,8 +507,10 @@ show it; it probes only after 30 quiet minutes), that no file has waited
 more than an hour for its upload, that a snapshot is less than 26 hours
 old, that Litestream runs, that no brain folder is left out for a
 brain.json it cannot read, that the day's B2 transactions stay within
-the budget, and that the secret folders have a version younger than two
-days.
+the budget, that the secret folders have a version younger than two days,
+that every cold file has its second copy and the last fetch test found
+them intact (`vault-copies`), and that a snapshot was restored within 45
+days (`vault-drill`).
 
 ### Forgetting a folder
 

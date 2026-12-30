@@ -295,6 +295,7 @@
       "<HOME>/.personal-calendar"
     ],
     "secret_keep_days": 45,
+    "single_copy": true,
     "snapshots_bucket": "example-snapshots",
     "targets": [
       {

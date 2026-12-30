@@ -117,6 +117,12 @@ type vaultStatus struct {
 	Snapshots  snapshotsStatus    `json:"snapshots"`
 	Litestream litestreamView     `json:"litestream"`
 	LastDrill  *drillRecord       `json:"last_drill,omitempty"`
+	// DrillWaits says what a restore drill that is due waits for.
+	DrillWaits string `json:"drill_waits,omitempty"`
+	// Second is the cold files' second copy, LastFetchTest the last test
+	// that fetched some of them back (vault_second.go).
+	Second        *secondStatus    `json:"second,omitempty"`
+	LastFetchTest *fetchTestRecord `json:"last_fetch_test,omitempty"`
 	// Encryption is each off-machine store's layers (vault_encryption.go).
 	Encryption []storeLayers `json:"encryption,omitempty"`
 	// EncryptionMigration is what fridolin vault migrate-encryption last
@@ -143,6 +149,9 @@ type vaultStatus struct {
 // repositories and Litestream. Tests and dev mode hand in local ones.
 type vaultBackends struct {
 	cold cloud.ObjectStore
+	// second returns the store of the cold files' second copies
+	// (vault_second.go); nil when the owner wants none.
+	second func() (cloud.ObjectStore, error)
 	// restic is the snapshots' repository; nil turns snapshots off, and
 	// snapErr says why.
 	restic  *snapshot.Restic
@@ -214,6 +223,9 @@ type vaultService struct {
 	usage *cloud.Usage
 	// tell sends the owner the vault's news; nil tells nobody.
 	tell func(text string)
+	// coreFree is what is free on the core's own disks, false while it is
+	// not known; nil for never.
+	coreFree func() (uint64, bool)
 	// targets are the node targets, whose state Status shows too; nil
 	// for none.
 	targets *targetService
@@ -527,6 +539,7 @@ func (s *vaultService) serve(ctx context.Context, run *vaultRun, cfg *config.Set
 	policy.ActivityDays, policy.ColdAfterDays = cfg.Vault.ActivityDays, cfg.Vault.ColdAfterDays
 	v, err := vault.New(vault.Options{
 		Root: layout.root, DBPath: cfg.Boot.Layout().VaultDB(), Store: reachStore{b.cold, s.noteReach}, Policy: &policy,
+		Second:        secondStoreOf(b),
 		ManifestEvery: vaultManifestEvery,
 		BudgetBytes:   int64(cfg.Vault.HotBudgetGB) << 30, HeadroomPercent: cfg.Vault.HeadroomPercent,
 		OpenThreadPaths: s.openThreadPaths,
@@ -600,6 +613,7 @@ func (s *vaultService) serve(ctx context.Context, run *vaultRun, cfg *config.Set
 	s.forgetNoted(ctx, v, cfg)
 	s.syncAll(ctx, v)
 	s.evict(ctx, v)
+	wg.Go(func() { s.tend(ctx, run) })
 	wg.Go(func() {
 		err := v.Watch(ctx, vault.WatchOptions{OnSync: func(rep vault.SyncReport, err error) { s.recordSync(ctx, v, rep, err) }})
 		if err != nil && ctx.Err() == nil {
@@ -879,6 +893,12 @@ func (s *vaultService) evict(ctx context.Context, v *vault.Vault) {
 	if err != nil {
 		r.Error = err.Error()
 		s.log.Warn("vault: eviction", "err", err)
+	}
+	for _, p := range slices.Sorted(maps.Keys(rep.NoSecond)) {
+		if r.Error == "" {
+			r.Error = p + " stays on disk without a second copy: " + rep.NoSecond[p]
+		}
+		s.log.Warn("vault: a file stays on disk without a second copy", "path", p, "err", rep.NoSecond[p])
 	}
 	if len(rep.Evicted) > 0 {
 		s.log.Info("vault: sent files cold", "files", len(rep.Evicted), "bytes", r.FreedBytes)

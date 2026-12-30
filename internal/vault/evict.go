@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Icewater1337/fridolin/internal/cloud"
 )
 
 // Eviction is one file sent cold.
@@ -30,6 +32,7 @@ type EvictReport struct {
 	TargetBytes    int64             `json:"target_bytes"` // 0: no budget
 	Evicted        []Eviction        `json:"evicted,omitempty"`
 	NotUploaded    []string          `json:"not_uploaded,omitempty"` // eligible, but cold is not complete yet
+	NoSecond       map[string]string `json:"no_second,omitempty"`    // eligible, but without a second copy, and why (ensureSecond)
 	Failed         map[string]string `json:"failed,omitempty"`
 	// OverBudget: hot usage is still above the target, because what is
 	// left is pinned, held, or not uploaded yet.
@@ -129,9 +132,10 @@ func (v *Vault) reclassify(ctx context.Context) ([]row, error) {
 // binaries held by the markdown-first rule always stay.
 //
 // A file is deleted from disk only after it is shown to be in the cold
-// tier: its row is tier both, the hash of the bytes on disk is the hash
-// of the bytes uploaded, and the cold object has their size (with
-// VerifyByDownload, the cold bytes are hashed too).
+// tier, and in the second store when there is one (ensureSecond): its row
+// is tier both, the hash of the bytes on disk is the hash of the bytes
+// uploaded, and the cold object has their size (with VerifyByDownload, the
+// cold bytes are hashed too).
 func (v *Vault) Evict(ctx context.Context) (EvictReport, error) {
 	v.jobMu.Lock()
 	defer v.jobMu.Unlock()
@@ -162,6 +166,19 @@ func (v *Vault) Evict(ctx context.Context) (EvictReport, error) {
 	evict := func(r row, reason string) error {
 		if r.Tier != TierBoth {
 			rep.NotUploaded = append(rep.NotUploaded, r.Path)
+			return nil
+		}
+		if len(rep.NoSecond) >= copyFailures {
+			return nil // the next eviction tries again
+		}
+		if err := v.ensureSecond(ctx, r); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if rep.NoSecond == nil {
+				rep.NoSecond = map[string]string{}
+			}
+			rep.NoSecond[r.Path] = err.Error()
 			return nil
 		}
 		if err := v.evictOne(ctx, r, reason); err != nil {
@@ -270,14 +287,23 @@ func (v *Vault) evictOne(ctx context.Context, r row, reason string) error {
 
 // verifyCold downloads the cold copy of r and compares its hash.
 func (v *Vault) verifyCold(ctx context.Context, r row) error {
-	rc, err := v.opts.Store.Get(ctx, r.ColdKey)
+	if err := v.verifyCopy(ctx, v.opts.Store, r); err != nil {
+		return fmt.Errorf("the cold copy: %w", err)
+	}
+	return nil
+}
+
+// verifyCopy downloads what st has of r and compares its hash with the
+// one from the upload.
+func (v *Vault) verifyCopy(ctx context.Context, st cloud.ObjectStore, r row) error {
+	rc, err := st.Get(ctx, r.ColdKey)
 	if err != nil {
-		return fmt.Errorf("downloading the cold copy: %w", err)
+		return fmt.Errorf("downloading: %w", err)
 	}
 	defer func() { _ = rc.Close() }()
 	h := sha256.New()
 	if _, err := io.Copy(h, rc); err != nil {
-		return fmt.Errorf("downloading the cold copy: %w", err)
+		return fmt.Errorf("downloading: %w", err)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != r.ColdSHA256 {
 		return &HashMismatchError{Path: r.Path, Want: r.ColdSHA256, Got: got}

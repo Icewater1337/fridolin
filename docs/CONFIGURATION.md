@@ -1752,6 +1752,7 @@ does: `$FRIDOLIN_CORE_STORE`, else `vault.bucket` *(restart)* with
 | `activity_days` | `60` | a file stays hot this many days after it was last used |
 | `cold_after_days` | `90` | a binary goes cold after this many days even without a markdown companion |
 | `headroom_percent` | `10` | share of the budget eviction keeps free, 1 to 90 |
+| `single_copy` | `false` | keep no second copy of the cold files on Google Drive: a file sent cold is then in B2 alone ([VAULT.md](VAULT.md#the-second-copy)) |
 | `bucket` | `"fridolin-vault"` | the B2 bucket of the cold tier, the core's exports and the lease |
 | `snapshots_bucket` | `"fridolin-snapshots"` | the B2 bucket of the restic and Litestream snapshots |
 | `endpoint` | `"s3.eu-central-003.backblazeb2.com"` | the buckets' S3 endpoint: a host name, without `https://` or a path |

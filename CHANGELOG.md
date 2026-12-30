@@ -10,6 +10,15 @@ for compatibility.
 
 ### Added
 
+- **Files that are only in the cloud are safer.** Before a file leaves the
+  disk for Backblaze B2, the vault now also puts an encrypted copy on
+  Google Drive; files that already left get theirs in the background. Each
+  day it fetches a few back from both places, compares every byte, and
+  replaces a bad copy from the good one. The restore drill runs by itself
+  once a month. You get a message when something cannot be mended. Needs
+  Google Drive connected (Backup page); `vault.single_copy: true` keeps to
+  B2 alone. See docs/VAULT.md, "The second copy".
+
 - **Fridolin cleans up a disk that fills up.** Below 40 GB free it deletes
   caches and leftovers nobody used for a day, below 20 GB every cache that
   can be made again, and asks you before it deletes a large build folder.
