@@ -803,6 +803,25 @@ func TestMerged(t *testing.T) {
 	w.git(mine, "merge", "-q", "--no-ff", "-m", "merge", "two")
 	w.git(mine, "push", "-q", "origin", "main")
 	is("two", merged)
+	// A branch that is only a copy of a newer commit of main is no work
+	// (#1169), and stays so when main moves on.
+	w.commit("mine", "e", "1\n", "e, on main")
+	w.git(mine, "push", "-q", "origin", "main")
+	w.git(mine, "push", "-q", "origin", "main:copy")
+	is("copy", none)
+	w.commit("mine", "e", "1\n2\n", "e2, on main")
+	w.git(mine, "push", "-q", "origin", "main")
+	is("copy", none)
+	// One with a commit of its own, fast-forwarded into main, is merged.
+	w.git(mine, "checkout", "-q", "-b", "ff")
+	w.commit("mine", "f", "1\n", "f")
+	w.git(mine, "push", "-q", "origin", "ff")
+	is("ff", open)
+	time.Sleep(1100 * time.Millisecond) // the reflogs count in seconds
+	w.git(mine, "checkout", "-q", "main")
+	w.git(mine, "merge", "-q", "--ff-only", "ff")
+	w.git(mine, "push", "-q", "origin", "main")
+	is("ff", merged)
 	since = time.Now().Add(time.Hour)
 	is("two", none)
 }

@@ -155,7 +155,8 @@ type Op struct {
 	Ref string `json:"ref,omitempty"`
 	How string `json:"how,omitempty"`
 	// Since is when the work OpMerged asks about began: a branch with no
-	// commit since then was never worked on, however merged it looks.
+	// commit of its own since then (one the default branch did not have
+	// when the branch got it) was never worked on, however merged it looks.
 	Since time.Time `json:"since,omitzero"`
 	// Replace lets OpCreate and OpRestore put a repository in the place of
 	// one that is there, which goes to the trash.

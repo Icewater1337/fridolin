@@ -31,6 +31,9 @@ func (e *Engine) config() []string {
 		// .gitmodules) would go on to every clone. Fetches stay unchecked:
 		// an original with old fsck warnings must still come in.
 		"receive.fsckObjects=true",
+		// What a branch held when tells a fast-forward from a copy of the
+		// default branch (merged).
+		"core.logAllRefUpdates=always",
 		"core.quotePath=false",
 		"transfer.hideRefs=refs/seen", "transfer.hideRefs=refs/agreed", "transfer.hideRefs=refs/gone",
 		"uploadpack.allowFilter=true",
