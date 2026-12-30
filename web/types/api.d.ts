@@ -1663,6 +1663,8 @@ export interface SnapshotRecord {
   id?: string;
   files: number;
   bytes_added: number;
+  /** The size of all its files. */
+  bytes?: number;
   error?: string;
 }
 
@@ -1763,6 +1765,29 @@ export interface DrillRecord {
   snapshot?: string;
   detail?: string;
   checks?: DrillCheck[];
+}
+
+/** The cold files' second copy on Google Drive. */
+export interface SecondStatus {
+  enabled: boolean;
+  /** Why there is none. */
+  off?: string;
+  last?: { at?: string; copied: number; bytes: number; failed?: number; error?: string };
+  /** Files in B2 alone still. */
+  waiting: number;
+}
+
+/** The last test that fetched cold files back. */
+export interface FetchTestRecord {
+  at?: string;
+  ok: boolean;
+  files: number;
+  bytes: number;
+  /** A bad copy replaced from the good one, by path: what was wrong. */
+  mended?: Record<string, string>;
+  failed?: Record<string, string>;
+  told?: string[];
+  error?: string;
 }
 
 /** An off-machine store's layers of encryption. */
@@ -1935,6 +1960,10 @@ export interface VaultStatus {
   snapshots: SnapshotsStatus;
   litestream: LitestreamStatus;
   last_drill?: DrillRecord;
+  /** What a restore drill that is due waits for. */
+  drill_waits?: string;
+  second?: SecondStatus;
+  last_fetch_test?: FetchTestRecord;
   encryption?: StoreLayers[];
   encryption_migration?: EncryptionMigration;
   b2?: B2Usage;

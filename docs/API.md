@@ -311,7 +311,7 @@ either):
 
 | Route | Does |
 | --- | --- |
-| `GET /api/vault/status` | the vault's state, numbers, last upload, snapshots, checks, Drive copy, Litestream, last restore drill and the latest 50 evictions, and `targets`, the node targets (left out while there are none); ETag-cached |
+| `GET /api/vault/status` | the vault's state, numbers, last upload, snapshots, checks, Drive copy, Litestream, last restore drill (and `drill_waits`, what a due one waits for), the cold files' second copy (`second`), the last test that fetched some back (`last_fetch_test`) and the latest 50 evictions, and `targets`, the node targets (left out while there are none); ETag-cached |
 | `POST /api/vault/sync`, `/evict`, `/rebuild`, `/restore-drill` | start that job: `202 {"status": "started"}`, or `409` while another job runs and `412` while the vault is off or not running |
 | `POST /api/vault/snapshot` | a snapshot now, `{"kind": "nightly"}` (default) or `"hourly"`; `202` |
 | `POST /api/vault/check` | `restic check` now, `{"read_data_subset": "5%"}` to read data too; `202` |

@@ -33,6 +33,8 @@ const running = () => ({
     drive: { enabled: true, repo: 'rclone:brain-gdrive:fridolin-restic', completed_once: false, last_copy: { at: '2026-10-20T03:00:00Z' } },
   },
   litestream: { enabled: true, running: true, pid: 42, since: '2026-10-20T08:00:00Z', restarts: 1, dbs: ['bridge.db', 'vault.db'] },
+  second: { enabled: true, last: { at: '2026-10-20T10:00:00Z', copied: 2, bytes: 100 }, waiting: 0 },
+  last_fetch_test: { at: '2026-10-20T06:00:00Z', ok: true, files: 10, bytes: 100, mended: { 'media/main/x.m4a': 'gone' } },
   last_drill: { at: '2026-10-18T04:00:00Z', ok: true, snapshot: 'abcd1234', detail: 'restored 10 files', checks: [{ name: 'brain folder main', ok: true, detail: 'brain.json found' }] },
 });
 
@@ -51,6 +53,24 @@ async function open(t, route) {
 }
 
 const button = (root, label) => root.querySelectorAll('button').find((b) => b.textContent === label);
+
+test('second copies and the fetch test', async (t) => {
+  const { root } = await open(t, (path) => (path.startsWith('/api/vault/status') ? running() : {}));
+  assert.ok(root.textContent.includes('Complete') && root.textContent.includes('1 mended from the other copy'), root.textContent);
+  assert.ok(!root.textContent.includes('monthly drill is due'));
+});
+
+test('no second copy, a damaged file and a drill that waits', async (t) => {
+  const status = {
+    ...running(), drill_waits: 'disk space: 1.0 GB free', second: { enabled: false, off: 'Google Drive is not connected', waiting: 7 },
+    last_fetch_test: { at: '2026-10-20T06:00:00Z', ok: false, files: 1, bytes: 5, failed: { 'media/main/y.m4a': 'cold copy has another sha256' } },
+  };
+  const { root } = await open(t, (path) => (path.startsWith('/api/vault/status') ? status : {}));
+  const text = root.textContent;
+  assert.ok(text.includes('Google Drive is not connected'), text);
+  assert.ok(text.includes('media/main/y.m4a: cold copy has another sha256'), text);
+  assert.ok(text.includes('The monthly drill is due and waits for disk space'), text);
+});
 
 test('a running vault shows every section', async (t) => {
   const { root } = await open(t, (path) => (path.startsWith('/api/vault/status') ? running() : {}));

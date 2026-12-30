@@ -428,6 +428,8 @@ type manifestEntry struct {
 	MtimeNS    int64      `json:"mtime_ns"`
 	SHA256     string     `json:"sha256"`
 	Provenance Provenance `json:"provenance"`
+	// Second is the hash of the second copy, when there is one.
+	Second string `json:"second,omitempty"`
 }
 
 // FlushManifest writes the cold manifest when a change waits for it and
@@ -464,7 +466,7 @@ func (v *Vault) writeManifest(ctx context.Context) error {
 	}
 	m := manifest{Version: 1, Written: v.now().UTC(), Files: make([]manifestEntry, 0, len(rows))}
 	for _, r := range rows {
-		e := manifestEntry{Path: r.Path, Size: r.Size, MtimeNS: r.MtimeNS, SHA256: r.ColdSHA256, Provenance: r.Provenance}
+		e := manifestEntry{Path: r.Path, Size: r.Size, MtimeNS: r.MtimeNS, SHA256: r.ColdSHA256, Provenance: r.Provenance, Second: r.SecondSHA256}
 		m.Files = append(m.Files, e)
 	}
 	data, err := json.Marshal(m)

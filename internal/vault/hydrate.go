@@ -11,6 +11,8 @@ import (
 	"path"
 	"path/filepath"
 	"time"
+
+	"github.com/Icewater1337/fridolin/internal/cloud"
 )
 
 // hydrateTemp marks a download in progress.
@@ -62,7 +64,8 @@ type GetOptions struct {
 }
 
 // Get returns the absolute path of rel on disk, bringing it back from the
-// cold tier first when it is cold: it downloads to a temp file beside it,
+// cold tier (or, when that copy is no good, from the second one) first
+// when it is cold: it downloads to a temp file beside it,
 // checks the SHA-256 against the hash recorded at upload, gives it its
 // modification time and renames it into place, then records tier both,
 // the access and the hydration (which keeps it hot for the policy's hold)
@@ -149,14 +152,10 @@ func (v *Vault) hydrate(ctx context.Context, r row, opts GetOptions) (string, er
 		}
 	}
 	tmp := tempName(r.Path, hydrateTemp)
-	sum, n, err := v.download(ctx, r.ColdKey, tmp)
+	sum, n, err := v.fetch(ctx, r, tmp)
 	if err != nil {
 		_ = v.root.Remove(filepath.FromSlash(tmp))
 		return "", err
-	}
-	if r.ColdSHA256 != "" && sum != r.ColdSHA256 {
-		_ = v.root.Remove(filepath.FromSlash(tmp))
-		return "", &HashMismatchError{Path: r.Path, Want: r.ColdSHA256, Got: sum}
 	}
 	mtime := time.Unix(0, r.MtimeNS)
 	if err := v.root.Chtimes(filepath.FromSlash(tmp), mtime, mtime); err != nil {
@@ -203,10 +202,10 @@ func (v *Vault) hydrate(ctx context.Context, r row, opts GetOptions) (string, er
 	return v.abs(r.Path), nil
 }
 
-// download copies the cold object key to the hot temp file tmp and
-// returns its SHA-256 and size.
-func (v *Vault) download(ctx context.Context, key, tmp string) (string, int64, error) {
-	rc, err := v.opts.Store.Get(ctx, key)
+// download copies st's object key to the hot temp file tmp and returns its
+// SHA-256 and size.
+func (v *Vault) download(ctx context.Context, st cloud.ObjectStore, key, tmp string) (string, int64, error) {
+	rc, err := st.Get(ctx, key)
 	if err != nil {
 		return "", 0, fmt.Errorf("vault: fetching %s: %w", key, err)
 	}

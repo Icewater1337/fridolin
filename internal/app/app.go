@@ -490,6 +490,7 @@ func New(opts Options) (_ *App, err error) {
 	b.housekeeping = newHousekeeping(b, opts.Container)
 	b.disks = newDisks(b)
 	b.vault.usage = b.b2
+	b.vault.coreFree = b.disks.coreFree
 	b.vault.tell = b.vaultNews
 	b.vault.tick, b.vault.backends = b.waits.vaultTick, opts.hooks.vaultBackends
 	b.vault.secretChange = b.waits.secretFoldersChange

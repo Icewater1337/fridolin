@@ -17,7 +17,7 @@ import { pill, callout, timeAgo, mono, empty, pageHeader, spinner, loading, kv }
 
 /** @import { PageModule } from '../app/page.js' */
 /** @import { Child } from '../lib/dom.js' */
-/** @import { B2Usage, BrainBackup, DeletionHold, DrillRecord, DriveSnapshotsStatus, LitestreamStatus, SecretFoldersStatus, SnapshotRecord, SnapshotsStatus, TargetRetention, VaultEvictRecord, VaultEviction, VaultFileCounts, VaultReach, VaultStatus, VaultSyncRecord, VaultTarget } from '../../types/api.js' */
+/** @import { B2Usage, BrainBackup, DeletionHold, DrillRecord, DriveSnapshotsStatus, FetchTestRecord, LitestreamStatus, SecondStatus, SecretFoldersStatus, SnapshotRecord, SnapshotsStatus, TargetRetention, VaultEvictRecord, VaultEviction, VaultFileCounts, VaultReach, VaultStatus, VaultSyncRecord, VaultTarget } from '../../types/api.js' */
 
 /**
  * What the hot tier's card shows, from the status.
@@ -31,6 +31,8 @@ import { pill, callout, timeAgo, mono, empty, pageHeader, spinner, loading, kv }
  * @property {VaultSyncRecord | null} sync
  * @property {VaultEvictRecord | null} evict
  * @property {VaultReach | null} reachable
+ * @property {SecondStatus | null} second
+ * @property {FetchTestRecord | null} test
  */
 
 /**
@@ -183,13 +185,13 @@ export default /** @satisfies {PageModule} */ ({
       paint(regions.hot, {
         hot: s.hot_bytes || 0, budget: s.budget_bytes || 0, target: s.target_bytes || 0, cold: s.cold_bytes || 0,
         files: s.files || {}, lastUpload: s.last_upload || '', sync: s.last_sync || null, evict: s.last_evict || null,
-        reachable: s.reachable || null,
+        reachable: s.reachable || null, second: s.second || null, test: s.last_fetch_test || null,
       }, renderHot);
       paint(regions.snapshots, { snap: s.snapshots || null, job }, renderSnapshots);
       paint(regions.secrets, { sf: s.secret_folders || null, job }, renderSecretFolders);
       paint(regions.litestream, s.litestream || null, renderLitestream);
       paint(regions.b2, s.b2 || null, renderB2);
-      paint(regions.drill, { drill: s.last_drill || null, job }, renderDrill);
+      paint(regions.drill, { drill: s.last_drill || null, waits: s.drill_waits || '', job }, renderDrill);
       paintEvictions(s.evictions || [], regions);
     }
 
@@ -229,8 +231,27 @@ export default /** @satisfies {PageModule} */ ({
     }
 
     // ── hot tier ──
+    /** @param {SecondStatus | null} second */
+    function secondLine(second) {
+      if (!second) return h('span.muted', 'not looked at yet');
+      if (!second.enabled) return h('span', pill('None', 'warn'), ' ', h('span.muted', second.off || ''));
+      const { last, waiting } = second;
+      return h('span', waiting ? pill(`${plural(waiting, 'file')} waiting`, 'warn') : pill('Complete', 'ok'),
+        last && last.at ? [' ', timeAgo(last.at)] : null, errorLine(last && last.error));
+    }
+
+    /** @param {FetchTestRecord | null} test */
+    function testLine(test) {
+      if (!test || !test.at) return h('span.muted', 'never');
+      const failed = Object.entries(test.failed || {});
+      const mended = Object.keys(test.mended || {});
+      return h('span', test.ok ? pill('Intact', 'ok') : pill('Failed', 'bad'), ' ', timeAgo(test.at), ` · ${plural(test.files, 'file')}, ${fmtBytes(test.bytes)}`,
+        mended.length ? ` · ${mended.length} mended from the other copy` : null,
+        failed.map(([path, why]) => errorLine(`${path}: ${why}`)), errorLine(test.error));
+    }
+
     /** @param {HotView} view */
-    function renderHot({ hot, budget, target, cold, files, lastUpload, sync, evict, reachable }) {
+    function renderHot({ hot, budget, target, cold, files, lastUpload, sync, evict, reachable, second, test }) {
       const pct = budget ? Math.round((hot / budget) * 100) : 0;
       let usage;
       if (budget) {
@@ -256,6 +277,8 @@ export default /** @satisfies {PageModule} */ ({
           kv([
             ['Files', `${files.hot || 0} only here · ${files.both || 0} in both tiers · ${files.cold || 0} only in B2`],
             ['Cold tier (B2)', fmtBytes(cold)],
+            ['Second copy (Google Drive)', secondLine(second)],
+            ['Fetched back as a test', testLine(test)],
             ['Last upload', timeAgo(lastUpload)],
             ['Last upload run', sync && sync.at ? h('span', when(sync), ` · ${plural(sync.uploaded || 0, 'file')}, ${fmtBytes(sync.uploaded_bytes)}`,
               sync.failed ? h('span.error-text', ` · ${sync.failed} failed`) : null, errorLine(sync.error)) : h('span.muted', 'never')],
@@ -421,8 +444,9 @@ export default /** @satisfies {PageModule} */ ({
     }
 
     // ── restore drill ──
-    /** @param {{drill: DrillRecord | null, job: string}} shown */
-    function renderDrill({ drill: d, job }) {
+    /** @param {{drill: DrillRecord | null, waits: string, job: string}} shown */
+    function renderDrill({ drill: d, waits, job }) {
+      const wait = waits ? h('p.muted', `The monthly drill is due and waits for ${waits}.`) : null;
       const run = btn('Run restore drill', {
         icon: 'play', disabled: !!job,
         onClick: () => start('/api/vault/restore-drill', undefined, 'Restore drill'),
@@ -430,6 +454,7 @@ export default /** @satisfies {PageModule} */ ({
       if (!d || !d.at) {
         return h('div.card', h('div.card-body',
           h('p.muted', 'No restore drill yet. A drill restores the latest snapshot into a scratch folder and checks that the brains are in it.'),
+          wait,
           h('div.actions', run)));
       }
       return h('div.card',
@@ -438,6 +463,7 @@ export default /** @satisfies {PageModule} */ ({
           d.detail ? h('p', { class: d.ok ? 'muted' : 'error-text' }, d.detail) : null,
           d.checks && d.checks.length ? h('ul.vault-checks', d.checks.map((c) => h(`li.${c.ok ? 'ok' : 'bad'}`,
             icon(c.ok ? 'check' : 'x'), h('span', h('strong', c.name), c.detail ? h('span.muted', ` — ${c.detail}`) : null)))) : null,
+          wait,
           h('div.actions', run)));
     }
 

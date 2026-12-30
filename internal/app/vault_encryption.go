@@ -213,6 +213,10 @@ func describeLayers(b vaultBackends, c vaultCreds, st encryptionState, exportsTw
 		cold.Old = oldState(st, "cold", migrating)
 	}
 	out = append(out, cold)
+	if b.second != nil && c.VaultSealKey != "" {
+		out = append(out, storeLayers{Store: "second", Where: "Google Drive, " + secondPath + "/", Layers: []string{layerCrypt, layerSeal},
+			Keys: []string{hostsecrets.VaultCryptPassword, hostsecrets.VaultCryptSalt, hostsecrets.VaultSealKey}})
+	}
 	if b.secretFolders != nil {
 		out = append(out, storeLayers{Store: "secret-folders", Where: "vault bucket, " + secretFoldersPath + "/", Layers: []string{layerCrypt, layerSeal},
 			Keys: []string{hostsecrets.VaultCryptPassword, hostsecrets.VaultCryptSalt, hostsecrets.VaultSealKey}})

@@ -24,7 +24,10 @@ func TestDoctorVaultChecks(t *testing.T) {
 			Snapshots: snapshotsStatus{Enabled: true,
 				LastNightly: &snapshotRecord{At: now.Add(-9 * time.Hour), Kind: "nightly", ID: "abcd1234", Files: 10},
 				LastHourly:  &snapshotRecord{At: now.Add(-30 * time.Minute), Kind: "hourly", ID: "beef0001", Files: 4}},
-			Litestream: litestreamView{Enabled: true, LitestreamStatus: snapshot.LitestreamStatus{Running: true, PID: 42}},
+			Litestream:    litestreamView{Enabled: true, LitestreamStatus: snapshot.LitestreamStatus{Running: true, PID: 42}},
+			Second:        &secondStatus{Enabled: true, Last: &secondCopyRecord{At: now}},
+			LastFetchTest: &fetchTestRecord{At: now.Add(-5 * time.Hour), OK: true, Files: 2},
+			LastDrill:     &drillRecord{At: now.Add(-10 * 24 * time.Hour), OK: true, Snapshot: "abcd1234"},
 		}
 	}
 	tests := []struct {
@@ -58,6 +61,16 @@ func TestDoctorVaultChecks(t *testing.T) {
 		{name: "deletion hold", mut: func(s *vaultStatus) {
 			s.Snapshots.DeletionHold = &deletionHold{Since: now, Snapshot: "beef0001", PrevFiles: 900, Files: 4}
 		}, id: "vault-snapshot", status: doctor.Warn, detail: "pruning is held"},
+		{name: "cold files safe", id: "vault-copies", status: doctor.OK, detail: "all 2 cold files have a second copy; 2 fetched back 5h0m0s ago"},
+		{name: "nothing cold", mut: func(s *vaultStatus) { s.Files.Cold, s.Second = 0, nil }, id: "vault-copies", status: doctor.OK, detail: "on disk too"},
+		{name: "no second store", mut: func(s *vaultStatus) { s.Second = &secondStatus{Off: "Google Drive is not connected", Waiting: 2} }, id: "vault-copies", status: doctor.Warn, detail: "2 files are in B2 alone: Google Drive is not connected"},
+		{name: "second copies waiting", mut: func(s *vaultStatus) { s.Second.Waiting, s.Second.Last.Error = 1, "quota" }, id: "vault-copies", status: doctor.Warn, detail: "1 of 2 cold files are in B2 alone still: quota"},
+		{name: "a cold file damaged", mut: func(s *vaultStatus) { s.LastFetchTest.Failed = map[string]string{"a.pdf": "sha256"} }, id: "vault-copies", status: doctor.Warn, detail: "a.pdf: sha256"},
+		{name: "no fetch test for days", mut: func(s *vaultStatus) { s.LastFetchTest.At = now.Add(-100 * time.Hour) }, id: "vault-copies", status: doctor.Warn, detail: "none was fetched back"},
+		{name: "drill passed", id: "vault-drill", status: doctor.OK, detail: "abcd1234 restored 10 days ago"},
+		{name: "never drilled", mut: func(s *vaultStatus) { s.LastDrill, s.DrillWaits = nil, "a nightly snapshot" }, id: "vault-drill", status: doctor.Warn, detail: "no restore drill yet; the next waits for a nightly snapshot"},
+		{name: "drill failed", mut: func(s *vaultStatus) { s.LastDrill.OK, s.LastDrill.Detail = false, "no space" }, id: "vault-drill", status: doctor.Warn, detail: "no space"},
+		{name: "old drill", mut: func(s *vaultStatus) { s.LastDrill.At = now.Add(-69 * 24 * time.Hour) }, id: "vault-drill", status: doctor.Warn, detail: "is 69 days old"},
 		{name: "every brain.json read", id: "vault-brain-backup", status: doctor.OK, detail: "every brain.json read"},
 		{name: "a brain's backup off", mut: func(s *vaultStatus) {
 			s.Snapshots.SkippedBrains = []brainBackup{{ID: "family", Dir: "/home/you/family", Skip: "its backup is off (backup.enabled)"}}

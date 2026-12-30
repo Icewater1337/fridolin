@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +20,8 @@ var vaultDoctorChecks = []doctor.Check{
 	{ID: "vault-snapshot", Title: "snapshot within 26 hours", Required: true, Applies: vaultOn, Run: checkVaultSnapshot},
 	{ID: "vault-brain-backup", Title: "brain folders follow their backup settings", Required: true, Applies: vaultOn, Run: checkVaultBrainBackup},
 	{ID: "vault-litestream", Title: "Litestream replicating bridge.db and vault.db", Required: true, Applies: vaultOn, Run: checkVaultLitestream},
+	{ID: "vault-copies", Title: "cold files have two copies that come back", Required: true, Applies: vaultOn, Run: checkVaultCopies},
+	{ID: "vault-drill", Title: "a snapshot restored within 45 days", Required: true, Applies: vaultOn, Run: checkVaultDrill},
 	{ID: "vault-secret-folders", Title: "secret folders backed up within 2 days", Required: true, Applies: vaultSecretFoldersSet, Run: checkVaultSecretFolders},
 }
 
@@ -30,6 +34,10 @@ const (
 	// vaultSecretsWithin: a version goes up each day; two days without
 	// one is a warning.
 	vaultSecretsWithin = 48 * time.Hour
+	// vaultDrillWithin: a drill runs each month, given the disk space.
+	vaultDrillWithin = 45 * 24 * time.Hour
+	// vaultFetchWithin: a fetch test runs each day.
+	vaultFetchWithin = 72 * time.Hour
 )
 
 func vaultOn(env *doctor.Env) bool { return env.Config != nil && env.Config.Vault.Enabled }
@@ -189,6 +197,63 @@ func checkVaultBrainBackup(_ context.Context, env *doctor.Env) doctor.Result {
 		return doctor.Result{Status: doctor.OK, Detail: "every brain.json read; left out as their backup is off: " + strings.Join(off, ", ")}
 	}
 	return doctor.Result{Status: doctor.OK, Detail: "every brain.json read"}
+}
+
+// checkVaultCopies warns while cold files are in B2 alone, or the last test
+// that fetched some back found one that is no good.
+func checkVaultCopies(_ context.Context, env *doctor.Env) doctor.Result {
+	st, bad := vaultStatusFor(env)
+	if bad != nil {
+		return *bad
+	}
+	if st.Files.Cold == 0 {
+		return doctor.Result{Status: doctor.OK, Detail: "every file is on disk too"}
+	}
+	t, c := st.LastFetchTest, st.Second
+	switch {
+	case t != nil && len(t.Failed) > 0:
+		p := slices.Sorted(maps.Keys(t.Failed))[0]
+		return doctor.Result{Status: doctor.Warn, Detail: fmt.Sprintf("%d cold files did not come back as they went up; %s: %s", len(t.Failed), p, t.Failed[p]),
+			Fix: "fridolin vault status; docs/VAULT.md, \"The second copy\""}
+	case c == nil:
+		return doctor.Result{Status: doctor.Warn, Detail: "the vault has not looked at the second copies yet", Fix: "run fridolin doctor again in a minute"}
+	case !c.Enabled:
+		return doctor.Result{Status: doctor.Warn, Detail: fmt.Sprintf("%d files are in B2 alone: %s", st.Files.Cold, c.Off), Fix: "connect Google Drive (Backup → Connect Google Drive) for a second copy"}
+	case c.Waiting > 0:
+		detail := fmt.Sprintf("%d of %d cold files are in B2 alone still", c.Waiting, st.Files.Cold)
+		if c.Last != nil && c.Last.Error != "" {
+			detail += ": " + c.Last.Error
+		}
+		return doctor.Result{Status: doctor.Warn, Detail: detail, Fix: "the vault copies them every half hour; fridolin vault status"}
+	case t == nil || env.Time().Sub(t.At) > vaultFetchWithin:
+		return doctor.Result{Status: doctor.Warn, Detail: fmt.Sprintf("all %d cold files have a second copy, but none was fetched back in the last days", st.Files.Cold), Fix: "fridolin vault status, and the bridge's log"}
+	}
+	return doctor.Result{Status: doctor.OK, Detail: fmt.Sprintf("all %d cold files have a second copy; %d fetched back %s ago", st.Files.Cold, t.Files, env.Time().Sub(t.At).Round(time.Second))}
+}
+
+// checkVaultDrill warns while no snapshot was restored for 45 days, or the
+// last try failed.
+func checkVaultDrill(_ context.Context, env *doctor.Env) doctor.Result {
+	st, bad := vaultStatusFor(env)
+	if bad != nil {
+		return *bad
+	}
+	waits := ""
+	if st.DrillWaits != "" {
+		waits = "; the next waits for " + st.DrillWaits
+	}
+	d, fix := st.LastDrill, "fridolin vault restore-drill, then fridolin vault status"
+	if d == nil {
+		return doctor.Result{Status: doctor.Warn, Detail: "no restore drill yet" + waits, Fix: fix}
+	}
+	age := env.Time().Sub(d.At)
+	switch {
+	case !d.OK:
+		return doctor.Result{Status: doctor.Warn, Detail: fmt.Sprintf("the last restore drill failed %s ago: %s", age.Round(time.Minute), d.Detail), Fix: fix}
+	case age > vaultDrillWithin:
+		return doctor.Result{Status: doctor.Warn, Detail: fmt.Sprintf("the last restore drill is %d days old", int(age.Hours()/24)) + waits, Fix: fix}
+	}
+	return doctor.Result{Status: doctor.OK, Detail: fmt.Sprintf("snapshot %s restored %d days ago", d.Snapshot, int(age.Hours()/24))}
 }
 
 // vaultSecretFoldersSet: the vault runs and a secret folder is set.

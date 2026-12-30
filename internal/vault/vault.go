@@ -39,6 +39,12 @@ type Options struct {
 	DBPath string
 	// Store is the cold tier.
 	Store cloud.ObjectStore
+	// Second returns the store of the second copies (second.go), nil when
+	// there is none now, an error while it cannot be used. While there is
+	// one, Evict puts a file there before it leaves the disk.
+	Second func() (cloud.ObjectStore, error)
+	// NeedSecond keeps every file on disk while there is no second store.
+	NeedSecond bool
 	// Policy places files; the zero value means DefaultPolicy.
 	Policy *Policy
 	// BudgetBytes is the hot tier's budget; 0 means no budget.

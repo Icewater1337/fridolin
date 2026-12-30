@@ -71,6 +71,10 @@ type VaultConfig struct {
 	// ColdAfterDays lets a binary go cold after this long even without a
 	// markdown companion (default 90).
 	ColdAfterDays int `json:"cold_after_days,omitempty"`
+	// SingleCopy keeps no second copy of the cold files on Google Drive:
+	// a file sent cold is then in B2 alone (docs/VAULT.md, "The second
+	// copy").
+	SingleCopy bool `json:"single_copy,omitempty"`
 	// HeadroomPercent of the budget is kept free by eviction (default 10).
 	HeadroomPercent int `json:"headroom_percent,omitempty"`
 	// Bucket holds the cold tier, the core exports and the lease (default

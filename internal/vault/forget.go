@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/Icewater1337/fridolin/internal/cloud"
 )
 
 // forgetBatch is how many files Forget drops from the index in one
@@ -42,7 +44,7 @@ func (r *ForgetReport) fail(rel string, err error) {
 // Forget drops what the vault holds below prefix, a folder that is no
 // longer part of the hot root (a brain folder a core move had in the data
 // dir and brought home again, docs/VAULT.md "Forgetting a folder"): each
-// file's cold copy is deleted, then its row, in batches, and the folder's
+// file's second and cold copies are deleted, then its row, in batches, and the folder's
 // .cold.json listings go. A file below prefix that is on disk stays,
 // row, cold copy and all, and is reported in Kept: Forget never takes the
 // only copy of something. Cold objects below prefix that no row names go
@@ -58,6 +60,10 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 	}
 	v.jobMu.Lock()
 	defer v.jobMu.Unlock()
+	second, err := v.secondStore()
+	if err != nil {
+		return rep, fmt.Errorf("vault: the second copies cannot be deleted now: %w", err)
+	}
 	rows, err := queryRows(ctx, v.db, `WHERE path = ? OR path LIKE ? ESCAPE '\' ORDER BY path`, prefix, likeEscape(prefix)+"/%")
 	if err != nil {
 		return rep, err
@@ -80,7 +86,7 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 			return rep, err
 		}
 		n := min(forgetBatch, len(gone))
-		if err := v.forgetBatch(ctx, gone[:n], &rep); err != nil {
+		if err := v.forgetBatch(ctx, second, gone[:n], &rep); err != nil {
 			return rep, err
 		}
 		gone = gone[n:]
@@ -100,6 +106,21 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 			continue
 		}
 		rep.Orphans++
+	}
+	if second != nil {
+		// Second copies whose cold object is gone.
+		copies, err := second.List(ctx, prefix)
+		if err != nil {
+			return rep, fmt.Errorf("vault: listing %s among the second copies: %w", prefix, err)
+		}
+		for _, o := range copies {
+			if named[o.Key] || v.onDisk(o.Key) {
+				continue
+			}
+			if err := second.Delete(ctx, o.Key); err != nil {
+				rep.fail(o.Key, err)
+			}
+		}
 	}
 	if err := v.dropColdListings(prefix, dirs); err != nil {
 		v.log.Warn("vault: removing the cold listings below a forgotten folder", "prefix", prefix, "err", err)
@@ -121,7 +142,7 @@ func (v *Vault) onDisk(rel string) bool {
 
 // forgetBatch deletes the cold copies of rows, then drops the rows whose
 // copy went, in one transaction.
-func (v *Vault) forgetBatch(ctx context.Context, rows []row, rep *ForgetReport) error {
+func (v *Vault) forgetBatch(ctx context.Context, second cloud.ObjectStore, rows []row, rep *ForgetReport) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	tx, err := v.db.BeginTx(ctx, nil)
@@ -133,6 +154,12 @@ func (v *Vault) forgetBatch(ctx context.Context, rows []row, rep *ForgetReport) 
 		if v.onDisk(r.Path) {
 			rep.Kept = append(rep.Kept, r.Path) // came back meanwhile
 			continue
+		}
+		if r.SecondSHA256 != "" && second != nil {
+			if err := second.Delete(ctx, r.ColdKey); err != nil {
+				rep.fail(r.Path, err)
+				continue
+			}
 		}
 		if r.ColdKey != "" {
 			if err := v.opts.Store.Delete(ctx, r.ColdKey); err != nil {

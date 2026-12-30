@@ -165,6 +165,7 @@
     "activity_days": 45,
     "cold_after_days": 120,
     "headroom_percent": 15,
+    "single_copy": true,
     "bucket": "example-vault",
     "snapshots_bucket": "example-snapshots",
     "endpoint": "s3.example-region.backblazeb2.com",

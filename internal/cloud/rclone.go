@@ -20,7 +20,7 @@ import (
 // deletefile (Delete).
 //
 // The remote is configured only through Env (RemoteEnv, B2Env, CryptEnv,
-// VaultRemote.Env); rclone is told to use no config file at all, so a
+// VaultRemote.Env); rclone is told to use no config file but Config, so a
 // stray rclone.conf can neither leak into nor override the vault's remote.
 // Env is the child's whole environment: nothing of this process's
 // environment is passed on unless the caller includes it.
@@ -28,6 +28,9 @@ type Rclone struct {
 	Binary string   // path of the rclone executable
 	Remote string   // the remote and root, such as "vaultcrypt:" or "local:/x"
 	Env    []string // the child's environment, with the RCLONE_CONFIG_* variables
+	// Config is an rclone.conf that defines a remote Env's build on: the
+	// Drive sign-in, which rclone also renews there. "" reads no file.
+	Config string
 	// Secrets are extra strings to blank out of error messages, on top of
 	// the values of Env's RCLONE_CONFIG_* variables.
 	Secrets []string
@@ -120,7 +123,7 @@ func (r *Rclone) command(ctx context.Context, args ...string) (*exec.Cmd, error)
 	}
 	// --config "" is rclone's in-memory configuration: no file is read or
 	// written. -q keeps only errors on stderr.
-	full := append([]string{"--config", "", "-q"}, args...)
+	full := append([]string{"--config", r.Config, "-q"}, args...)
 	cmd := exec.CommandContext(ctx, r.Binary, full...)
 	cmd.Env = append([]string{}, r.Env...)
 	cmd.WaitDelay = r.WaitDelay

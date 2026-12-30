@@ -163,6 +163,7 @@
     "hot_budget_gb": 40,
     "activity_days": 45,
     "cold_after_days": 120,
+    "single_copy": true,
     "headroom_percent": 15,
     "bucket": "example-vault",
     "snapshots_bucket": "example-snapshots",

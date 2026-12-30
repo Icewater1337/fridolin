@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -146,6 +147,10 @@ type opsVault struct {
 	Snapshots opsSnaps  `json:"snapshots"`
 	// Litestream replicates the databases.
 	Litestream *opsEvent `json:"litestream,omitempty"`
+	// FetchTest is the last test that fetched cold files back, Drill the
+	// last restore drill.
+	FetchTest *opsEvent `json:"fetch_test,omitempty"`
+	Drill     *opsEvent `json:"restore_drill,omitempty"`
 }
 
 // opsEvent is when something last happened, and its error.
@@ -409,6 +414,18 @@ func opsVaultOf(vs vaultStatus) opsVault {
 	if l := vs.Litestream; l.Enabled {
 		running := l.Running
 		out.Litestream = &opsEvent{At: l.At.UTC(), Running: &running, Error: orDefault(l.LastError, l.LastProblem)}
+	}
+	if t := vs.LastFetchTest; t != nil {
+		out.FetchTest = &opsEvent{At: t.At.UTC(), Error: t.Error}
+		if n := len(t.Failed); n > 0 {
+			out.FetchTest.Error = fmt.Sprintf("%d cold files did not come back as they went up", n)
+		}
+	}
+	if d := vs.LastDrill; d != nil {
+		out.Drill = &opsEvent{At: d.At.UTC()}
+		if !d.OK {
+			out.Drill.Error = orDefault(d.Detail, "it failed")
+		}
 	}
 	return out
 }

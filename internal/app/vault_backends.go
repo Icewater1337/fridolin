@@ -125,6 +125,9 @@ func defaultVaultBackends(ctx context.Context, s *vaultService, cfg *config.Sett
 		b.secretFoldersErr = errSecretFoldersOneLayer
 	}
 	b.bridgeDB = AbsPath(cfg.DBPath)
+	if !cfg.Vault.SingleCopy {
+		b.second = driveSecondStore(cfg, rclone, base, c)
+	}
 
 	restic := findVaultTool("restic")
 	switch {
@@ -385,6 +388,15 @@ func localVaultBackends(s *vaultService, cfg *config.Settings, dir string) (vaul
 		return b, err
 	}
 	b.bridgeDB = AbsPath(cfg.DBPath)
+	if !cfg.Vault.SingleCopy {
+		b.second = func() (cloud.ObjectStore, error) {
+			d, err := cloud.NewDir(filepath.Join(dir, "second"))
+			if err != nil {
+				return nil, err
+			}
+			return cloud.NewSealed(d, sealKey)
+		}
+	}
 	pw, err := localSecret(s.env, dir, "restic-password", "RESTIC_PASSWORD")
 	if err != nil {
 		return b, err

@@ -116,6 +116,29 @@ pruningHeld(node target)
 	⚠️ Backups: the last snapshot to nas has 4 files, the one before had 900. New snapshots go on, but no old one is deleted until the files are back or you allow it.
 
 	If you did not delete them, look at your brain folders. If you did: Vault page of the dashboard → Allow pruning.
+coldFilesDamaged(one)
+	⚠️ Backups: I test each day whether files kept only in the cloud come back intact. This one did not, twice in a row:
+	• media/main/talk.m4a
+
+	vault: media/main/talk.m4a: cold copy has sha256 0a1b, want 2c3d
+
+	Nothing is deleted, and I could not mend it from another copy. Ask me to look into it.
+coldFilesDamaged(many)
+	⚠️ Backups: I test each day whether files kept only in the cloud come back intact. These 7 did not, twice in a row:
+	• a.pdf
+	• b.pdf
+	• c.pdf
+	• d.pdf
+	• e.pdf
+	• and 2 more
+
+	the second copy: cloud: object not found
+
+	Nothing is deleted, and I could not mend it from another copy. Ask me to look into it.
+restoreDrillFailed
+	⚠️ Backups: the monthly test restore of the last snapshot failed: database copy bridge.db: database disk image is malformed
+
+	I try again tomorrow. The Vault page of the dashboard shows each check.
 brainNotBackedUp
 	⚠️ Backups: the folder of brain notes is not backed up at the moment: its brain.json cannot be read: /Users/you/notes/brain.json: unexpected end of JSON input
 

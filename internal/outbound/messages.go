@@ -174,6 +174,33 @@ func PruningHeld(target string, before, now int) string {
 		"If you did not delete them, look at your brain folders. If you did: Vault page of the dashboard → Allow pruning.", where, now, before)
 }
 
+// ColdFilesDamaged tells the owner that files kept only in the cloud did not
+// come back as they went up, in two tests in a row; why is the first's.
+func ColdFilesDamaged(paths []string, why string) string {
+	list := paths
+	if len(list) > 5 {
+		list = list[:5]
+	}
+	msg := "⚠️ Backups: I test each day whether files kept only in the cloud come back intact. "
+	if len(paths) == 1 {
+		msg += "This one did not, twice in a row:\n• "
+	} else {
+		msg += fmt.Sprintf("These %d did not, twice in a row:\n• ", len(paths))
+	}
+	msg += strings.Join(list, "\n• ")
+	if n := len(paths) - len(list); n > 0 {
+		msg += fmt.Sprintf("\n• and %d more", n)
+	}
+	return msg + "\n\n" + textx.Truncate(why, 300) + "\n\nNothing is deleted, and I could not mend it from another copy. Ask me to look into it."
+}
+
+// RestoreDrillFailed tells the owner that the monthly test restore of the
+// backups failed, and why.
+func RestoreDrillFailed(why string) string {
+	return "⚠️ Backups: the monthly test restore of the last snapshot failed: " + textx.Truncate(why, 300) +
+		"\n\nI try again tomorrow. The Vault page of the dashboard shows each check."
+}
+
 // BrainNotBackedUp tells the owner that the backups leave out the whole
 // folder of brain id, and why.
 func BrainNotBackedUp(id, why string) string {

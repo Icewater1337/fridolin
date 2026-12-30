@@ -46,4 +46,4 @@ knows: a `config.json` a newer build saved as a newer version stops it,
 and it says so; see [`version`](CONFIGURATION.md#version) for what to do
 then. A build from before `config.json` had a version reads one of
 version 2 as it is. In `bridge.db` the newer build only adds, so an older
-build finds what it had.
+build finds what it had; the same goes for the vault's index, `vault.db`.
