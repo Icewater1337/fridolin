@@ -53,3 +53,22 @@ func DiskFolderDetails(repo string, keys []string) string {
 	}
 	return text
 }
+
+// MovedFile is a line of MovedNote.
+type MovedFile struct{ Path, Size, Changed string }
+
+// MovedNote is the list of a brain folder's files that are in the cloud
+// alone, which lies in the folder itself.
+func MovedNote(files []MovedFile) string {
+	var sb strings.Builder
+	sb.WriteString("# Files in the cloud\n\n" +
+		"Fridolin moved these files off this disk to make room, because nobody had used them for two months. " +
+		"Nothing is lost: each has two encrypted copies, in Backblaze B2 and on Google Drive.\n\n" +
+		"To have one back in its place, ask Fridolin for it, or run `fridolin vault get` with its full path. " +
+		"Fridolin keeps this list up to date; the file goes away once all are back.\n\n" +
+		"| File | Size | Last changed |\n| --- | --- | --- |\n")
+	for _, f := range files {
+		sb.WriteString("| " + strings.ReplaceAll(f.Path, "|", "\\|") + " | " + f.Size + " | " + f.Changed + " |\n")
+	}
+	return sb.String()
+}

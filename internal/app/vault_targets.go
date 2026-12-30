@@ -508,7 +508,7 @@ func (r *targetRun) snapshot(ctx context.Context, kind string) {
 	} else {
 		rec.ID, rec.Files, rec.BytesAdded = shortID(sum.SnapshotID), sum.TotalFilesProcessed, sum.DataAdded
 	}
-	leftOut := r.t.vault.currentLayout().leftOutBy(excludes)
+	leftOut := r.t.vault.leftOut(ctx, excludes)
 	free := func(string) {} // a node's transactions cost nothing
 	var meant bool          // the files it has less than the one before are left out
 	if err == nil {

@@ -1875,6 +1875,7 @@ and the cleanup of one that fills up ([DISK.md](DISK.md)).
 | `enabled` | `true` | watch the disks |
 | `every_minutes` | `5` | how often it looks |
 | `dry_run` | `true` | only say what a cleanup would delete; set it to `false` once that looks right |
+| `move_files` | `false` | when a disk still lacks room after its cleanup, move files nobody used for 60 days to the cloud, those of the brain folders too ([DISK.md](DISK.md#moving-files-to-the-cloud)); needs the vault and Google Drive |
 | `low_gb` | `0` | below this many GB free a disk is low; `0` is 40, or 10% of a disk smaller than 400 GB |
 | `tight_gb` | `0` | below this it is tight, and you get a message; `0` is 20, or 5% |
 | `critical_gb` | `0` | below this it is critical; `0` is 8, or 2% |

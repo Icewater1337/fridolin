@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -123,6 +124,9 @@ type vaultStatus struct {
 	// that fetched some of them back (vault_second.go).
 	Second        *secondStatus    `json:"second,omitempty"`
 	LastFetchTest *fetchTestRecord `json:"last_fetch_test,omitempty"`
+	// Moved are the brain folders' files that are in the cloud alone
+	// (moved_files.go).
+	Moved *movedStatus `json:"moved,omitempty"`
 	// Encryption is each off-machine store's layers (vault_encryption.go).
 	Encryption []storeLayers `json:"encryption,omitempty"`
 	// EncryptionMigration is what fridolin vault migrate-encryption last
@@ -226,6 +230,12 @@ type vaultService struct {
 	// coreFree is what is free on the core's own disks, false while it is
 	// not known; nil for never.
 	coreFree func() (uint64, bool)
+	// busy reports whether a brain has a run in flight, gitFiles lists what
+	// git tracks in its folder, and changed is when a file last changed
+	// (platform.LastChange when nil): what idleFiles goes by.
+	busy     func(brain string) bool
+	gitFiles func(ctx context.Context, brain, dir string) ([]string, error)
+	changed  func(fs.FileInfo) time.Time
 	// targets are the node targets, whose state Status shows too; nil
 	// for none.
 	targets *targetService
@@ -255,8 +265,15 @@ type vaultRun struct {
 	snaps *vaultSnapshots
 	// secrets backs up the secret folders.
 	secrets *vaultSecretFolders
-	cancel  context.CancelFunc
-	done    chan struct{}
+	// cold is the cold tier, whose answers it notes; moved are the brain
+	// folders' vaults (moved_files.go), nil for a brain without one, and
+	// movedOpen all that were opened.
+	cold      cloud.ObjectStore
+	movedMu   sync.Mutex
+	moved     map[string]*movedFolder
+	movedOpen []*vault.Vault
+	cancel    context.CancelFunc
+	done      chan struct{}
 	// liteErr is why Litestream's supervisor gave up, if it did.
 	liteErr string
 	// liteCounted is when Litestream's steady cost was last counted, and
@@ -534,21 +551,19 @@ func (s *vaultService) serve(ctx context.Context, run *vaultRun, cfg *config.Set
 			_ = closeFn()
 		}
 	}()
+	run.cold, run.moved = reachStore{b.cold, s.noteReach}, map[string]*movedFolder{}
 	layout := s.currentLayout()
 	policy := vault.DefaultPolicy()
 	policy.ActivityDays, policy.ColdAfterDays = cfg.Vault.ActivityDays, cfg.Vault.ColdAfterDays
 	v, err := vault.New(vault.Options{
-		Root: layout.root, DBPath: cfg.Boot.Layout().VaultDB(), Store: reachStore{b.cold, s.noteReach}, Policy: &policy,
+		Root: layout.root, DBPath: cfg.Boot.Layout().VaultDB(), Store: run.cold, Policy: &policy,
 		Second:        secondStoreOf(b),
 		ManifestEvery: vaultManifestEvery,
 		BudgetBytes:   int64(cfg.Vault.HotBudgetGB) << 30, HeadroomPercent: cfg.Vault.HeadroomPercent,
 		OpenThreadPaths: s.openThreadPaths,
-		FreeSpace: func(dir string) (int64, error) {
-			n, err := platform.FreeBytes(dir)
-			return int64(min(n, 1<<62)), err
-		},
-		Ignore: func(rel string) bool { return s.currentLayout().ignore(rel) },
-		Logger: s.log,
+		FreeSpace:       freeSpace,
+		Ignore:          func(rel string) bool { return s.currentLayout().ignore(rel) },
+		Logger:          s.log,
 	})
 	if err != nil {
 		s.log.Error("vault: not started", "err", err)
@@ -558,6 +573,15 @@ func (s *vaultService) serve(ctx context.Context, run *vaultRun, cfg *config.Set
 	defer func() {
 		if err := v.Close(); err != nil {
 			s.log.Warn("vault: closing vault.db", "err", err)
+		}
+	}()
+	defer func() {
+		run.movedMu.Lock()
+		defer run.movedMu.Unlock()
+		for _, m := range run.movedOpen {
+			if err := m.Close(); err != nil {
+				s.log.Warn("vault: closing the index of moved files", "err", err)
+			}
 		}
 	}()
 	defer func() {
@@ -884,8 +908,18 @@ func (s *vaultService) recordSync(ctx context.Context, v *vault.Vault, rep vault
 	s.mu.Unlock()
 }
 
+// freeSpace is vault.Options.FreeSpace.
+func freeSpace(dir string) (int64, error) {
+	n, err := platform.FreeBytes(dir)
+	return int64(min(n, 1<<62)), err
+}
+
 func (s *vaultService) evict(ctx context.Context, v *vault.Vault) {
 	rep, err := v.Evict(ctx)
+	s.recordEvict(ctx, rep, err)
+}
+
+func (s *vaultService) recordEvict(ctx context.Context, rep vault.EvictReport, err error) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -1035,11 +1069,16 @@ func (s *vaultService) Rebuild() error {
 // fridolin vault get), asked for by the person: the budget does not stop
 // it when allowOverBudget.
 func (s *vaultService) Get(ctx context.Context, rel string, allowOverBudget bool) (string, error) {
-	v, _, err := s.vault()
+	v, run, err := s.vault()
 	if err != nil {
 		return "", err
 	}
-	p, err := v.Get(ctx, rel, vault.GetOptions{AllowOverBudget: allowOverBudget})
+	var p string
+	if m, inside := s.movedFile(ctx, run, nil, "", rel); m != nil {
+		p, err = s.getMoved(ctx, run, m, inside, vault.GetOptions{AllowOverBudget: allowOverBudget})
+	} else {
+		p, err = v.Get(ctx, rel, vault.GetOptions{AllowOverBudget: allowOverBudget})
+	}
 	switch {
 	case errors.Is(err, vault.ErrNotFound):
 		return "", apperr.New(apperr.NotFound, err.Error())

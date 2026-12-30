@@ -34,6 +34,9 @@ type TargetSettings struct {
 	Name    string
 	Enabled bool
 	Exclude []string
+	// Keep are patterns of files that are gone from the folder and stay in
+	// the backup: the vault moved them to the cloud.
+	Keep []string
 }
 
 // BridgeFiles preserves configured manifest order, including a per-file

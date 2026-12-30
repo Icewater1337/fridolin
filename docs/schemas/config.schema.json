@@ -319,6 +319,7 @@
         "enabled": {"type": "boolean", "description": "Watch the disks. Default true."},
         "every_minutes": {"type": "integer", "minimum": 0, "maximum": 1440, "description": "How often it looks. Default 5."},
         "dry_run": {"type": "boolean", "description": "Only say what a cleanup would delete, and delete nothing. Default true."},
+        "move_files": {"type": "boolean", "description": "Let the vault move files nobody used for 60 days from a disk that still lacks room after its cleanup to the cloud, the brain folders' too. Needs the vault and Google Drive. Default false."},
         "low_gb": {"type": "integer", "minimum": 0, "maximum": 1048576, "description": "Below this a disk is low."},
         "tight_gb": {"type": "integer", "minimum": 0, "maximum": 1048576, "description": "Below this it is tight, and the owner is told."},
         "critical_gb": {"type": "integer", "minimum": 0, "maximum": 1048576, "description": "Below this it is critical: programs may fail."}

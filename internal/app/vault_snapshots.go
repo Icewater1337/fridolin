@@ -623,7 +623,7 @@ func (vs *vaultSnapshots) snapshotLocked(ctx context.Context, kind string) {
 	} else {
 		rec.ID, rec.Files, rec.BytesAdded, rec.Bytes = shortID(sum.SnapshotID), sum.TotalFilesProcessed, sum.DataAdded, sum.TotalBytesProcessed
 	}
-	leftOut := vs.s.currentLayout().leftOutBy(excludes)
+	leftOut := vs.s.leftOut(ctx, excludes)
 	var meant bool // the files it has less than the one before are left out
 	if err == nil {
 		var derr error

@@ -165,6 +165,12 @@ func VaultStatusText(data []byte, now time.Time) (string, error) {
 	if r := st.LastEvict; r != nil {
 		line("last eviction: %s, %d files, %s freed%s", ago(r.At, now), r.Evicted, gib(r.FreedBytes), map[bool]string{true: ", still over budget"}[r.OverBudget])
 	}
+	if m := st.Moved; m != nil && m.Files > 0 {
+		line("moved out of the brain folders: %d files, %s, in the cloud alone", m.Files, gib(m.Bytes))
+	}
+	if m := st.Moved; m != nil && m.Last != nil && m.Last.Error != "" {
+		line("  last move %s: %s", ago(m.Last.At, now), m.Last.Error)
+	}
 	if c := st.Second; c != nil && !c.Enabled {
 		line("second copies: none — %s", c.Off)
 	} else if c != nil {

@@ -92,6 +92,18 @@ func FilterLines(excludes []string) string {
 	return sb.String()
 }
 
+// Literal is path as an rclone pattern that matches it alone.
+func Literal(path string) string {
+	var sb strings.Builder
+	for _, r := range path {
+		if strings.ContainsRune(`\*?[]{}`, r) {
+			sb.WriteByte('\\')
+		}
+		sb.WriteRune(r)
+	}
+	return sb.String()
+}
+
 // BrainFilter is the rclone filter file for a brain folder: the secret
 // files first, unless includeSecrets, then the brain's own excludes. rclone
 // stops at the first rule that matches.

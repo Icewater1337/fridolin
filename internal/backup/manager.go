@@ -624,7 +624,7 @@ func (m *Manager) backupBrain(ctx context.Context, br Target, trigger string, fo
 	// another.
 	cfg := m.opts.Settings()
 	filter := filepath.Join(m.dir(), "filters-"+br.ID+".txt")
-	if err := fsx.WriteFileAtomic(filter, []byte(BrainFilter(s.Exclude, cfg.IncludeSecretFiles)), 0o600, false); err != nil {
+	if err := fsx.WriteFileAtomic(filter, []byte(BrainFilter(slices.Concat(s.Exclude, s.Keep), cfg.IncludeSecretFiles)), 0o600, false); err != nil {
 		return fail(err.Error())
 	}
 	base := backupPath(cfg, br.ID)

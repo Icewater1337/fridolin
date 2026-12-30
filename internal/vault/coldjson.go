@@ -128,7 +128,7 @@ func (v *Vault) rewriteColdListings(rows []row) error {
 	var stale []string
 	err := fs.WalkDir(v.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return v.walkError(p, err)
 		}
 		if d.IsDir() && p != "." && IgnoredName(d.Name()) {
 			return fs.SkipDir

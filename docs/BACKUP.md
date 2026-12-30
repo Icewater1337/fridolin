@@ -240,6 +240,10 @@ succeeds again; if the message could not be sent within 30 seconds, the next
 scheduled refusal tries again. A refusal from *Back up now* sends nothing,
 since you are looking at the dashboard.
 
+Files the vault moved to the cloud to make room
+([DISK.md](DISK.md#moving-files-to-the-cloud)) do not count as deleted, and
+`current/` keeps its copies of them.
+
 Look at the folder first. If the deletion was intended, click **Mirror the
 deletion…** next to that brain on the Backup page and confirm. This runs a
 forced backup of that brain (`POST /api/backup/run` with

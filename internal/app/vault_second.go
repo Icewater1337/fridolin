@@ -144,6 +144,7 @@ func (b vaultBackends) secondStore() (cloud.ObjectStore, error) {
 func (s *vaultService) tend(ctx context.Context, run *vaultRun) {
 	tick := time.NewTicker(cmp.Or(s.tick, defaultWaits().vaultTick))
 	defer tick.Stop()
+	s.countMoved(ctx, run, nil)
 	for {
 		s.mu.Lock()
 		second, test := s.status.Second, s.status.LastFetchTest
@@ -175,7 +176,7 @@ func (s *vaultService) copySecond(ctx context.Context, run *vaultRun) {
 	if _, err := run.b.secondStore(); err != nil && secondOff(err) {
 		st.Enabled, st.Off = false, err.Error()
 	} else {
-		rep, err := run.v.CopySecond(ctx)
+		rep, err := run.v.CopySecond(ctx) // the brain folders' files go only with both copies
 		st.Last.Copied, st.Last.Bytes, st.Last.Failed = rep.Copied, rep.Bytes, len(rep.Failed)
 		for _, p := range slices.Sorted(maps.Keys(rep.Failed)) {
 			st.Last.Error = p + ": " + rep.Failed[p]
@@ -203,10 +204,27 @@ func (s *vaultService) copySecond(ctx context.Context, run *vaultRun) {
 // row: a line that broke off once is none of their business.
 func (s *vaultService) fetchTest(ctx context.Context, run *vaultRun) {
 	rep, err := run.v.Verify(ctx, fetchTestFiles, fetchTestBytes)
+	for _, m := range s.movedFolders(ctx, run, nil) {
+		r, merr := m.v.Verify(ctx, fetchTestFiles, fetchTestBytes)
+		rep.Files, rep.Bytes, err = rep.Files+r.Files, rep.Bytes+r.Bytes, errors.Join(err, merr)
+		rep.Mended, rep.Failed = m.addAbs(rep.Mended, r.Mended), m.addAbs(rep.Failed, r.Failed)
+	}
 	if ctx.Err() != nil {
 		return
 	}
 	s.recordFetchTest(rep, err, time.Now().UTC())
+}
+
+// addAbs adds what is said of files of m's folder to all, by their place
+// on disk.
+func (m *movedFolder) addAbs(all, of map[string]string) map[string]string {
+	if all == nil && len(of) > 0 {
+		all = map[string]string{}
+	}
+	for rel, why := range of {
+		all[m.abs(rel)] = why
+	}
+	return all
 }
 
 func (s *vaultService) recordFetchTest(rep vault.VerifyReport, err error, now time.Time) {

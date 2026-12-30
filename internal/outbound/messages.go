@@ -194,6 +194,17 @@ func ColdFilesDamaged(paths []string, why string) string {
 	return msg + "\n\n" + textx.Truncate(why, 300) + "\n\nNothing is deleted, and I could not mend it from another copy. Ask me to look into it."
 }
 
+// FilesMoved tells the owner that files of their brains' folders went to
+// the cloud to make room; note is the list in each folder.
+func FilesMoved(brains []string, files int, size, note string) string {
+	what := fmt.Sprintf("%d files (%s)", files, size)
+	if files == 1 {
+		what = "a file (" + size + ")"
+	}
+	return "☁️ The disk was running out of space, so I moved " + what + " nobody had used for two months to the cloud, from: " + strings.Join(brains, ", ") +
+		".\n\nNothing is lost: each has two encrypted copies. Ask me for a file and I bring it back. \"" + note + "\" in the folder lists them."
+}
+
 // RestoreDrillFailed tells the owner that the monthly test restore of the
 // backups failed, and why.
 func RestoreDrillFailed(why string) string {

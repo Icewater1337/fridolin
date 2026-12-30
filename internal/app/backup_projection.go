@@ -28,14 +28,29 @@ func backupOptions(cfgs *config.Store, env Environment, bm *BrainManager, notify
 	return opts
 }
 
-func newProjectedBackup(cfgs *config.Store, env Environment, bm *BrainManager, notify func(context.Context, *brain.Brain, string) error, superseded func() bool, g *google.Auth) *backup.Manager {
+func newProjectedBackup(cfgs *config.Store, env Environment, bm *BrainManager, notify func(context.Context, *brain.Brain, string) error, v *vaultService, g *google.Auth) *backup.Manager {
 	opts := backupOptions(cfgs, env, bm, notify, g)
-	opts.Superseded = superseded
+	opts.Superseded = v.driveSuperseded
+	targets := opts.Targets
+	opts.Targets = func() []backup.Target { return withoutMoved(v, targets()) }
 	opts.Zone = func() *time.Location { return cfgs.Get().Location() }
 	m := backup.New(opts)
 	// Publication succeeds before the schedule moves; failed saves never reach this callback.
 	cfgs.Subscribe(func(prev, next *config.Settings) { m.SettingsChanged(BackupSettings(prev), BackupSettings(next)) })
 	return m
+}
+
+// withoutMoved is targets, each leaving alone what Drive has of the files
+// the vault moved off the disk.
+func withoutMoved(v *vaultService, targets []backup.Target) []backup.Target {
+	for i, t := range targets {
+		targets[i].Settings = func() backup.TargetSettings {
+			st := t.Settings()
+			st.Keep = v.movedExcludes(context.Background(), t.ID)
+			return st
+		}
+	}
+	return targets
 }
 
 // notifyBackup resolves the selected runtime's current reply destination.

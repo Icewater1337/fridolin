@@ -55,7 +55,7 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 	if _, err := cleanStrict(prefix); err != nil {
 		return rep, err
 	}
-	if own := path.Dir(manifestKey); prefix == own || strings.HasPrefix(prefix, own+"/") || strings.HasPrefix(own, prefix+"/") {
+	if own := path.Dir(ManifestKey); prefix == own || strings.HasPrefix(prefix, own+"/") || strings.HasPrefix(own, prefix+"/") {
 		return rep, fmt.Errorf("vault: %s holds the vault's own manifest", prefix)
 	}
 	v.jobMu.Lock()
@@ -98,7 +98,7 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 		return rep, fmt.Errorf("vault: listing %s in the cold tier: %w", prefix, err)
 	}
 	for _, o := range objects {
-		if named[o.Key] || o.Key == manifestKey || v.onDisk(o.Key) {
+		if named[o.Key] || o.Key == ManifestKey || v.onDisk(o.Key) {
 			continue
 		}
 		if err := v.opts.Store.Delete(ctx, o.Key); err != nil {
@@ -128,7 +128,7 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 	if rep.Forgotten+rep.Orphans > 0 {
 		v.manifestDue = true
 		if err := v.flushManifestLocked(ctx); err != nil {
-			rep.fail(manifestKey, err)
+			rep.fail(ManifestKey, err)
 		}
 	}
 	return rep, nil

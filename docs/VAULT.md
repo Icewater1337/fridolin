@@ -86,6 +86,14 @@ A file sent cold is only in B2. Three things make that safe:
   core's own disk; until there is, it waits, and the Vault page says for
   what. You get a message when it fails.
 
+The unused files that a full disk sends out of the brain folders
+([DISK.md](DISK.md#moving-files-to-the-cloud)) are kept the same way,
+below `.fridolin-vault/brains/<id>/` in both places, each brain's with an
+index of its own, `core/moved/<id>.db`. An index that is gone is made
+again from the cold tier. `vault_get`, `vault_ls` and `vault_search` find
+those of the brain's own folder and of the brains it is granted `files`
+of. They never go without the second copy, also with `vault.single_copy`.
+
 Bringing a file back takes the copy in B2, and the one on Google Drive
 when that is gone, damaged or not reachable. `fridolin vault forget`
 deletes both.

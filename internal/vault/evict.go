@@ -136,7 +136,12 @@ func (v *Vault) reclassify(ctx context.Context) ([]row, error) {
 // is tier both, the hash of the bytes on disk is the hash of the bytes
 // uploaded, and the cold object has their size (with VerifyByDownload, the
 // cold bytes are hashed too).
-func (v *Vault) Evict(ctx context.Context) (EvictReport, error) {
+func (v *Vault) Evict(ctx context.Context) (EvictReport, error) { return v.EvictFor(ctx, 0, 0) }
+
+// EvictFor is Evict for a disk that runs out: when that did not free need
+// bytes, files go too that are active only because they were used recently
+// and nobody used for idle, oldest first, until it did.
+func (v *Vault) EvictFor(ctx context.Context, need int64, idle time.Duration) (EvictReport, error) {
 	v.jobMu.Lock()
 	defer v.jobMu.Unlock()
 	rows, err := v.reclassify(ctx)
@@ -164,54 +169,113 @@ func (v *Vault) Evict(ctx context.Context) (EvictReport, error) {
 		return out
 	}
 	evict := func(r row, reason string) error {
-		if r.Tier != TierBoth {
-			rep.NotUploaded = append(rep.NotUploaded, r.Path)
-			return nil
-		}
-		if len(rep.NoSecond) >= copyFailures {
-			return nil // the next eviction tries again
-		}
-		if err := v.ensureSecond(ctx, r); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if rep.NoSecond == nil {
-				rep.NoSecond = map[string]string{}
-			}
-			rep.NoSecond[r.Path] = err.Error()
-			return nil
-		}
-		if err := v.evictOne(ctx, r, reason); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			rep.fail(r.Path, err)
-			return nil
-		}
-		hot -= r.Size
-		rep.Evicted = append(rep.Evicted, Eviction{Path: r.Path, Size: r.Size, Reason: reason, At: v.now().UTC()})
-		return nil
+		n, err := v.evictSafely(ctx, r, reason, &rep)
+		hot -= n
+		return err
 	}
 	for _, r := range lru(func(r row) bool { return r.Class == ClassColdEligible && r.Tier != TierCold }) {
 		if err := evict(r, r.ClassReason); err != nil {
 			return rep, err
 		}
 	}
-	if rep.TargetBytes > 0 && hot > rep.TargetBytes {
-		for _, r := range lru(func(r row) bool {
-			return r.Class == ClassActive && r.ClassReason == ReasonRecent && r.Tier != TierCold
-		}) {
-			if hot <= rep.TargetBytes {
-				break
-			}
-			if err := evict(r, "budget"); err != nil {
-				return rep, err
-			}
+	unused := ms(v.now().Add(-idle))
+	for _, r := range lru(func(r row) bool {
+		return r.Class == ClassActive && r.ClassReason == ReasonRecent && r.Tier != TierCold
+	}) {
+		switch over := rep.TargetBytes > 0 && hot > rep.TargetBytes; {
+		case over:
+			err = evict(r, "budget")
+		case rep.HotBytesBefore-hot < need && r.LastAccess < unused:
+			err = evict(r, ReasonDisk)
+		}
+		if err != nil {
+			return rep, err
 		}
 	}
 	rep.HotBytesAfter, err = v.HotBytes(ctx)
 	rep.OverBudget = rep.TargetBytes > 0 && rep.HotBytesAfter > rep.TargetBytes
 	return rep, err
+}
+
+// ReasonDisk is why a file went that only a disk running out sent cold.
+const ReasonDisk = "disk"
+
+// EvictPaths sends the files at rels cold, whatever the policy says of
+// them, as Evict does: each only once it is shown to be in the cold tier
+// and in the second store. It uploads first what is not up to date there.
+func (v *Vault) EvictPaths(ctx context.Context, rels []string, reason string) (EvictReport, error) {
+	var rep EvictReport
+	synced, err := v.SyncPaths(ctx, rels)
+	if err != nil {
+		return rep, err
+	}
+	for rel, why := range synced.Failed {
+		rep.fail(rel, errors.New(why))
+	}
+	v.jobMu.Lock()
+	defer v.jobMu.Unlock()
+	if rep.HotBytesBefore, err = v.HotBytes(ctx); err != nil {
+		return rep, err
+	}
+	for _, rel := range rels {
+		r, ok, err := getRow(ctx, v.db, rel)
+		if err != nil {
+			return rep, err
+		}
+		if !ok || r.Tier == TierCold {
+			continue
+		}
+		if _, err := v.evictSafely(ctx, r, reason, &rep); err != nil {
+			return rep, err
+		}
+	}
+	rep.HotBytesAfter, err = v.HotBytes(ctx)
+	return rep, err
+}
+
+// evictSafely sends r cold once its copies are there, notes in rep what
+// came of it, and returns the bytes it freed. The error is for ctx's end
+// alone. The caller holds jobMu.
+func (v *Vault) evictSafely(ctx context.Context, r row, reason string, rep *EvictReport) (int64, error) {
+	if r.Tier != TierBoth {
+		rep.NotUploaded = append(rep.NotUploaded, r.Path)
+		return 0, nil
+	}
+	if len(rep.NoSecond) >= copyFailures {
+		return 0, nil // the next eviction tries again
+	}
+	if err := v.ensureSecond(ctx, r); err != nil {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		if rep.NoSecond == nil {
+			rep.NoSecond = map[string]string{}
+		}
+		rep.NoSecond[r.Path] = err.Error()
+		return 0, nil
+	}
+	if err := v.evictOne(ctx, r, reason); err != nil {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		rep.fail(r.Path, err)
+		return 0, nil
+	}
+	rep.Evicted = append(rep.Evicted, Eviction{Path: r.Path, Size: r.Size, Reason: reason, At: v.now().UTC()})
+	return r.Size, nil
+}
+
+// ColdFiles lists the files that are only in the cold tier, by path.
+func (v *Vault) ColdFiles(ctx context.Context) ([]Entry, error) {
+	rows, err := queryRows(ctx, v.db, `WHERE tier = 'cold' ORDER BY path`)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.entry())
+	}
+	return out, nil
 }
 
 // evictTemp marks the name a file is moved to while its eviction checks
@@ -338,25 +402,32 @@ func (v *Vault) EvictionLog(ctx context.Context, limit int) ([]Eviction, error) 
 // and removes downloads an interrupted hydration left.
 func (v *Vault) recoverEvictions() error {
 	var aside, partial []string
-	err := fs.WalkDir(v.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if p != "." && (d.Name() == ".fridolin-vault") {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		name := d.Name()
+	note := func(p, name string) {
 		switch {
 		case strings.Contains(name, ".vault-"+evictTemp+"-") && strings.HasSuffix(name, ".tmp"):
-			aside = append(aside, filepath.ToSlash(p))
+			aside = append(aside, p)
 		case strings.Contains(name, ".vault-"+hydrateTemp+"-") && strings.HasSuffix(name, ".tmp"):
-			partial = append(partial, filepath.ToSlash(p))
+			partial = append(partial, p)
 		}
-		return nil
-	})
+	}
+	var err error
+	if v.opts.OnDemand {
+		err = v.besideRows(note)
+	} else {
+		err = fs.WalkDir(v.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if p != "." && (d.Name() == ".fridolin-vault") {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			note(filepath.ToSlash(p), d.Name())
+			return nil
+		})
+	}
 	if err != nil {
 		return err
 	}
@@ -387,6 +458,37 @@ func (v *Vault) recoverEvictions() error {
 			return err
 		}
 		v.log.Info("vault: put back a file an interrupted eviction set aside", "path", orig)
+	}
+	return nil
+}
+
+// besideRows calls note for each file in the folders of the files the index
+// knows. Those of an OnDemand vault are few, in a folder that may hold
+// anything, so nothing else of it is looked at.
+func (v *Vault) besideRows(note func(p, name string)) error {
+	rows, err := queryRows(context.Background(), v.db, ``)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, r := range rows {
+		dir := dirOf(r.Path)
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		entries, err := fs.ReadDir(v.root.FS(), path.Join(".", dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				note(path.Join(dir, e.Name()), e.Name())
+			}
+		}
 	}
 	return nil
 }

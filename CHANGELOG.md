@@ -10,6 +10,17 @@ for compatibility.
 
 ### Added
 
+- **A full disk can send unused files to the cloud.** When a disk still
+  lacks room after its cleanup, Fridolin can move documents, pictures,
+  recordings and archives in the brain folders that nobody used for 60
+  days to the encrypted cloud store, the longest unused first and only
+  until there is room. Each file leaves only with two copies, in Backblaze
+  B2 and on Google Drive. `Files in the cloud.md` in the folder lists them;
+  ask for one, or run `fridolin vault get` with its path, and it is back in
+  its place. **Off by default**: `disk.move_files: true` turns it on, and
+  **Check what could go** then lists what would qualify. See docs/DISK.md,
+  "Moving files to the cloud".
+
 - **Files that are only in the cloud are safer.** Before a file leaves the
   disk for Backblaze B2, the vault now also puts an encrypted copy on
   Google Drive; files that already left get theirs in the background. Each

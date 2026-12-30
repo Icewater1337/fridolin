@@ -116,7 +116,7 @@ func (d *diskService) cleanUp(ctx context.Context, now time.Time, due []disk.Vol
 func cleanLines(c *disk.Cleanup) []string {
 	var out []string
 	for _, it := range c.Items {
-		if it.Bytes > 0 && it.Error == "" {
+		if it.Bytes > 0 && it.Error == "" && !it.Cloud {
 			out = append(out, it.What+", "+disk.Size(it.Bytes))
 		}
 	}
@@ -137,6 +137,7 @@ func (d *diskService) sweep(ctx context.Context, now time.Time, vols []disk.Volu
 			return dry
 		}
 		c := d.clean(ctx, now, v, nodeproto.DiskCleanParams{All: all(v), DryRun: dry})
+		d.moveFiles(ctx, now, v, c, dry)
 		done[v.ID] = c
 		if v.Node != "" {
 			free[v.Node] = c.Free

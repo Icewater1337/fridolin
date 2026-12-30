@@ -50,7 +50,7 @@ func (b *App) registerVaultTools(r *tools.Set[mcpCaller]) {
 	r.Register(mcp.Entry[mcpCaller]{
 		Name: "vault_ls", Available: available,
 		Describe: func(c mcpCaller) mcp.Tool {
-			return mcp.Tool{Description: "List a folder of the vault: its files, on disk (tier hot or both) or only in the encrypted cold tier (tier cold), and its subfolders. Paths are relative to the vault, such as " + b.vaultExample(c) + "; leave path empty to see the folders you may use.",
+			return mcp.Tool{Description: "List a folder of the vault: its files, on disk (tier hot or both) or only in the encrypted cold tier (tier cold), and its subfolders. Paths are relative to the vault, such as " + b.vaultExample(c) + "; leave path empty to see the folders you may use. An absolute path in your own folder lists its files that are in the cloud alone.",
 				InputSchema: tools.Schema(map[string]any{"path": tools.Str("The folder, relative to the vault; empty for the top.")})}
 		},
 		Call: b.callVaultLs,
@@ -60,7 +60,7 @@ func (b *App) registerVaultTools(r *tools.Set[mcpCaller]) {
 		Describe: func(c mcpCaller) mcp.Tool {
 			return mcp.Tool{Description: "Bring a vault file back from the cold tier (when it is cold) and get a path you can read it at. A file that would take the hot tier over its budget is refused: ask the person first, then call again with allow_over_budget.",
 				InputSchema: tools.Schema(map[string]any{
-					"path":              tools.Str("The file's vault path, as vault_ls or vault_search show it, or its absolute path (a message's file, or a .cold.json's folder plus the name)."),
+					"path":              tools.Str("The file's vault path, as vault_ls or vault_search show it, its absolute path (a message's file, or a .cold.json's folder plus the name), or, for a file of your own folder that is in the cloud, its path there."),
 					"allow_over_budget": map[string]any{"type": "boolean", "description": "Only after the person agreed: bring the file back even though the hot tier goes over its budget."},
 				}, "path")}
 		},
@@ -104,6 +104,12 @@ func (b *App) vaultRel(p string) string {
 	return strings.Trim(p, "/")
 }
 
+// movedScope are the brains whose moved files (moved_files.go) the caller
+// may have: its own and those it is granted files of.
+func movedScope(c mcpCaller) []string {
+	return append([]string{c.run.Brain}, c.Granted(manifest.GrantFiles)...)
+}
+
 // vaultExample is one of the caller's own vault folders, for descriptions.
 func (b *App) vaultExample(c mcpCaller) string {
 	if b.vault == nil {
@@ -141,7 +147,10 @@ func (b *App) callVaultLs(ctx context.Context, c mcpCaller, raw json.RawMessage)
 	if err != nil {
 		return vaultToolError(err), nil
 	}
-	entries, err := sc.Ls(ctx, b.vaultRel(args.Path))
+	entries, err := b.movedLs(ctx, c, args.Path)
+	if err == nil && len(entries) == 0 {
+		entries, err = sc.Ls(ctx, b.vaultRel(args.Path))
+	}
 	if err != nil {
 		return vaultToolError(err), nil
 	}
@@ -149,6 +158,25 @@ func (b *App) callVaultLs(ctx context.Context, c mcpCaller, raw json.RawMessage)
 		entries = []vault.Entry{}
 	}
 	return jsonResult(map[string]any{"path": args.Path, "entries": entries}), nil
+}
+
+// movedLs lists what of the folder at the absolute path p is in the cloud
+// alone, when it lies in a brain's folder.
+func (b *App) movedLs(ctx context.Context, c mcpCaller, p string) ([]vault.Entry, error) {
+	_, run, err := b.vault.vault()
+	if err != nil || !filepath.IsAbs(p) {
+		return nil, err
+	}
+	return b.vault.movedIn(ctx, run, movedScope(c), func(m *movedFolder) ([]vault.Entry, error) {
+		rel, ok := m.rel("", p)
+		if !ok {
+			return nil, nil
+		}
+		if rel == "." {
+			rel = ""
+		}
+		return m.v.Ls(ctx, rel)
+	})
 }
 
 func (b *App) callVaultGet(ctx context.Context, c mcpCaller, raw json.RawMessage) (*mcp.CallResult, error) {
@@ -163,8 +191,20 @@ func (b *App) callVaultGet(ctx context.Context, c mcpCaller, raw json.RawMessage
 	if err != nil {
 		return vaultToolError(err), nil
 	}
+	_, run, err := b.vault.vault()
+	if err != nil {
+		return vaultToolError(err), nil
+	}
+	opts := vault.GetOptions{AllowOverBudget: args.AllowOverBudget}
 	rel := b.vaultRel(args.Path)
-	abs, err := sc.Get(ctx, rel, vault.GetOptions{AllowOverBudget: args.AllowOverBudget})
+	m, inside := b.vault.movedFile(ctx, run, movedScope(c), c.run.Brain, args.Path)
+	var abs string
+	if m != nil {
+		rel = inside
+		abs, err = b.vault.getMoved(ctx, run, m, rel, opts)
+	} else {
+		abs, err = sc.Get(ctx, rel, opts)
+	}
 	if err != nil {
 		return vaultToolError(err), nil
 	}
@@ -175,6 +215,10 @@ func (b *App) callVaultGet(ctx context.Context, c mcpCaller, raw json.RawMessage
 		if readable, err = readableCopy(b.cfgs.Boot().DataDir, c.run.Brain, rel, abs); err != nil {
 			return vaultToolError(err), nil
 		}
+	}
+	if m != nil {
+		e, _ := m.v.Stat(ctx, rel)
+		return jsonResult(map[string]any{"path": readable, "back_at": abs, "size": e.Size}), nil
 	}
 	e, _ := sc.Stat(ctx, rel)
 	return jsonResult(map[string]any{"path": readable, "vault_path": rel, "size": e.Size}), nil
@@ -266,9 +310,17 @@ func (b *App) callVaultSearch(ctx context.Context, c mcpCaller, raw json.RawMess
 	if err != nil {
 		return vaultToolError(err), nil
 	}
-	found, err := sc.Search(ctx, args.Query, min(max(args.Limit, 0), 200))
+	limit := min(max(args.Limit, 0), 200)
+	found, err := sc.Search(ctx, args.Query, limit)
 	if err != nil {
 		return vaultToolError(err), nil
+	}
+	if _, run, err := b.vault.vault(); err == nil {
+		moved, err := b.vault.movedIn(ctx, run, movedScope(c), func(m *movedFolder) ([]vault.Entry, error) { return m.v.Search(ctx, args.Query, limit) })
+		if err != nil {
+			return vaultToolError(err), nil
+		}
+		found = append(found, moved...)
 	}
 	if found == nil {
 		found = []vault.Entry{}

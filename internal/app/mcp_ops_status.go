@@ -151,6 +151,8 @@ type opsVault struct {
 	// last restore drill.
 	FetchTest *opsEvent `json:"fetch_test,omitempty"`
 	Drill     *opsEvent `json:"restore_drill,omitempty"`
+	// Moved are the brain folders' files that are in the cloud alone.
+	Moved *movedStatus `json:"moved,omitempty"`
 }
 
 // opsEvent is when something last happened, and its error.
@@ -415,6 +417,7 @@ func opsVaultOf(vs vaultStatus) opsVault {
 		running := l.Running
 		out.Litestream = &opsEvent{At: l.At.UTC(), Running: &running, Error: orDefault(l.LastError, l.LastProblem)}
 	}
+	out.Moved = vs.Moved
 	if t := vs.LastFetchTest; t != nil {
 		out.FetchTest = &opsEvent{At: t.At.UTC(), Error: t.Error}
 		if n := len(t.Failed); n > 0 {

@@ -473,11 +473,11 @@ func (v *Vault) writeManifest(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return v.opts.Store.Put(ctx, manifestKey, bytes.NewReader(data))
+	return v.opts.Store.Put(ctx, ManifestKey, bytes.NewReader(data))
 }
 
 func (v *Vault) readManifest(ctx context.Context) (map[string]manifestEntry, error) {
-	rc, err := v.opts.Store.Get(ctx, manifestKey)
+	rc, err := v.opts.Store.Get(ctx, ManifestKey)
 	if err != nil {
 		return nil, err
 	}
