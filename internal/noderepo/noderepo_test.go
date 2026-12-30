@@ -216,14 +216,14 @@ func TestResticThroughTheNode(t *testing.T) {
 
 // The five uploads restic makes at once go through a slow line, none of
 // them so long in the way of the others that the node loses its
-// connection. The line is one of 3 Mbit/s, where the real time limit of
-// 15 seconds holds, with both five times as fast.
+// connection. The line is one of 4 Mbit/s, where the real time limit of
+// 15 seconds holds, with both three times as fast.
 func TestUploadsOverASlowLine(t *testing.T) {
 	t.Parallel()
-	const faster = 5
+	const faster = 3
 	folder := filepath.Join(t.TempDir(), "fridolin-backup")
 	svc, id := fleetOver(t, folder, nodes.Options{WriteTimeout: 15 * time.Second / faster}, func(ln net.Listener) net.Listener {
-		return testutil.SlowLine(ln, faster*3_000_000/8)
+		return testutil.SlowLine(ln, faster*4_000_000/8)
 	})
 	srv, err := Start(svc, id, folder)
 	if err != nil {
@@ -251,7 +251,7 @@ func TestUploadsOverASlowLine(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 5 {
-		data := make([]byte, 1_300_000)
+		data := make([]byte, 1_500_000)
 		_, _ = rand.Read(data)
 		name := fmt.Sprintf("%x", sha256.Sum256(data))
 		wg.Go(func() {

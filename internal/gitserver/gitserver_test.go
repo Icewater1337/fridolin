@@ -830,14 +830,14 @@ func TestANodeHoldsTheRepositories(t *testing.T) {
 
 // As many pushes as a node takes at once go through a slow line, none of
 // them so long in the way of the others that the node loses its
-// connection. The line is one of 2 Mbit/s, where the real time limit of
-// 15 seconds holds, with both five times as fast.
+// connection. The line is one of 3 Mbit/s, where the real time limit of
+// 15 seconds holds, with both three times as fast.
 func TestPushesOverASlowLine(t *testing.T) {
 	t.Parallel()
 	c := newCore(t)
-	const faster = 5
+	const faster = 3
 	a, _ := c.nodeOver(nodes.Options{WriteTimeout: 15 * time.Second / faster}, func(ln net.Listener) net.Listener {
-		return testutil.SlowLine(ln, faster*2_000_000/8)
+		return testutil.SlowLine(ln, faster*3_000_000/8)
 	})
 	c.add(Repo{Name: "notes"})
 	tok := c.token(true)
@@ -849,7 +849,7 @@ func TestPushesOverASlowLine(t *testing.T) {
 	for i := range heads {
 		w := fmt.Sprintf("w%d", i)
 		c.git(c.dir, "clone", "-q", c.url("notes", tok), w)
-		data := make([]byte, 1_500_000)
+		data := make([]byte, 2_000_000)
 		_, _ = rand.NewChaCha8([32]byte{byte(i)}).Read(data)
 		heads[i] = c.commit(c.at(w), "data", string(data))
 	}

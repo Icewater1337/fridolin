@@ -27,8 +27,11 @@ func (l slowLine) Accept() (net.Conn, error) {
 type slowConn struct {
 	net.Conn
 	perSecond int
+	// free is when the line has carried what was written.
+	free time.Time
 }
 
+// Write is called by one goroutine at a time, as the websocket does.
 func (c *slowConn) Write(p []byte) (int, error) {
 	n := 0
 	for len(p) > 0 {
@@ -37,7 +40,14 @@ func (c *slowConn) Write(p []byte) (int, error) {
 		if err != nil {
 			return n, err
 		}
-		time.Sleep(time.Duration(k) * time.Second / time.Duration(c.perSecond))
+		// A sleep that took too long, as on a busy machine, shortens the
+		// next ones, or the line would be slower than it says. A line that
+		// was idle does not catch up.
+		if now := time.Now(); now.Sub(c.free) > 200*time.Millisecond {
+			c.free = now
+		}
+		c.free = c.free.Add(time.Duration(k) * time.Second / time.Duration(c.perSecond))
+		time.Sleep(time.Until(c.free))
 	}
 	return n, nil
 }
