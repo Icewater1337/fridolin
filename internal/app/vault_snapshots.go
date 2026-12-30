@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Icewater1337/fridolin/internal/backup"
 	"github.com/Icewater1337/fridolin/internal/cloud"
 	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/fsx"
@@ -117,8 +118,9 @@ func holdPruning(hold *deletionHold, base, rec *snapshotRecord) *deletionHold {
 // that went with each snapshot in Lost, the last snapshot of its kind
 // lacks no more than the guard lets go. It looks for those files at their
 // paths: a count alone could come back with other files, and what else
-// went since, such as old logs, is none of the hold's.
-func (t takenSnapshots) filesBack(ctx context.Context, repo *snapshot.Restic, hold *deletionHold, charge func(op string)) (bool, error) {
+// went since, such as old logs, is none of the hold's. Nor are the files
+// that leftOut names, which no snapshot takes any more.
+func (t takenSnapshots) filesBack(ctx context.Context, repo *snapshot.Restic, hold *deletionHold, leftOut func(file string) bool, charge func(op string)) (bool, error) {
 	for _, l := range hold.Lost {
 		last := t.TakenHourly
 		if l.Kind == snapshotNightly {
@@ -127,17 +129,22 @@ func (t takenSnapshots) filesBack(ctx context.Context, repo *snapshot.Restic, ho
 		if last == nil || last.ID == l.Next {
 			return false, nil
 		}
-		went, err := repo.FilesGone(ctx, l.Snapshot, l.Next)
+		went, _, err := repo.FilesGone(ctx, l.Snapshot, l.Next)
 		charge("diff")
 		if err != nil {
 			return false, err
 		}
-		missing, err := repo.FilesGone(ctx, l.Snapshot, last.ID)
+		missing, _, err := repo.FilesGone(ctx, l.Snapshot, last.ID)
 		charge("diff")
 		if err != nil {
 			return false, err
 		}
-		if snapshot.MassDeletion(l.Files, l.Files-inBoth(went, missing)) {
+		all := len(went)
+		went = slices.DeleteFunc(went, leftOut)
+		// The snapshot as it would be without what is left out now. Its
+		// count has no links, went does.
+		files := max(l.Files-(all-len(went)), len(went))
+		if snapshot.MassDeletion(files, files-inBoth(went, missing)) {
 			return false, nil
 		}
 	}
@@ -186,6 +193,42 @@ func (t *takenSnapshots) massDeletion(kind string, prev, rec *snapshotRecord) *s
 		return base
 	}
 	return nil
+}
+
+// onlyLeftOut reports whether rec, a snapshot of kind that was just taken,
+// has so many files less than the one before only because it was told to
+// leave them out (leftOut): those are not deleted, and the guard compares
+// the two as if the one before had left them out as well. Without any such
+// file it is false whenever massDeletion finds a loss.
+func (t takenSnapshots) onlyLeftOut(ctx context.Context, repo *snapshot.Restic, kind string, rec *snapshotRecord, leftOut func(file string) bool, charge func(op string)) (bool, error) {
+	base := t.massDeletion(kind, nil, rec) // t is a copy
+	if base == nil {
+		return false, nil
+	}
+	gone, added, err := repo.FilesGone(ctx, base.ID, rec.ID)
+	charge("diff")
+	if err != nil {
+		return false, err
+	}
+	all := len(gone)
+	gone = slices.DeleteFunc(gone, leftOut)
+	// By the counts, which have no links, and by the paths, among which a
+	// file that became a link is not: whichever finds more.
+	lost := max(base.Files-rec.Files-(all-len(gone)), len(gone)-added)
+	return !snapshot.MassDeletion(rec.Files+lost, rec.Files), nil
+}
+
+// leftOutBy returns what reports whether a snapshot taken with excludes
+// left out file on purpose. A whole brain folder left out is not that: it
+// stays out as well when its brain.json cannot be read or an exclude
+// cannot be translated, and the snapshots that still have it are then all
+// there is.
+func (l vaultLayout) leftOutBy(excludes []string) func(file string) bool {
+	whole := map[string]bool{}
+	for dir := range l.backups {
+		whole[backup.ResticPath(dir)] = true
+	}
+	return backup.ResticExcluded(slices.DeleteFunc(slices.Clone(excludes), func(x string) bool { return whole[x] }))
 }
 
 type driveStatus struct {
@@ -573,6 +616,14 @@ func (vs *vaultSnapshots) snapshotLocked(ctx context.Context, kind string) {
 	} else {
 		rec.ID, rec.Files, rec.BytesAdded = shortID(sum.SnapshotID), sum.TotalFilesProcessed, sum.DataAdded
 	}
+	leftOut := vs.s.currentLayout().leftOutBy(excludes)
+	var meant bool // the files it has less than the one before are left out
+	if err == nil {
+		var derr error
+		if meant, derr = vs.state().onlyLeftOut(ctx, vs.restic(), kind, rec, leftOut, vs.charge); derr != nil && ctx.Err() == nil {
+			vs.s.log.Warn("vault: comparing a snapshot that has far fewer files with the one before failed; the files count as deleted", "kind", kind, "err", derr)
+		}
+	}
 	var prev *snapshotRecord
 	var held *deletionHold // a hold that starts now
 	vs.update(func(st *snapshotsStatus) {
@@ -587,7 +638,13 @@ func (vs *vaultSnapshots) snapshotLocked(ctx context.Context, kind string) {
 		// holds pruning until they are back or the person says the
 		// deletion was meant.
 		if err == nil {
-			if base := st.massDeletion(kind, prev, rec); base != nil {
+			base := st.massDeletion(kind, prev, rec)
+			switch {
+			case base == nil:
+			case meant:
+				vs.s.log.Info("vault: a snapshot has far fewer files than the one before because they are left out of the backups now; pruning goes on",
+					"kind", kind, "files", rec.Files, "before", base.Files)
+			default:
 				if st.DeletionHold == nil {
 					held = holdPruning(nil, base, rec)
 					st.DeletionHold = held
@@ -609,7 +666,7 @@ func (vs *vaultSnapshots) snapshotLocked(ctx context.Context, kind string) {
 		return
 	}
 	if st := vs.state(); st.DeletionHold != nil {
-		back, err := st.filesBack(ctx, vs.restic(), st.DeletionHold, vs.charge)
+		back, err := st.filesBack(ctx, vs.restic(), st.DeletionHold, leftOut, vs.charge)
 		if err != nil && ctx.Err() == nil {
 			vs.s.log.Warn("vault: comparing the snapshots of a deletion hold failed", "err", err)
 		}

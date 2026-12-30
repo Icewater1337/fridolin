@@ -100,11 +100,38 @@ func Excluded(rel string, patterns []string) bool {
 	}
 	segs := strings.Split(rel, "/")
 	for _, p := range patterns {
-		ps := strings.Split(p, "/")
-		for n := 1; n <= len(segs); n++ {
-			if matchSegments(ps, segs[:n]) {
-				return true
-			}
+		if matchAbove(strings.Split(p, "/"), segs) {
+			return true
+		}
+	}
+	return false
+}
+
+// ResticExcluded returns what reports whether restic leaves out file, an
+// absolute path as its snapshots have it, by excludes, its --exclude
+// values: absolute ones (ResticExcludes, ResticPath) and those that match
+// at any depth ("*.lock").
+func ResticExcluded(excludes []string) func(file string) bool {
+	pats := make([][]string, 0, len(excludes))
+	for _, x := range excludes {
+		x = filepath.ToSlash(x)
+		if !strings.HasPrefix(x, "/") {
+			x = "**/" + x
+		}
+		pats = append(pats, strings.Split(strings.Trim(x, "/"), "/"))
+	}
+	return func(file string) bool {
+		segs := strings.Split(strings.Trim(file, "/"), "/")
+		return slices.ContainsFunc(pats, func(p []string) bool { return matchAbove(p, segs) })
+	}
+}
+
+// matchAbove reports whether pattern pat matches the path segs or a folder
+// above it.
+func matchAbove(pat, segs []string) bool {
+	for n := 1; n <= len(segs); n++ {
+		if matchSegments(pat, segs[:n]) {
+			return true
 		}
 	}
 	return false

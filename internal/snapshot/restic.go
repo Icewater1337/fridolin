@@ -461,16 +461,16 @@ func (r *Restic) Copy(ctx context.Context, from *Restic) error {
 }
 
 // FilesGone lists the files of snapshot from that snapshot to does not have
-// at their path. One that moved is listed, one that changed is not.
-func (r *Restic) FilesGone(ctx context.Context, from, to string) ([]string, error) {
+// at their path, and counts those only to has. One that moved is in both,
+// one that changed in neither.
+func (r *Restic) FilesGone(ctx context.Context, from, to string) (gone []string, added int, err error) {
 	for _, id := range []string{from, to} {
 		if id == "" || strings.HasPrefix(id, "-") {
-			return nil, fmt.Errorf("snapshot: invalid snapshot id %q", id)
+			return nil, 0, fmt.Errorf("snapshot: invalid snapshot id %q", id)
 		}
 	}
-	var gone []string
 	var done bool
-	_, err := r.exec(ctx, r.newRun("diff", "--json", from, to), func(line []byte) {
+	_, err = r.exec(ctx, r.newRun("diff", "--json", from, to), func(line []byte) {
 		var msg struct {
 			MessageType string `json:"message_type"`
 			Path        string `json:"path"`
@@ -481,9 +481,14 @@ func (r *Restic) FilesGone(ctx context.Context, from, to string) ([]string, erro
 		}
 		switch msg.MessageType {
 		case "change":
-			// A folder's path ends in a slash.
-			if msg.Modifier == "-" && !strings.HasSuffix(msg.Path, "/") {
+			if strings.HasSuffix(msg.Path, "/") {
+				return // a folder
+			}
+			switch msg.Modifier {
+			case "-":
 				gone = append(gone, msg.Path)
+			case "+":
+				added++
 			}
 		case "statistics": // the last line
 			done = true
@@ -493,9 +498,9 @@ func (r *Restic) FilesGone(ctx context.Context, from, to string) ([]string, erro
 		err = errors.New("snapshot: restic diff ended without its statistics")
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return gone, nil
+	return gone, added, nil
 }
 
 // Lock is one lock in a restic repository: which restic run on which

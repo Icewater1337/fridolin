@@ -508,6 +508,15 @@ func (r *targetRun) snapshot(ctx context.Context, kind string) {
 	} else {
 		rec.ID, rec.Files, rec.BytesAdded = shortID(sum.SnapshotID), sum.TotalFilesProcessed, sum.DataAdded
 	}
+	leftOut := r.t.vault.currentLayout().leftOutBy(excludes)
+	free := func(string) {} // a node's transactions cost nothing
+	var meant bool          // the files it has less than the one before are left out
+	if err == nil {
+		var derr error
+		if meant, derr = r.t.state(name).onlyLeftOut(ctx, r.restic, kind, rec, leftOut, free); derr != nil && ctx.Err() == nil {
+			r.t.log.Warn("vault: comparing a node target's snapshot that has far fewer files with the one before failed; the files count as deleted", "target", name, "kind", kind, "err", derr)
+		}
+	}
 	var hold, held *deletionHold // the hold, and one that starts now
 	var taken takenSnapshots
 	r.t.update(name, func(st *targetStatus) {
@@ -519,7 +528,13 @@ func (r *targetRun) snapshot(ctx context.Context, kind string) {
 		}
 		st.Last = rec
 		if err == nil {
-			if base := st.massDeletion(kind, prev, rec); base != nil {
+			base := st.massDeletion(kind, prev, rec)
+			switch {
+			case base == nil:
+			case meant:
+				r.t.log.Info("vault: a snapshot to a node target has far fewer files than the one before because they are left out of it now; pruning goes on",
+					"target", name, "files", rec.Files, "before", base.Files)
+			default:
 				if st.DeletionHold == nil {
 					held = holdPruning(nil, base, rec)
 					st.DeletionHold = held
@@ -542,7 +557,7 @@ func (r *targetRun) snapshot(ctx context.Context, kind string) {
 		return
 	}
 	if hold != nil {
-		back, err := taken.filesBack(ctx, r.restic, hold, func(string) {})
+		back, err := taken.filesBack(ctx, r.restic, hold, leftOut, free)
 		if err != nil && ctx.Err() == nil {
 			r.t.log.Warn("vault: comparing the snapshots of a node target's deletion hold failed", "target", name, "err", err)
 		}

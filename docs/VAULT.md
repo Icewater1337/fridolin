@@ -145,11 +145,10 @@ first snapshot that leaves it out, the Vault status lists it under
 `skipped_brains`, and `fridolin doctor` warns (`vault-brain-backup`)
 until it is fixed.
 
-Leaving out a folder that was in the snapshots before makes the next
-snapshot lose those files, which may set off the mass-deletion guard
-(below); allow the pruning once the change was meant. The snapshots taken
-before keep the files until they are pruned or deleted by hand (`restic
-forget <id> && restic prune`).
+A folder that was in the snapshots before can be left out at any time: its
+files do not count as deleted for the mass-deletion guard (below). The
+snapshots taken before keep them until they are pruned or deleted by hand
+(`restic forget <id> && restic prune`).
 
 The mass-deletion guard of the Drive backup carries over: a snapshot that
 lost more of the files of the one before than the Drive backup lets go (more
@@ -160,8 +159,16 @@ hold, and *Allow pruning…* there lifts it. It also lifts by itself once the
 files are back: before each nightly prune the last snapshot is compared
 (`restic diff`) with the one whose files went, and pruning goes on when it
 has those files again at their paths, less no more than the guard lets go.
-Other files in their place do not count, nor does what else went since. A
-hold from before the bridge kept those snapshots waits for *Allow
+Other files in their place do not count, nor does what else went since.
+
+Files that are left out now do not count as deleted: when a snapshot has
+far fewer files than the one before, the two are compared (`restic diff`),
+and what its excludes name is set aside first, whether or not it is still
+on the disk. A hold does not wait for such files either. A whole brain
+folder that stays out does count (its backup switched off, its `brain.json`
+unreadable, an exclude that cannot be translated), since that is also what
+a mistake looks like. When the comparison fails, all of them count. A hold
+from before the bridge kept those snapshots waits for *Allow
 pruning…*.
 
 Litestream replicates `bridge.db` and `vault.db` to
