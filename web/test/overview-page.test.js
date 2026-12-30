@@ -79,7 +79,7 @@ test('the disk card lists the disks, the fullest first', async (t) => {
         { id: 'core:data', name: 'The core\u2019s data disk', core: true, total: 453 * gb, free: 377 * gb, limits, level: 'ok' },
         {
           id: 'node:a', name: 'mac-mini', node: 'a', core: true, total: 460 * gb, free: 15 * gb, limits, level: 'tight',
-          cleaned: { at: '2026-12-30T09:59:00Z', all: true, dry_run: true, items: [{ what: 'npm\u2019s cache', bytes: 2 * gb }] },
+          cleaned: { at: '2026-12-30T09:59:00Z', all: true, dry_run: true, items: [{ what: 'npm\u2019s cache', bytes: 2 * gb }, { what: '3 files of brain main', bytes: gb, cloud: true }] },
         },
       ],
     },
@@ -88,7 +88,7 @@ test('the disk card lists the disks, the fullest first', async (t) => {
   assert.ok(text.includes('Disk space'), text);
   assert.ok(text.includes('Tight'), text);
   assert.ok(text.indexOf('mac-mini') < text.indexOf('data disk'), text);
-  assert.ok(text.includes('would delete 2.0 GB'), text);
+  assert.ok(text.includes('would delete 2.0 GB, would move 1.0 GB to the cloud'), text);
   assert.ok(text.includes('npm\u2019s cache'), text);
 });
 

@@ -65,6 +65,8 @@ func catalogue() []struct{ name, text string } {
 		{"pruningHeld(node target)", outboundmsg.PruningHeld("nas", 900, 4)},
 		{"coldFilesDamaged(one)", outboundmsg.ColdFilesDamaged([]string{"media/main/talk.m4a"}, "vault: media/main/talk.m4a: cold copy has sha256 0a1b, want 2c3d")},
 		{"coldFilesDamaged(many)", outboundmsg.ColdFilesDamaged([]string{"a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf", "f.pdf", "g.pdf"}, "the second copy: cloud: object not found")},
+		{"filesMoved(one)", outboundmsg.FilesMoved([]string{"notes"}, 1, "120 MB", "Files in the cloud.md")},
+		{"filesMoved(many)", outboundmsg.FilesMoved([]string{"notes", "work"}, 73, "182 MB", "Files in the cloud.md")},
 		{"restoreDrillFailed", outboundmsg.RestoreDrillFailed("database copy bridge.db: database disk image is malformed")},
 		{"brainNotBackedUp", outboundmsg.BrainNotBackedUp("notes", "its brain.json cannot be read: /Users/you/notes/brain.json: unexpected end of JSON input")},
 		{"backupRefusedAlert", outboundmsg.BackupRefusedAlert("Notes", "it would delete 12 of 40 files")},

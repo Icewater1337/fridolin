@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -27,6 +28,10 @@ type FilesAPI struct {
 	Wiki  *wiki.Manager
 	// Nodes reads node roots; nil where there are no nodes.
 	Nodes NodeFiles
+	// Moved lists the files of root that lie in the cloud alone, and
+	// BringBack puts the one at rel back in its place; nil for none.
+	Moved     func(ctx context.Context, root files.Root) []files.Hit
+	BringBack func(ctx context.Context, root files.Root, rel string) error
 	// Audit records a view.
 	Audit func(FileAudit)
 	// Tickets open the dashboard's /files/raw (files_ticket.go).
@@ -363,6 +368,14 @@ func (a *FilesAPI) list(w http.ResponseWriter, r *http.Request, s files.Scope) {
 		entries, err = a.nodeList(r.Context(), root, rel, s)
 	} else {
 		entries, truncated, err = root.List(rel, s)
+		if err == nil {
+			for _, m := range a.moved(r.Context(), root, s) {
+				if dir := path.Dir(m.Path); dir == rel || dir == "." && rel == "" {
+					entries = append(entries, m.Entry)
+				}
+			}
+			files.SortEntries(entries)
+		}
 	}
 	if siteReader(s) {
 		a.audit(s, root, "list", rel, err)
@@ -403,7 +416,22 @@ func (a *FilesAPI) search(w http.ResponseWriter, r *http.Request, s files.Scope)
 		writeFilesErr(w, err)
 		return
 	}
+	if below, err := files.Clean(q.Get("path")); err == nil {
+		for _, m := range a.moved(r.Context(), root, s) {
+			if (below == "" || strings.HasPrefix(m.Path, below+"/")) && strings.Contains(strings.ToLower(m.Name), strings.ToLower(strings.TrimSpace(q.Get("q")))) {
+				hits = append(hits, m)
+			}
+		}
+	}
 	WriteJSON(w, http.StatusOK, FilesSearchResponse{Hits: hits, Truncated: truncated})
+}
+
+// moved are the files of root in the cloud alone that s may see.
+func (a *FilesAPI) moved(ctx context.Context, root files.Root, s files.Scope) []files.Hit {
+	if a.Moved == nil {
+		return nil
+	}
+	return slices.DeleteFunc(a.Moved(ctx, root), func(h files.Hit) bool { return root.Hidden(h.Path, s) })
 }
 
 // opened is a file, from this machine or a node.
@@ -426,6 +454,12 @@ func (a *FilesAPI) open(ctx context.Context, root files.Root, rel string, s file
 	}
 	if root.Kind != files.KindNode {
 		f, fi, err := root.Open(rel, s)
+		if errors.Is(err, fs.ErrNotExist) && a.BringBack != nil && !root.Hidden(rel, s) {
+			if err := a.BringBack(ctx, root, rel); err != nil {
+				return nil, err
+			}
+			f, fi, err = root.Open(rel, s)
+		}
 		if err != nil {
 			return nil, err
 		}

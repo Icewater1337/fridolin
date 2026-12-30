@@ -29,7 +29,10 @@ Usage:
                                       relative to the data dir, such as
                                       brains-folders/Personal): its index rows and its
                                       copies in the cold tier are deleted; files on
-                                      disk stay (docs/VAULT.md, "Forgetting a folder")
+                                      disk stay (docs/VAULT.md, "Forgetting a folder").
+                                      The full path of a file moved out of a brain
+                                      folder, or of a folder with such files, deletes
+                                      their copies in the cloud
   fridolin vault rebuild              rebuild vault.db from the cold tier and the disk, then
                                       bring back every pinned file that is only cold
   fridolin vault restore-drill [--target NAME]
@@ -156,7 +159,7 @@ func vaultCmd(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "forget":
 		if fs.NArg() != 1 {
-			fmt.Fprintln(stderr, "fridolin vault forget: name one folder below the data dir, such as brains-folders/Personal")
+			fmt.Fprintln(stderr, "fridolin vault forget: name one folder below the data dir, such as brains-folders/Personal, or the full path of a moved file")
 			return 2
 		}
 		var resp struct{ Status string }

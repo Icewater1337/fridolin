@@ -14,7 +14,7 @@ func TestManifestEveryThrottlesItsUploads(t *testing.T) {
 	var puts atomic.Int32
 	f := newFixture(t, func(o *Options) { o.ManifestEvery = 10 * time.Minute })
 	f.cold.Fail = func(op, key string) error {
-		if op == "put" && key == manifestKey {
+		if op == "put" && key == ManifestKey {
 			puts.Add(1)
 		}
 		return nil

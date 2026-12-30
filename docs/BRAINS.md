@@ -943,7 +943,7 @@ not seen.
 Left out of the records: the bridge's own files (`brain.json`,
 `conversation-history.jsonl`, `claude-stream.log`,
 `claude-stream.1.log`), `.git/` folders, the Files page's trash
-(`.fridolin-trash/`), the vault's `.cold.json`, what the brain's
+(`.fridolin-trash/`), the vault's `.cold.json` and `Files in the cloud.md`, what the brain's
 `backup.exclude` leaves out with the secret files a backup never takes
 (`.env`, keys), `sandbox.deny_paths` inside the folder, what the
 folder's `.gitignore` files ignore (as the run started: one it writes

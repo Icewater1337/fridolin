@@ -17,7 +17,7 @@ import { pill, callout, timeAgo, mono, empty, pageHeader, spinner, loading, kv }
 
 /** @import { PageModule } from '../app/page.js' */
 /** @import { Child } from '../lib/dom.js' */
-/** @import { B2Usage, BrainBackup, DeletionHold, DrillRecord, DriveSnapshotsStatus, FetchTestRecord, LitestreamStatus, SecondStatus, SecretFoldersStatus, SnapshotRecord, SnapshotsStatus, TargetRetention, VaultEvictRecord, VaultEviction, VaultFileCounts, VaultReach, VaultStatus, VaultSyncRecord, VaultTarget } from '../../types/api.js' */
+/** @import { B2Usage, BrainBackup, DeletionHold, DrillRecord, DriveSnapshotsStatus, FetchTestRecord, LitestreamStatus, MovedStatus, SecondStatus, SecretFoldersStatus, SnapshotRecord, SnapshotsStatus, TargetRetention, VaultEvictRecord, VaultEviction, VaultFileCounts, VaultReach, VaultStatus, VaultSyncRecord, VaultTarget } from '../../types/api.js' */
 
 /**
  * What the hot tier's card shows, from the status.
@@ -32,6 +32,7 @@ import { pill, callout, timeAgo, mono, empty, pageHeader, spinner, loading, kv }
  * @property {VaultEvictRecord | null} evict
  * @property {VaultReach | null} reachable
  * @property {SecondStatus | null} second
+ * @property {MovedStatus | null} moved
  * @property {FetchTestRecord | null} test
  */
 
@@ -185,7 +186,7 @@ export default /** @satisfies {PageModule} */ ({
       paint(regions.hot, {
         hot: s.hot_bytes || 0, budget: s.budget_bytes || 0, target: s.target_bytes || 0, cold: s.cold_bytes || 0,
         files: s.files || {}, lastUpload: s.last_upload || '', sync: s.last_sync || null, evict: s.last_evict || null,
-        reachable: s.reachable || null, second: s.second || null, test: s.last_fetch_test || null,
+        reachable: s.reachable || null, second: s.second || null, test: s.last_fetch_test || null, moved: s.moved || null,
       }, renderHot);
       paint(regions.snapshots, { snap: s.snapshots || null, job }, renderSnapshots);
       paint(regions.secrets, { sf: s.secret_folders || null, job }, renderSecretFolders);
@@ -240,6 +241,12 @@ export default /** @satisfies {PageModule} */ ({
         last && last.at ? [' ', timeAgo(last.at)] : null, errorLine(last && last.error));
     }
 
+    /** @param {MovedStatus} moved */
+    function movedLine({ files, bytes, last }) {
+      return h('span', files ? `${plural(files, 'file')}, ${fmtBytes(bytes)}, only in the cloud` : 'none now',
+        last && last.at ? h('span.muted', ` · last looked for some ${timeAgo(last.at)}`) : null, errorLine(last && last.error));
+    }
+
     /** @param {FetchTestRecord | null} test */
     function testLine(test) {
       if (!test || !test.at) return h('span.muted', 'never');
@@ -251,7 +258,7 @@ export default /** @satisfies {PageModule} */ ({
     }
 
     /** @param {HotView} view */
-    function renderHot({ hot, budget, target, cold, files, lastUpload, sync, evict, reachable, second, test }) {
+    function renderHot({ hot, budget, target, cold, files, lastUpload, sync, evict, reachable, second, test, moved }) {
       const pct = budget ? Math.round((hot / budget) * 100) : 0;
       let usage;
       if (budget) {
@@ -279,6 +286,7 @@ export default /** @satisfies {PageModule} */ ({
             ['Cold tier (B2)', fmtBytes(cold)],
             ['Second copy (Google Drive)', secondLine(second)],
             ['Fetched back as a test', testLine(test)],
+            ['Moved out of brain folders', moved && movedLine(moved)],
             ['Last upload', timeAgo(lastUpload)],
             ['Last upload run', sync && sync.at ? h('span', when(sync), ` · ${plural(sync.uploaded || 0, 'file')}, ${fmtBytes(sync.uploaded_bytes)}`,
               sync.failed ? h('span.error-text', ` · ${sync.failed} failed`) : null, errorLine(sync.error)) : h('span.muted', 'never')],

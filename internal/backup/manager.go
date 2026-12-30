@@ -624,10 +624,13 @@ func (m *Manager) backupBrain(ctx context.Context, br Target, trigger string, fo
 	// another.
 	cfg := m.opts.Settings()
 	filter := filepath.Join(m.dir(), "filters-"+br.ID+".txt")
-	if err := fsx.WriteFileAtomic(filter, []byte(BrainFilter(s.Exclude, cfg.IncludeSecretFiles)), 0o600, false); err != nil {
+	if err := fsx.WriteFileAtomic(filter, []byte(BrainFilter(slices.Concat(s.Exclude, s.Keep), cfg.IncludeSecretFiles)), 0o600, false); err != nil {
 		return fail(err.Error())
 	}
 	base := backupPath(cfg, br.ID)
+	if s.DeleteNothing {
+		return m.syncDir(ctx, br.Dir, base, filter, trigger, copyOnly)
+	}
 	if force {
 		return m.syncDir(ctx, br.Dir, base, filter, trigger, -1)
 	}
@@ -664,6 +667,10 @@ func (m *Manager) backupBrain(ctx context.Context, br Target, trigger string, fo
 	// that deletes files in between from slipping past the limit.
 	return m.syncDir(ctx, br.Dir, base, filter, trigger, maxDeletions(check.backedUp))
 }
+
+// copyOnly is a syncDir limit: upload what is new or changed, and leave in
+// the backup what is gone.
+const copyOnly = -2
 
 // massDeletionError starts the error of a run that refused to mirror a
 // mass deletion.
@@ -863,7 +870,8 @@ func (m *Manager) stageBridge(stage string) error {
 
 // syncDir runs one incremental sync with versioning into base
 // (remote:root/<id>). With maxDelete >= 0, rclone stops after that many
-// deletions and the run is refused as a mass deletion.
+// deletions and the run is refused as a mass deletion; with copyOnly it
+// deletes nothing and says nothing of it.
 func (m *Manager) syncDir(ctx context.Context, src, base, filterFile, trigger string, maxDelete int) *Result {
 	res := &Result{Started: time.Now(), Trigger: trigger}
 	res.Version = VersionName(res.Started)
@@ -875,6 +883,9 @@ func (m *Manager) syncDir(ctx context.Context, src, base, filterFile, trigger st
 	}
 	if filterFile != "" {
 		args = append(args, "--filter-from", filterFile)
+	}
+	if maxDelete == copyOnly {
+		args[0] = "copy"
 	}
 	if maxDelete >= 0 {
 		args = append(args, "--max-delete", strconv.Itoa(maxDelete))

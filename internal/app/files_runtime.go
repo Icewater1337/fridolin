@@ -1,10 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/sandbox"
 	"github.com/Icewater1337/fridolin/internal/textx"
+	"github.com/Icewater1337/fridolin/internal/vault"
 )
 
 // The Files page and the wiki (docs/FILES.md): the folders the bridge is
@@ -27,6 +30,7 @@ import (
 func (b *App) newFilesAPI() *httpapi.FilesAPI {
 	return &httpapi.FilesAPI{
 		Roots: b.fileRoots, Wiki: b.wikis, Nodes: nodeFiles{b}, Audit: b.auditFile, Tickets: b.fileTickets,
+		Moved: b.movedFilesOf, BringBack: b.bringBack,
 		Commit: b.commitFiles, Inbox: b.fileInbox, HandOff: b.handOffUpload, History: b.fileHistory,
 		SetUploadRule: b.registry.SetUploadFolder,
 		NodePolicy:    b.filesNodePolicy, SetNodeRule: b.setFilesNodeRule,
@@ -160,6 +164,77 @@ func (b *App) auditFile(v httpapi.FileAudit) {
 	b.audit.Append(audit.Entry{Kind: kind, Brain: v.Brain, By: v.By, Detail: detail, Outcome: v.Outcome})
 }
 
+// movedFilesOf lists what of a brain's folder the vault moved to the cloud
+// (moved_files.go).
+func (b *App) movedFilesOf(ctx context.Context, root files.Root) []files.Hit {
+	if b.vault == nil || root.Kind != files.KindBrain {
+		return nil
+	}
+	_, run, err := b.vault.vault()
+	if err != nil {
+		return nil
+	}
+	var out []files.Hit
+	for _, m := range b.vault.movedFolders(ctx, run, []string{root.Brain}) {
+		cold, err := m.v.ColdFiles(ctx)
+		if err != nil {
+			b.vault.log.Warn("vault: reading what was moved", "brain", root.Brain, "err", err)
+		}
+		for _, f := range cold {
+			name := path.Base(f.Path)
+			out = append(out, files.Hit{Path: f.Path, Entry: files.Entry{Name: name, Size: f.Size, ModTime: f.ModTime.UTC(), Kind: files.KindOf(name), Cloud: true}})
+		}
+	}
+	return out
+}
+
+// bringBack fetches the file rel of a brain's folder back from the cloud;
+// files.ErrHidden when it was not moved there.
+func (b *App) bringBack(ctx context.Context, root files.Root, rel string) error {
+	if b.vault == nil || root.Kind != files.KindBrain {
+		return files.ErrHidden
+	}
+	_, run, err := b.vault.vault()
+	if err != nil {
+		return files.ErrHidden
+	}
+	m, name := b.vault.movedFile(ctx, run, []string{root.Brain}, root.Brain, filepath.FromSlash(rel))
+	if m == nil || name != rel {
+		return files.ErrHidden
+	}
+	_, err = b.vault.getMoved(ctx, run, m, name, vault.GetOptions{})
+	return err
+}
+
+// filesViewed are the paths of brain's files that were opened or changed on
+// the Files page or the site since then, by the audit log. A listing or a
+// search uses none.
+func (b *App) filesViewed(brain string, since time.Time) ([]string, error) {
+	months := 1 // files, newest first; the oldest may begin after since
+	for t := time.Now().UTC(); t.Year() > since.UTC().Year() || t.Month() > since.UTC().Month(); t = time.Date(t.Year(), t.Month(), 0, 0, 0, 0, 0, time.UTC) {
+		months++
+	}
+	entries, err := audit.Read(b.audit.Dir, audit.Filter{Kinds: []string{audit.FileView, audit.FileChange}, Brain: brain, Months: months, Limit: 1 << 20})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		action, rest, _ := strings.Cut(e.Detail, " ")
+		if at, err := time.Parse(time.RFC3339Nano, e.TS); action == "list" || action == "search" || err == nil && at.Before(since) {
+			continue
+		}
+		if _, p, ok := strings.Cut(rest, " "); ok {
+			from, to, moved := strings.Cut(p, " -> ")
+			out = append(out, from)
+			if moved {
+				out = append(out, to)
+			}
+		}
+	}
+	return out, nil
+}
+
 // fileHistory reads the changes to a path of root from the audit log: the
 // last year's, newest first, at most 100.
 func (b *App) fileHistory(root files.Root, rel string) ([]httpapi.FileChange, error) {
@@ -209,42 +284,45 @@ func (b *App) fileInbox(brainID string) string {
 	return mediaInboxAt(media).Path(brainID)
 }
 
-// commitFiles commits paths of a brain folder that is a git repository of
-// its own, as the brain would: git runs in the brain's sandbox, where the
-// brain's own .git/config, hooks and filters can do nothing the brain
-// could not do itself. Hooks and fsmonitor are off all the same.
-func (b *App) commitFiles(root files.Root, paths []string, message string) (string, error) {
-	gitBin, err := exec.LookPath("git")
+// brainGit runs git in dir, a folder of brain id, and returns its output:
+// in the brain's sandbox, where the brain's own .git/config, hooks and
+// filters can do nothing the brain could not do itself. Hooks and
+// fsmonitor are off all the same.
+func (b *App) brainGit(ctx context.Context, id, dir string, args ...string) (string, error) {
+	bin, err := exec.LookPath("git")
 	if err != nil {
 		return "", errors.New("git is not installed")
 	}
+	cfg := RuntimeConfig(b.cfgs)
+	argv := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false",
+		"-c", "user.name=Fridolin", "-c", "user.email=fridolin@localhost", "-C", dir}, args...)
+	env := childEnv(b.env, anyChild, nil, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0")
+	if sp := b.brainMgr.profiler; sp != nil && sp.Enabled() {
+		state, err := prepareBrainState(AbsPath(cfg.DataDir), cfg.MediaDir, id, cfg.InheritClaudeUserConfig)
+		if err != nil {
+			return "", fmt.Errorf("the brain's sandbox: %w", err)
+		}
+		if bin, argv, err = sp.Command(id, bin, argv); err != nil {
+			return "", fmt.Errorf("the brain's sandbox: %w", err)
+		}
+		env = append(env, state...)
+	}
+	cmd := exec.CommandContext(ctx, bin, argv...)
+	cmd.Dir, cmd.Env = dir, env
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %s", args[0], textx.Tail(strings.TrimSpace(out.String()+errs.String()), 300))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// commitFiles commits paths of a brain folder that is a git repository of
+// its own, as the brain would (brainGit).
+func (b *App) commitFiles(root files.Root, paths []string, message string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cfg := RuntimeConfig(b.cfgs)
-	git := func(args ...string) (string, error) {
-		sub := args[0]
-		args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false",
-			"-c", "user.name=Fridolin", "-c", "user.email=fridolin@localhost", "-C", root.Path}, args...)
-		bin, argv := gitBin, args
-		env := childEnv(b.env, anyChild, nil, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0")
-		if sp := b.brainMgr.profiler; sp != nil && sp.Enabled() {
-			state, err := prepareBrainState(AbsPath(cfg.DataDir), cfg.MediaDir, root.Brain, cfg.InheritClaudeUserConfig)
-			if err != nil {
-				return "", fmt.Errorf("the brain's sandbox: %w", err)
-			}
-			if bin, argv, err = sp.Command(root.Brain, gitBin, args); err != nil {
-				return "", fmt.Errorf("the brain's sandbox: %w", err)
-			}
-			env = append(env, state...)
-		}
-		cmd := exec.CommandContext(ctx, bin, argv...)
-		cmd.Dir, cmd.Env = root.Path, env
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return "", fmt.Errorf("git %s: %s", sub, textx.Tail(strings.TrimSpace(string(out)), 300))
-		}
-		return strings.TrimSpace(string(out)), nil
-	}
+	git := func(args ...string) (string, error) { return b.brainGit(ctx, root.Brain, root.Path, args...) }
 	pathArgs := append([]string{"--"}, paths...)
 	if _, err := git(append([]string{"add", "-A"}, pathArgs...)...); err != nil {
 		return "", err

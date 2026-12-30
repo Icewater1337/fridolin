@@ -554,6 +554,7 @@ export interface DiskConfig {
   enabled?: boolean;
   every_minutes?: number;
   dry_run?: boolean;
+  move_files?: boolean;
   low_gb?: number;
   tight_gb?: number;
   critical_gb?: number;
@@ -1777,6 +1778,13 @@ export interface SecondStatus {
   waiting: number;
 }
 
+/** The brain folders' files that are in the cloud alone. */
+export interface MovedStatus {
+  files: number;
+  bytes: number;
+  last?: { at?: string; files: number; bytes: number; error?: string };
+}
+
 /** The last test that fetched cold files back. */
 export interface FetchTestRecord {
   at?: string;
@@ -1964,6 +1972,8 @@ export interface VaultStatus {
   drill_waits?: string;
   second?: SecondStatus;
   last_fetch_test?: FetchTestRecord;
+  /** Left out while none was moved. */
+  moved?: MovedStatus;
   encryption?: StoreLayers[];
   encryption_migration?: EncryptionMigration;
   b2?: B2Usage;
@@ -2495,7 +2505,7 @@ export interface DiskCleanup {
   at: string;
   all?: boolean;
   dry_run?: boolean;
-  items: { what: string; bytes?: number; error?: string }[];
+  items: { what: string; bytes?: number; cloud?: boolean; error?: string }[];
   free?: number;
   error?: string;
 }
@@ -2834,6 +2844,8 @@ export interface FileEntry {
   mod_time: string;
   /** Left out for a folder. */
   kind?: FileKind;
+  /** The file was moved to the cloud; opening it brings it back. */
+  cloud?: boolean;
 }
 
 /** GET /api/files/list?root=&path=. */

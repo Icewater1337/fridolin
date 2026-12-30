@@ -17,6 +17,10 @@ type DiskConfig struct {
 	EveryMinutes int `json:"every_minutes,omitempty"`
 	// DryRun true (the default) only says what a cleanup would delete.
 	DryRun *bool `json:"dry_run,omitempty"`
+	// MoveFiles lets the vault move files nobody used for two months from
+	// a disk that runs out to the cloud, the brain folders' too
+	// (docs/DISK.md, "Moving files to the cloud").
+	MoveFiles bool `json:"move_files,omitempty"`
 	// LowGB, TightGB and CriticalGB are the free space below which a disk
 	// is at that level. 0 is the default: 40, 20 and 8, or on a small disk
 	// 10, 5 and 2 percent of it.
@@ -31,16 +35,17 @@ type DiskSettings struct {
 	Enabled                    bool
 	Every                      time.Duration
 	DryRun                     bool
+	MoveFiles                  bool
 	LowGB, TightGB, CriticalGB int
 }
 
 func diskSettingsOf(d DiskConfig) DiskSettings {
-	return DiskSettings{Enabled: d.Enabled == nil || *d.Enabled, Every: time.Duration(d.EveryMinutes) * time.Minute, DryRun: d.DryRun == nil || *d.DryRun,
+	return DiskSettings{Enabled: d.Enabled == nil || *d.Enabled, Every: time.Duration(d.EveryMinutes) * time.Minute, DryRun: d.DryRun == nil || *d.DryRun, MoveFiles: d.MoveFiles,
 		LowGB: d.LowGB, TightGB: d.TightGB, CriticalGB: d.CriticalGB}
 }
 
 func diskConfigOf(d DiskSettings) DiskConfig {
-	return DiskConfig{Enabled: new(d.Enabled), EveryMinutes: int(d.Every / time.Minute), DryRun: new(d.DryRun),
+	return DiskConfig{Enabled: new(d.Enabled), EveryMinutes: int(d.Every / time.Minute), DryRun: new(d.DryRun), MoveFiles: d.MoveFiles,
 		LowGB: d.LowGB, TightGB: d.TightGB, CriticalGB: d.CriticalGB}
 }
 

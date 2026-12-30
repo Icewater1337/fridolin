@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"sort"
 	"time"
@@ -49,9 +50,17 @@ func (v *Vault) Rebuild(ctx context.Context) (RebuildReport, error) {
 		rep.ManifestMissing = true
 		man = map[string]manifestEntry{}
 	}
-	hot, err := v.walkHot()
-	if err != nil {
-		return rep, err
+	hot := map[string]fs.FileInfo{}
+	if !v.opts.OnDemand {
+		if hot, err = v.walkHot(); err != nil {
+			return rep, err
+		}
+	} else {
+		for _, o := range objects {
+			if fi, err := v.lstat(o.Key); err == nil && fi.Mode().IsRegular() && !v.ignored(o.Key) {
+				hot[o.Key] = fi
+			}
+		}
 	}
 	listed := map[string]ColdFile{} // from .cold.json files on disk
 	dirs := map[string]bool{}
@@ -74,7 +83,7 @@ func (v *Vault) Rebuild(ctx context.Context) (RebuildReport, error) {
 	now := v.now()
 	rows := map[string]row{}
 	for _, o := range objects {
-		if o.Key == manifestKey || v.ignored(o.Key) {
+		if o.Key == ManifestKey || v.ignored(o.Key) {
 			continue
 		}
 		r := row{Path: o.Key, Size: o.Size, MtimeNS: o.ModTime.UnixNano(), Tier: TierCold, ColdKey: o.Key,

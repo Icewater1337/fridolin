@@ -220,10 +220,11 @@ function folderView(header, box, ctx, rootId, path) {
     paint(table, `rows:${state.sort}:${state.q}:${state.rows.length}:${state.truncated}:${state.writable}`, () => [h('div.card.flush.table-wrap', h('table.table.files-table',
       h('thead', h('tr', h('th', 'Name'), h('th.num', 'Size'), h('th', 'Modified'), state.writable ? h('th', { 'aria-label': 'Actions' }) : null)),
       h('tbody', sorted(state.rows, state.sort).map((e) => h('tr',
-        h('td', h('a.files-name', { href: filesHref(rootId, e.at, e.dir) }, icon(e.dir ? 'folder' : 'file'), state.searching ? e.at : e.name)),
+        h('td', h('a.files-name', { href: filesHref(rootId, e.at, e.dir) }, icon(e.dir ? 'folder' : 'file'), state.searching ? e.at : e.name),
+          e.cloud ? [' ', badge('In the cloud', 'neutral')] : null),
         h('td.num', e.dir ? '' : fmtBytes(e.size)),
         h('td', timeAgo(e.mod_time)),
-        state.writable ? rowActions(e) : null))))),
+        !state.writable ? null : e.cloud ? h('td', h('span.muted.small', 'Open it to bring it back')) : rowActions(e)))))),
     state.truncated ? h('p.muted.small', 'Only the first entries are shown.') : null]);
   };
   /** @param {string} q */

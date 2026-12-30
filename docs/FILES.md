@@ -336,7 +336,7 @@ The dashboard's routes, with its token or session like the rest of
 | Route | Answers |
 | --- | --- |
 | `GET /api/files/roots` | `{"roots": [...]}`: every folder, its `id` (`brain:<id>`, `media:<id>`, `node:<node>:<n>`), `kind`, `label`, `path`, `location`, `writable`, `backup`, `excluded`, `online` |
-| `GET /api/files/list?root=&path=` | the folder's `entries` (`name`, `dir`, `size`, `mod_time`, `kind`), at most 5000 (`truncated`) |
+| `GET /api/files/list?root=&path=` | the folder's `entries` (`name`, `dir`, `size`, `mod_time`, `kind`, and `cloud` for a file that was [moved to the cloud](DISK.md#moving-files-to-the-cloud): opening it brings it back), at most 5000 (`truncated`) |
 | `GET /api/files/search?root=&path=&q=` | the files and folders below `path` whose name holds `q` |
 | `GET /api/files/view?root=&path=` | the file's `name`, `size`, `mod_time`, `kind`, and its `text` or rendered Markdown `doc` (`title`, `tags`, `body`, `toc`) |
 | `GET /api/files/raw?root=&path=&download=1` | the file itself |

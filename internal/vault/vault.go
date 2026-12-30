@@ -45,6 +45,10 @@ type Options struct {
 	Second func() (cloud.ObjectStore, error)
 	// NeedSecond keeps every file on disk while there is no second store.
 	NeedSecond bool
+	// OnDemand is for a folder whose files stay on disk but those handed to
+	// EvictPaths: nobody calls Sync or Watch, and Rebuild takes in only
+	// what is in the cold tier.
+	OnDemand bool
 	// Policy places files; the zero value means DefaultPolicy.
 	Policy *Policy
 	// BudgetBytes is the hot tier's budget; 0 means no budget.
@@ -102,10 +106,10 @@ type Vault struct {
 	manifestDue bool
 }
 
-// manifestKey is the cold-tier object that lists every cold file with its
+// ManifestKey is the cold-tier object that lists every cold file with its
 // hash, so that Rebuild can verify files after the hot tier is lost. The
 // folder is reserved: Sync ignores it on the hot side.
-const manifestKey = ".fridolin-vault/manifest.json"
+const ManifestKey = ".fridolin-vault/manifest.json"
 
 // New opens the vault: it opens (or creates) vault.db and puts back any
 // file an interrupted eviction left aside.
@@ -156,6 +160,16 @@ func New(opts Options) (*Vault, error) {
 // Close closes vault.db.
 func (v *Vault) Close() error {
 	return errors.Join(v.db.Close(), v.root.Close())
+}
+
+// walkError is what a walk of the hot tier makes of an error at p. A
+// folder whose files are somebody's own (OnDemand) may hold what the vault
+// cannot read, or what goes away meanwhile; it has none of its files there.
+func (v *Vault) walkError(p string, err error) error {
+	if v.opts.OnDemand && p != "." {
+		return fs.SkipDir
+	}
+	return err
 }
 
 // Root returns the hot tier's folder.
@@ -528,7 +542,7 @@ func (v *Vault) Stats(ctx context.Context) (Stats, error) {
 // answers and the credentials work; a store without a manifest yet is
 // reachable too.
 func (v *Vault) Ping(ctx context.Context) error {
-	_, err := v.opts.Store.Stat(ctx, manifestKey)
+	_, err := v.opts.Store.Stat(ctx, ManifestKey)
 	if errors.Is(err, cloud.ErrNotFound) {
 		return nil
 	}

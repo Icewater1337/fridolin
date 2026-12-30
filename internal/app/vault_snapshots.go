@@ -518,6 +518,10 @@ func dataDirExcludes(data string, dbs map[string]string) []string {
 		filepath.Join(data, "core", "import"),
 		filepath.Join(data, "core", "replaced-*"),
 		filepath.Join(data, "core", "drill-*"),
+		// The indexes of the brain folders' moved files (moved_files.go): a
+		// live copy may be torn, and an old one hides what moved since. A
+		// restored core reads them from the cold tier.
+		filepath.Join(data, "core", movedDirName),
 		// What a restore of the secret folders wrote (core/replaced-*
 		// holds what a forced one replaced): they go to B2 only.
 		filepath.Join(data, "core", "restored-secrets-*"),
@@ -623,7 +627,7 @@ func (vs *vaultSnapshots) snapshotLocked(ctx context.Context, kind string) {
 	} else {
 		rec.ID, rec.Files, rec.BytesAdded, rec.Bytes = shortID(sum.SnapshotID), sum.TotalFilesProcessed, sum.DataAdded, sum.TotalBytesProcessed
 	}
-	leftOut := vs.s.currentLayout().leftOutBy(excludes)
+	leftOut := vs.s.leftOut(ctx, excludes)
 	var meant bool // the files it has less than the one before are left out
 	if err == nil {
 		var derr error

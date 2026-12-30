@@ -75,7 +75,7 @@ const runFilesBrainRoot = "brain"
 // itself, never a run: its settings (which wait for the owner's approval
 // on the Brains page), its history and its run logs. A record leaves them
 // out, and an undo never touches them.
-var runFilesBridgeFiles = []string{manifestFileName, history.FileName, brainruntime.StreamLogName, brainruntime.StreamLogOld}
+var runFilesBridgeFiles = []string{movedNoteName, manifestFileName, history.FileName, brainruntime.StreamLogName, brainruntime.StreamLogOld}
 
 // manifestFileName is a brain's settings file.
 const manifestFileName = "brain.json"

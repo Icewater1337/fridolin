@@ -105,6 +105,20 @@ test('a folder lists its entries, folders and files each to their page', async (
   assert.match(root.textContent, /2\.0 KB|2 KB|2\.0 KiB/);
 });
 
+test('a file in the cloud is named as such, and offers only to be opened', async (t) => {
+  const { root } = await open(t, filesPage, { root: 'brain:main', path: 'docs' }, (path) => {
+    if (path === '/api/files/roots') return ROOTS;
+    if (path.startsWith('/api/files/list')) {
+      return { root: 'brain:main', path: 'docs', truncated: false, writable: true, entries: [{ name: 'lease.pdf', size: 2048, kind: 'pdf', cloud: true, mod_time: '2025-10-02T00:00:00Z' }] };
+    }
+    return { status: 404, body: { error: 'no' } };
+  });
+  assert.ok(hrefs(root).includes('#/file/brain%3Amain/docs/lease.pdf'));
+  assert.match(root.textContent, /In the cloud/);
+  assert.match(root.textContent, /Open it to bring it back/);
+  assert.equal(root.querySelectorAll('.files-actions').length, 0);
+});
+
 test('a folder the bridge cut short says only the first entries are shown', async (t) => {
   const listing = (truncated) => async (t2) => (await open(t2, filesPage, { root: 'brain:main', path: 'docs' }, (path) => {
     if (path === '/api/files/roots') return ROOTS;

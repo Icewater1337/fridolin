@@ -255,10 +255,11 @@ export default /** @satisfies {PageModule} */ ({
     let diskBusy = false;
     /** @param {DiskCleanup} c */
     const cleanupLine = (c) => {
-      const bytes = c.items.reduce((n, it) => n + (it.bytes || 0), 0);
+      const sum = (/** @type {boolean} */ cloud) => c.items.reduce((n, it) => n + (!!it.cloud === cloud ? it.bytes || 0 : 0), 0);
+      const moves = sum(true);
       if (c.error) return h('div.muted.small', 'Cleanup ', timeAgo(c.at), ' not possible: ', c.error);
       return h('details.small',
-        h('summary', 'Cleanup ', timeAgo(c.at), ': ', c.items.length ? `${c.dry_run ? 'would delete' : 'deleted'} ${fmtBytes(bytes)}` : 'nothing to delete'),
+        h('summary', 'Cleanup ', timeAgo(c.at), ': ', c.items.length ? `${c.dry_run ? 'would delete' : 'deleted'} ${fmtBytes(sum(false))}` : 'nothing to delete', moves ? `, would move ${fmtBytes(moves)} to the cloud` : ''),
         h('ul.plain-list', c.items.map((it) => h('li', it.what, it.bytes ? `, ${fmtBytes(it.bytes)}` : '', it.error ? h('span.error-text', ` ${it.error}`) : null))));
     };
     /** @param {DiskStatus | undefined} d */

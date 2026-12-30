@@ -81,7 +81,89 @@ and leaves it alone while a program has a file in it open. A no holds for
 two weeks. Folders that hidden folders, `Documents`, `Desktop`, `Library`
 and the like hold are never looked at.
 
+## Moving files to the cloud
+
+When a disk still lacks room after its cleanup, Fridolin can move files
+that nobody uses to the cloud, where the vault keeps its cold files
+([VAULT.md](VAULT.md)). **Off by default**: set `disk.move_files` to
+`true`. It needs the vault and Google Drive, since a file leaves the disk
+only once it has two encrypted copies, in Backblaze B2 and on Google
+Drive, and both are shown to be there.
+
+It looks once a day at most, moves the longest unused files first, stops
+as soon as the disk has room again, and moves 5 GB at most in one round.
+
+**The vault's own files** (recordings, documents and the like in the data
+dir) that nobody used for two weeks go when the data dir's disk is the one
+that is full, ahead of the vault's usual rules.
+
+**Files in the brain folders** go only when all of this holds:
+
+- it is a document (PDF, Word, Excel, PowerPoint and the like), a picture,
+  a recording, a video or an archive, of 256 KB or more;
+- it did not change for 60 days, and nobody used it in that time: no brain
+  named it in a tool call, nor did your own Claude Code and Codex sessions
+  on that machine (Fridolin reads the session transcripts for that, because
+  the file system does not say who read a file), and nobody opened it on
+  the Files page or the site;
+- no script of the brain names it, nor its skills, scheduled agents or the
+  instructions at the top of its folder. Fridolin looks for the file's
+  name: a script that puts a name together (`invoice-{month}.docx`) or
+  takes all files of a folder does not show that it needs them. Keep such
+  a folder on the disk with a `.py` file beside the files, or leave it out
+  of the backups;
+- git does not track it, and it is in no repository of its own;
+- it does not lie beside code or below such a folder, nor in a hidden
+  folder, `skills/` or `memories/`. At the top of a brain folder, code
+  keeps only the files right beside it, not those in the folders below;
+- it is not inside a folder that macOS shows as one item, such as
+  `talk.key` or `Photos Library.photoslibrary`: Fridolin leaves every
+  folder alone whose name has an extension;
+- the brain's backup settings and node policies let it into the cloud: what
+  stays out of the backups never moves;
+- the brain is not at work. Fridolin moves one file after the other and
+  asks again before each, also whether the file is still unchanged.
+
+When the disk belongs to a node and its caches could not be deleted, for
+example because `disk-clean` still waits for your approval, the brain
+folders' files stay: the caches come first.
+
+Notes, databases, code and settings never move.
+
+**What you see.** A brain folder with moved files has a list at its top,
+`Files in the cloud.md`, with each file's name, size and date; a hidden
+`.cold.json` beside where the files were tells the brains the same. You
+get a message the first time, and when a round moved 100 MB or more. The
+backups know the files are not deleted.
+
+**Getting a file back.** Ask Fridolin for it, or run
+`fridolin vault get "/full/path/of/the/file.pdf"`. It comes back to its
+place with its old date, and stays for at least another 60 days. It comes
+back as a file only its owner may read (mode 0600), without Finder tags
+and other extended attributes. The Files page and the site's `/files` show
+a moved file with the mark *In the cloud*; opening it there brings it back
+too. Fridolin fetches a few moved files each day
+as a test, like the vault's other cold files.
+
+Before you take a brain out of Fridolin, get its moved files back: they
+are found by the brain's id, so they are out of reach until a brain with
+that id is there again.
+
+**Deleting a moved file for good.** Getting it back and deleting it leaves
+its two copies in the cloud. `fridolin vault forget
+"/full/path/of/the/file.pdf"` deletes both, whether or not the file is
+back; a file on the disk stays. The path of a folder does the same for all
+moved files below it. **A file that is in the cloud alone is gone then**,
+but for the snapshots, which keep what they took of it for as long as
+their retention says.
+
+**Check what could go** lists all that would qualify now, by brain, without
+moving anything.
+
 ### Turning it off
+
+- `disk.move_files` `false`: nothing moves any more; what moved stays
+  reachable.
 
 - `"disk_clean": false` in a node's `node.json` (then `fridolin node stop`
   and `start`): the core never deletes anything there.
@@ -97,4 +179,6 @@ In a lockdown it only reports too.
 - `GET /api/disk` ([API.md](API.md)), and `system_status` for the core
   brain.
 - The audit log, kind `disk`: each cleanup and each answer about a folder.
+- Files that moved: the Vault page, `fridolin vault status`, and
+  `GET /api/vault/status`, field `moved`.
 - `core/disk.json` in the data dir: what it saw last, and what it told you.

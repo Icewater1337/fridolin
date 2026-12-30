@@ -182,6 +182,8 @@ type Cleanup struct {
 type Item struct {
 	What  string `json:"what"`
 	Bytes uint64 `json:"bytes,omitempty"`
+	// Cloud says that a dry run would move it to the cloud, not delete it.
+	Cloud bool   `json:"cloud,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -190,7 +192,9 @@ func (c *Cleanup) Bytes() uint64 {
 	var n uint64
 	if c != nil {
 		for _, it := range c.Items {
-			n += it.Bytes
+			if !it.Cloud {
+				n += it.Bytes
+			}
 		}
 	}
 	return n

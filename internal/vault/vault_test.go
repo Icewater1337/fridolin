@@ -737,7 +737,7 @@ func TestRebuildWithoutManifestUsesColdListings(t *testing.T) {
 	f.write("documents/b.md", "bbb", nDays(200))
 	f.sync()
 	f.evict()
-	if err := f.cold.Delete(bg, manifestKey); err != nil {
+	if err := f.cold.Delete(bg, ManifestKey); err != nil {
 		t.Fatal(err)
 	}
 	// b.md's listing entry is lost too: its hash is unknown after.

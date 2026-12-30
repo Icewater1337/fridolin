@@ -109,6 +109,7 @@
     "enabled": true,
     "every_minutes": 10,
     "low_gb": 60,
+    "move_files": true,
     "tight_gb": 30
   },
   "fride": {

@@ -135,6 +135,14 @@ coldFilesDamaged(many)
 	the second copy: cloud: object not found
 
 	Nothing is deleted, and I could not mend it from another copy. Ask me to look into it.
+filesMoved(one)
+	☁️ The disk was running out of space, so I moved a file (120 MB) nobody had used for two months to the cloud, from: notes.
+
+	Nothing is lost: each has two encrypted copies. Ask me for a file and I bring it back. "Files in the cloud.md" in the folder lists them.
+filesMoved(many)
+	☁️ The disk was running out of space, so I moved 73 files (182 MB) nobody had used for two months to the cloud, from: notes, work.
+
+	Nothing is lost: each has two encrypted copies. Ask me for a file and I bring it back. "Files in the cloud.md" in the folder lists them.
 restoreDrillFailed
 	⚠️ Backups: the monthly test restore of the last snapshot failed: database copy bridge.db: database disk image is malformed
 

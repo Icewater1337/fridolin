@@ -215,6 +215,7 @@
     "enabled": true,
     "every_minutes": 10,
     "dry_run": false,
+    "move_files": true,
     "low_gb": 60,
     "tight_gb": 30,
     "critical_gb": 10
