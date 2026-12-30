@@ -79,6 +79,15 @@ const (
 	// MaxMessageBytes bounds every later message: a file read or written
 	// travels inside one, base64-encoded.
 	MaxMessageBytes = 48 << 20
+	// SendPiece is how much the core hands a node in one message of what
+	// goes in several: a git operation's input, a backup's file, a new
+	// binary, a FrIDE bundle, a file for a brain. It is small for a slow
+	// line: a message has seconds to go out, its wait for those before it
+	// included, or the node loses its connection, and several may go at
+	// once, each a third larger as base64. A node takes more at a time
+	// (MaxBackupChunk, FrideChunkBytes, MaxBrainFileChunk), which versions
+	// before this one send.
+	SendPiece = 512 << 10
 	// MaxFileBytes is the most fs.read returns and fs.write takes.
 	MaxFileBytes = 16 << 20
 	// MaxNameLen bounds a node's display name, in characters.

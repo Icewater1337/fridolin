@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +21,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/nodes"
 	"github.com/Icewater1337/fridolin/internal/snapshot"
+	"github.com/Icewater1337/fridolin/internal/testutil"
 )
 
 // resticBinary is restic where the core finds it; tests that need it skip
@@ -50,7 +55,14 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // backup folder is folder, approved.
 func fleet(t *testing.T, folder string) (*nodes.Service, string) {
 	t.Helper()
-	svc, err := nodes.New(nodes.Options{Dir: t.TempDir(), Logf: t.Logf})
+	return fleetOver(t, folder, nodes.Options{}, func(ln net.Listener) net.Listener { return ln })
+}
+
+// fleetOver is fleet with a core of opts, over a line made of its listener.
+func fleetOver(t *testing.T, folder string, opts nodes.Options, line func(net.Listener) net.Listener) (*nodes.Service, string) {
+	t.Helper()
+	opts.Dir, opts.Logf = t.TempDir(), t.Logf
+	svc, err := nodes.New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +70,7 @@ func fleet(t *testing.T, folder string) (*nodes.Service, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Serve(ln); err != nil {
+	if err := svc.Serve(line(ln)); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.Stop)
@@ -200,6 +212,59 @@ func TestResticThroughTheNode(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// The five uploads restic makes at once go through a slow line, none of
+// them so long in the way of the others that the node loses its
+// connection. The line is one of 4 Mbit/s, where the real time limit of
+// 15 seconds holds, with both three times as fast.
+func TestUploadsOverASlowLine(t *testing.T) {
+	t.Parallel()
+	const faster = 3
+	folder := filepath.Join(t.TempDir(), "fridolin-backup")
+	svc, id := fleetOver(t, folder, nodes.Options{WriteTimeout: 15 * time.Second / faster}, func(ln net.Listener) net.Listener {
+		return testutil.SlowLine(ln, faster*4_000_000/8)
+	})
+	srv, err := Start(svc, id, folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	send := func(path string, data []byte) error {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+srv.ln.Addr().String()+path, bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		req.SetBasicAuth(srv.user, srv.pass)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if msg, _ := io.ReadAll(resp.Body); resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("%s: %s", resp.Status, msg)
+		}
+		return nil
+	}
+	if err := send("/?create=true", nil); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 5 {
+		data := make([]byte, 1_500_000)
+		_, _ = rand.Read(data)
+		name := fmt.Sprintf("%x", sha256.Sum256(data))
+		wg.Go(func() {
+			if err := send("/data/"+name, data); err != nil {
+				t.Errorf("an upload: %v", err)
+				return
+			}
+			if got, err := os.ReadFile(filepath.Join(folder, "data", name[:2], name)); err != nil || !bytes.Equal(got, data) {
+				t.Errorf("the node holds something else (%v)", err)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestServerRefusesWithoutItsPassword(t *testing.T) {

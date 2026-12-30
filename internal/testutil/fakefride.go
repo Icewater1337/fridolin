@@ -465,7 +465,7 @@ func (f *FakeFride) answer(w http.ResponseWriter, r *http.Request) {
 			go f.Emit(map[string]any{"event": "done", "thread_id": f.threadOf(t.ID), "task_id": t.ID, "text": "FrIDE inbox · done · " + t.ID, "status": "done", "branch": t.Branch, "rationale_path": t.Rationale})
 		case parts[1] == "export":
 			w.Header().Set("Content-Type", "application/gzip")
-			b := fakeBundle(t.ID, t.Content)
+			b := FakeBundle(t.ID, t.Content)
 			if t.broken {
 				b = b[:len(b)/2]
 			}
@@ -488,9 +488,9 @@ func (f *FakeFride) threadOf(task string) int {
 	return 0
 }
 
-// fakeBundle is a gzip'd tar holding the task's id and content, as FrIDE's
+// FakeBundle is a gzip'd tar holding the task's id and content, as FrIDE's
 // export is a gzip'd tar.
-func fakeBundle(id, content string) []byte {
+func FakeBundle(id, content string) []byte {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)

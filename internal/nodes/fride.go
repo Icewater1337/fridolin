@@ -191,7 +191,7 @@ func (s *Service) FrideImport(ctx context.Context, id string, r io.Reader, as st
 func (s *Service) FrideImportOn(ctx context.Context, id, instance string, r io.Reader, as string, startAgent bool) (nodeproto.FrideTask, error) {
 	fo := on(instance)
 	var tr nodeproto.FrideTransfer
-	buf := make([]byte, nodeproto.FrideChunkBytes)
+	buf := make([]byte, nodeproto.SendPiece)
 	defer func() {
 		if tr.ID == "" {
 			return

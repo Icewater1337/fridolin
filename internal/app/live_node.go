@@ -303,7 +303,7 @@ func (h *liveHost) nodeTurnPrompt(ctx context.Context, s *liveSession, spec brai
 }
 
 // copyToNode puts the file at path into the inbox of s on its node, in
-// parts of nodeproto.MaxBrainFileChunk, and returns where it is there.
+// parts of nodeproto.SendPiece, and returns where it is there.
 func (h *liveHost) copyToNode(ctx context.Context, s *liveSession, path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -319,12 +319,12 @@ func (h *liveHost) copyToNode(ctx context.Context, s *liveSession, path string) 
 }
 
 // sendInParts hands what r holds to send in parts of
-// nodeproto.MaxBrainFileChunk, at least one, and returns where the last
+// nodeproto.SendPiece, at least one, and returns where the last
 // part went. A read that fails fails the copy, so that nobody is handed a
 // file cut short; the part on the node stays in the session's inbox, which
 // goes with the session.
 func sendInParts(r io.Reader, send func(data []byte, appendPart bool) (string, error)) (string, error) {
-	buf := make([]byte, nodeproto.MaxBrainFileChunk)
+	buf := make([]byte, nodeproto.SendPiece)
 	var there string
 	for part := 0; ; part++ {
 		n, rerr := io.ReadFull(r, buf)

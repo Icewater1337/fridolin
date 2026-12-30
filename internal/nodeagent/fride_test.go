@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -41,6 +42,34 @@ func startCoreWithEvents(t *testing.T) (*core, func() []nodeproto.FrideEvent) {
 		mu.Lock()
 		defer mu.Unlock()
 		return append([]nodeproto.FrideEvent(nil), got...)
+	}
+}
+
+// A slow line carries a task's bundle to the node's FrIDE: none of it is
+// a message so long that the node loses its connection.
+func TestFrideImportOverASlowLine(t *testing.T) {
+	t.Parallel()
+	c := startSlowCore(t, nodes.Options{})
+	ff := testutil.StartFakeFride(t, "api")
+	a := joinNode(t, c, nodeproto.Capabilities{Host: true})
+	a.FrideCheckEvery = 50 * time.Millisecond
+	ctx := context.Background()
+	if _, err := PairFride(ctx, FridePairOptions{Dir: a.Dir, URL: ff.URL, Code: ff.NewCode()}); err != nil {
+		t.Fatal(err)
+	}
+	runAgent(t, a)
+	waitFor(t, "fride declared", func() bool {
+		n, err := c.svc.Registry().Get(a.ID())
+		return err == nil && c.svc.Online(a.ID()) && n.Declared.Fride != nil
+	})
+	approveUpd(t, c, a.ID())
+	waitFor(t, "the approval to arrive", func() bool { return a.State().Approved.Fride != nil })
+
+	big := make([]byte, 4<<20)
+	_, _ = rand.NewChaCha8([32]byte{2}).Read(big)
+	task, err := c.svc.FrideImport(ctx, a.ID(), bytes.NewReader(testutil.FakeBundle("health", string(big))), "health-2", false)
+	if err != nil || task.TaskID != "health-2" || task.SourceTaskID != "health" {
+		t.Fatalf("fride.import: %+v %v", task, err)
 	}
 }
 

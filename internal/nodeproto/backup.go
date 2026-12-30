@@ -215,7 +215,8 @@ var BackupMethods = []string{MethodFSRoots, MethodFSBrowse, MethodBackupInfo, Me
 var BackupRepoMethods = []string{MethodBackupInfo, MethodBackupCreate, MethodBackupStat, MethodBackupList,
 	MethodBackupRead, MethodBackupWrite, MethodBackupDelete}
 
-// MaxBackupChunk is the most one backup.read or backup.write carries.
+// MaxBackupChunk is the most one backup.read or backup.write carries; the
+// core writes SendPiece at a time.
 const MaxBackupChunk = 8 << 20
 
 // The file types of a restic repository, as its REST protocol names them.

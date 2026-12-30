@@ -309,8 +309,8 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request, file nodeproto.Bac
 func (s *Server) write(w http.ResponseWriter, r *http.Request, file nodeproto.BackupFileParams) {
 	upload := randomHex(16)
 	h := sha256.New()
-	buf := make([]byte, nodeproto.MaxBackupChunk)
-	next := make([]byte, nodeproto.MaxBackupChunk)
+	buf := make([]byte, nodeproto.SendPiece)
+	next := make([]byte, nodeproto.SendPiece)
 	readChunk := func(b []byte) (int, bool, error) {
 		n, err := io.ReadFull(r.Body, b)
 		switch {

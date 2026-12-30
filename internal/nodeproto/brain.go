@@ -41,7 +41,8 @@ const (
 	maxBrainEnv      = 64
 	maxBrainSettings = 64 << 10
 	// MaxBrainFileChunk is the most one brain.file call carries: a larger
-	// file goes in several, each appended to the last.
+	// file goes in several, each appended to the last. The core sends
+	// SendPiece at a time.
 	MaxBrainFileChunk = 8 << 20
 )
 

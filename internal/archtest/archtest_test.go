@@ -96,7 +96,7 @@ var imports = map[string][]string{
 	"site":                  nil,
 	"web":                   nil,
 	"internal/gitrepo":      {"internal/audit", "internal/platform"},
-	"internal/gitserver":    {"internal/apperr", "internal/fsx", "internal/gitrepo", "internal/nodeagent", "internal/nodeproto", "internal/nodes"},
+	"internal/gitserver":    {"internal/apperr", "internal/fsx", "internal/gitrepo", "internal/nodeagent", "internal/nodeproto", "internal/nodes", "internal/testutil"},
 	"internal/noderepo":     {"internal/rcrypt", "internal/nodeproto", "internal/nodes", "internal/nodeagent", "internal/platform", "internal/snapshot", "internal/testutil"},
 
 	// The GitHub App client and its fake of GitHub.

@@ -2,6 +2,7 @@ package nodes
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -33,7 +34,7 @@ const (
 	HeartbeatEvery = 20 * time.Second
 	// callTimeout bounds a call that is not exec, whose own timeout counts.
 	callTimeout = 60 * time.Second
-	// writeTimeout bounds one message sent.
+	// writeTimeout bounds one message sent, unless Options say otherwise.
 	writeTimeout = 15 * time.Second
 )
 
@@ -84,6 +85,10 @@ type Options struct {
 	// often the core asks the hosts of a move how it goes (5s when zero).
 	OnMove   func(MoveRecord)
 	MovePoll time.Duration
+	// WriteTimeout bounds one message sent to a node, with its wait for
+	// those before it (15s when zero); a node it is too long for loses
+	// its connection.
+	WriteTimeout time.Duration
 	// OnMoveStopping hears a move just before the source is told to stop
 	// the core, so the owner hears it while the core still runs; Site is
 	// the site as the core runs it, for a move's report (coremove.go).
@@ -148,6 +153,7 @@ type Service struct {
 	staysBehind   func() []string
 	movePolicy    func(id, name string) []string
 	movePollEvery time.Duration
+	patience      time.Duration // Options.WriteTimeout
 	// progs are the lists of programs sent to nodes (programs.go).
 	progs     programsState
 	onConnect func(*Node)
@@ -176,7 +182,7 @@ func New(opts Options) (*Service, error) {
 		reg: reg, logf: logf, onEvent: opts.OnEvent, onDeclare: opts.OnDeclare, onJoin: opts.OnJoin, ctx: ctx, cancel: cancel, sessions: map[string]*session{},
 		dir: opts.Dir, version: opts.Version, binDir: opts.BinariesDir, busy: opts.Busy, hold: opts.Hold, boxImages: opts.BoxImages,
 		updating: map[string]bool{}, reports: map[string]nodeproto.UpdateReport{}, sandboxBin: map[string]time.Time{}, onConnect: opts.OnConnect, onApprove: opts.OnApprove, onTSOn: opts.OnTailscaleOn,
-		moves: map[string]*MoveRecord{}, onMove: opts.OnMove, onStopping: opts.OnMoveStopping, site: opts.Site, staysBehind: opts.StaysBehind, movePolicy: opts.MovePolicy, movePollEvery: opts.MovePoll,
+		moves: map[string]*MoveRecord{}, onMove: opts.OnMove, onStopping: opts.OnMoveStopping, site: opts.Site, staysBehind: opts.StaysBehind, movePolicy: opts.MovePolicy, movePollEvery: opts.MovePoll, patience: cmp.Or(opts.WriteTimeout, writeTimeout),
 	}
 	s.resumeMoves()
 	return s, nil
@@ -272,6 +278,8 @@ type session struct {
 	conn *websocket.Conn
 	ctx  context.Context
 	stop context.CancelFunc
+	// patience is Options.WriteTimeout.
+	patience time.Duration
 
 	mu      sync.Mutex
 	pending map[string]chan nodeproto.Response
@@ -291,7 +299,7 @@ func (ss *session) send(typ, id string, body any) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ss.ctx, writeTimeout)
+	ctx, cancel := context.WithTimeout(ss.ctx, ss.patience)
 	defer cancel()
 	return ss.conn.Write(ctx, websocket.MessageText, data)
 }
@@ -339,7 +347,7 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(nodeproto.MaxPreAuthBytes)
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
-	ss := &session{conn: conn, ctx: ctx, stop: cancel, pending: map[string]chan nodeproto.Response{}}
+	ss := &session{conn: conn, ctx: ctx, stop: cancel, patience: s.patience, pending: map[string]chan nodeproto.Response{}}
 	node, err := s.handshake(ss, r.RemoteAddr)
 	if err != nil {
 		return
