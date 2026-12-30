@@ -16,13 +16,12 @@ import (
 )
 
 // TestSecondCopyOfColdFiles: a file goes to both stores before it leaves
-// the disk, the daily test fetches it from both, and it comes back when
-// the copy in B2 is gone.
+// the disk, and comes back when the copy in B2 is gone; the fetch test
+// runs once the vault does.
 func TestSecondCopyOfColdFiles(t *testing.T) {
 	t.Parallel()
 	local := t.TempDir()
 	setenv(t, vaultLocalEnv, local)
-	optionsOf(t).waits.vaultTick = 100 * time.Millisecond
 	h := newHarness(t, vaultConfig)
 	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
 	file := filepath.Join(h.DataDir(), "vault", "documents", "main", "lease.pdf")
