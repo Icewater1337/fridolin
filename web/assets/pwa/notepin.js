@@ -1,5 +1,6 @@
 // The NotePin tab, only inside the Fridolin Android app (docs/APP.md): the
-// NotePin's status, its sync and audio settings, voice mode and the log, in
+// NotePin's status, its sync and audio settings, voice mode, always listening
+// (the wake word "Hey Frido", ListenService.kt) and the log, in
 // the web app's theme (only its tokens, so a theme picked in Settings shows
 // at once); app updates are in Settings (settings.js). The app does the work:
 // this tab reads its state and asks it to act through window.FridolinNotePin
@@ -16,6 +17,9 @@ import { h, mount } from '../lib/dom.js';
  * @property {boolean} fridolin whether the build talks to Fridolin (voice mode, audio)
  * @property {boolean} voice
  * @property {boolean} speakLocked
+ * @property {boolean} [listen] always listening (apps from before it leave these out)
+ * @property {boolean} [listenSensitive]
+ * @property {boolean} [listenHeadset]
  * @property {string} mode smart, interval or instant
  * @property {number} seconds
  * @property {number} minSeconds
@@ -72,6 +76,9 @@ export function notepinView(root, app = notePinApp()) {
   const voice = check('Voice mode: recordings go to Fridolin\'s voice brain, answers are read aloud', (on) => { act('voice', on); refresh(); });
   const ask = button('Ask Fridolin', 'ask', true);
   const locked = check('Speak answers while the phone is locked', (on) => act('speakLocked', on));
+  const listen = check('Always listening: say \u201cHey Frido\u201d, and what you say next goes to Fridolin', (on) => { act('listen', on); refresh(); });
+  const sensitive = check('More sensitive: hears \u201cHey Frido\u201d more readily, and more that was not', (on) => act('listenSensitive', on));
+  const headset = check('Use a connected Bluetooth headset\'s microphone', (on) => act('listenHeadset', on));
   const modes = [
     ['smart', `Smart (default): checks in every ${first.smartMinutes} min, and when you open the app, plug in or unlock the phone`],
     ['interval', 'Every N seconds, and when you open the app'],
@@ -89,6 +96,13 @@ export function notepinView(root, app = notePinApp()) {
   mount(root, h('section.view.notepin', head, h('div.scroll', h('div.cards',
     h('div.card', h('h2.side-head', 'Status'), status),
     first.fridolin ? h('div.card', h('h2.side-head', 'Voice mode'), voice.row, ask, locked.row) : null,
+    // The same words as the native screen's (PlaudActivity.LISTEN_NOTE).
+    first.fridolin && first.listen !== undefined ? h('div.card', h('h2.side-head', 'Always listening'), listen.row, sensitive.row, headset.row,
+      h('p.muted.np-note', 'Nothing leaves the phone before the wake word: it is heard on the phone, offline. ' +
+        'After a short tone, what you say is recorded until you pause for two seconds (at most five minutes), ' +
+        'then a second tone; Fridolin transcribes it and handles it like a Plaud recording. ' +
+        'Listening keeps the microphone open: it costs some battery, and with a Bluetooth headset the headset is ' +
+        'in call mode (on classic Bluetooth, music plays in call quality meanwhile). After a reboot, open the app to resume.')) : null,
     h('div.card', h('h2.side-head', 'Sync with the NotePin'),
       h('div', { role: 'radiogroup', 'aria-label': 'Sync with the NotePin' }, modes.map((m) => m.row)), seconds,
       h('p.muted.np-note', 'A connected NotePin cannot sleep, so instant runs its battery down fast. ' +
@@ -114,6 +128,10 @@ export function notepinView(root, app = notePinApp()) {
     voice.box.checked = s.voice;
     ask.hidden = locked.row.hidden = !s.voice;
     locked.box.checked = s.speakLocked;
+    listen.box.checked = !!s.listen;
+    sensitive.row.hidden = headset.row.hidden = !s.listen;
+    sensitive.box.checked = !!s.listenSensitive;
+    headset.box.checked = !!s.listenHeadset;
     for (const m of modes) m.radio.checked = m.mode === s.mode;
     seconds.hidden = s.mode !== 'interval';
     const typing = /** @type {Element | null} */ (document.activeElement);
