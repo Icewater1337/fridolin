@@ -13,6 +13,11 @@
     <!-- The web app (MainActivity): reaching the core, and the microphone for voice notes -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Always listening (ListenService.kt): the microphone in the background, a Bluetooth
+         headset's microphone, and the haptic cue -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Voice mode: the phone's text-to-speech engine and speech recognizer -->
     <queries>
@@ -77,6 +82,11 @@
             android:name=".SyncService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <service
+            android:name=".ListenService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Share log hands the whole log over as a file: text in an intent gets cut off by the receiving app -->
         <provider

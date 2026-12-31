@@ -1,0 +1,441 @@
+package local.plaudsync
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.ToneGenerator
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import com.k2fsa.sherpa.onnx.KeywordSpotter
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import java.io.File
+import java.io.RandomAccessFile
+import java.util.concurrent.Executors
+
+/** The always-listening settings (docs/PLAUD.md, "Always listening"). */
+object ListenPrefs {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("listen", Context.MODE_PRIVATE)
+
+    fun enabled(ctx: Context) = prefs(ctx).getBoolean("enabled", false)
+    fun setEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("enabled", on).apply()
+
+    /** A lower detector threshold: hears "Hey Frido" more readily, and more that was not. */
+    fun sensitive(ctx: Context) = prefs(ctx).getBoolean("sensitive", false)
+    fun setSensitive(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("sensitive", on).apply()
+
+    /** Listen through a connected Bluetooth headset's microphone (the default), rather than always the phone's. */
+    fun headset(ctx: Context) = prefs(ctx).getBoolean("headset", true)
+    fun setHeadset(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("headset", on).apply()
+}
+
+/**
+ * Always listening: a microphone foreground service that waits for the wake word "Hey Frido" on
+ * the phone, offline (sherpa-onnx's keyword spotter, [WakePolicy]), and only then records what
+ * follows, until the speaker stops, into `wake/` ([WakeOutbox]), from where it goes to Fridolin,
+ * which transcribes it and hands it to the brain as a Plaud recording. Before the wake word, no
+ * audio is kept or sent anywhere.
+ *
+ * It listens through a Bluetooth headset when one is connected (LE Audio, else classic SCO), else
+ * the phone's microphone, and starts over with the other when a headset comes or goes, or after a
+ * phone call.
+ */
+class ListenService : Service() {
+    companion object {
+        const val ACTION_STOP = "local.plaudsync.LISTEN_STOP"
+        const val REQ_PERMISSIONS = 6
+        private const val NOTIFICATION = 2
+
+        @Volatile var status = "Off"
+            private set
+
+        /** Turns always listening on or off from a screen, asking for the microphone first. */
+        fun setEnabled(a: Activity, on: Boolean) {
+            ListenPrefs.setEnabled(a, on)
+            AppLog.i(if (on) "always listening on" else "always listening off")
+            if (!on) {
+                a.stopService(Intent(a, ListenService::class.java))
+                return
+            }
+            val missing = arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+                .filter { a.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (missing.isEmpty()) startIfOn(a) else a.requestPermissions(missing.toTypedArray(), REQ_PERMISSIONS)
+        }
+
+        /** A setting changed: starts over with it. */
+        fun restart(ctx: Context) {
+            if (!ListenPrefs.enabled(ctx)) return
+            ctx.stopService(Intent(ctx, ListenService::class.java))
+            startIfOn(ctx)
+        }
+
+        /**
+         * Starts listening when it is on and the microphone is allowed. Only from a screen the
+         * owner sees: Android does not let a microphone service start from the background, so
+         * after a reboot, or once Android stopped the app, it resumes when the app is opened.
+         */
+        fun startIfOn(ctx: Context) {
+            if (!ListenPrefs.enabled(ctx) || !Fridolin.enabled) return
+            if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+            runCatching { ctx.startForegroundService(Intent(ctx, ListenService::class.java)) }
+                .onFailure { AppLog.i("always listening could not start: ${it.message}") }
+        }
+    }
+
+    @Volatile private var running = true
+    /** Set when the microphone to use may have changed: the loop opens it again. */
+    @Volatile private var reopen = false
+    private lateinit var audio: AudioManager
+    private lateinit var worker: Thread
+    private val uploads = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) { if (added.any(::isHeadset)) reopen = true }
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) { if (removed.any(::isHeadset)) reopen = true }
+    }
+    private val modes = AudioManager.OnModeChangedListener { reopen = true }
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(n: Network) = sendWaiting()
+    }
+    // What failed to go is tried again with the network back, and every few minutes besides.
+    private val retry = object : Runnable {
+        override fun run() {
+            sendWaiting()
+            main.postDelayed(this, 5 * 60_000L)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        AppLog.init(this)
+        audio = getSystemService(AudioManager::class.java)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel("listen", "Always listening", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) }
+        )
+        try {
+            startForeground(NOTIFICATION, notification("Starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } catch (e: Exception) {
+            // Started where Android does not allow the microphone (from the background): wait for the app to be opened.
+            AppLog.i("always listening could not start: ${e.message}")
+            running = false
+            stopSelf()
+            return
+        }
+        audio.registerAudioDeviceCallback(devices, main)
+        audio.addOnModeChangedListener(mainExecutor, modes)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        main.post(retry)
+        worker = Thread(::listen, "listen").apply { start() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            ListenPrefs.setEnabled(this, false)
+            AppLog.i("always listening off (notification)")
+            stopSelf()
+        }
+        // Not sticky: Android would restart it in the background, where the microphone is not allowed.
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        main.removeCallbacksAndMessages(null)
+        if (::worker.isInitialized) {
+            audio.unregisterAudioDeviceCallback(devices)
+            audio.removeOnModeChangedListener(modes)
+            runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
+            worker.join(2000)
+        }
+        uploads.shutdown()
+        setStatus("Off")
+        super.onDestroy()
+    }
+
+    private fun isHeadset(d: AudioDeviceInfo) = d.type == AudioDeviceInfo.TYPE_BLE_HEADSET || d.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+
+    // --- listening ------------------------------------------------------------------------------
+
+    private fun listen() {
+        val spotter = try {
+            spotter()
+        } catch (e: Throwable) {
+            AppLog.i("always listening: the wake-word model did not load: ${e.message}")
+            setStatus("The wake-word detector did not start")
+            return
+        }
+        try {
+            while (running) {
+                reopen = false
+                if (inCall()) {
+                    setStatus("Paused during a call")
+                    Thread.sleep(2000)
+                    continue
+                }
+                val input = useInput()
+                val rec = openRecord(input)
+                if (rec == null) {
+                    setStatus("The microphone is not available")
+                    Thread.sleep(5000)
+                    continue
+                }
+                setStatus("Listening for “Hey Frido” · ${label(input)}")
+                AppLog.i("always listening: listening with ${label(input)}")
+                try {
+                    rec.startRecording()
+                    detect(spotter, rec)
+                } finally {
+                    rec.stop()
+                    rec.release()
+                }
+            }
+        } catch (_: InterruptedException) {
+        } finally {
+            runCatching { audio.clearCommunicationDevice() }
+            if (audio.mode == AudioManager.MODE_IN_COMMUNICATION) audio.mode = AudioManager.MODE_NORMAL
+            spotter.release()
+        }
+    }
+
+    /** Feeds what the gate lets through to the detector until the microphone changes; records after each wake word. */
+    private fun detect(spotter: KeywordSpotter, rec: AudioRecord) {
+        var gate = WakePolicy.Gate()
+        var stream = spotter.createStream("")
+        val buf = ShortArray(WakePolicy.FRAME)
+        while (running && !reopen) {
+            if (!readFrame(rec, buf)) return
+            var heard = false
+            for (f in gate.frame(buf.copyOf()) { spotter.reset(stream) }) {
+                stream.acceptWaveform(FloatArray(f.size) { f[it] / 32768f }, WakePolicy.RATE)
+                while (spotter.isReady(stream)) spotter.decode(stream)
+                if (spotter.getResult(stream).keyword.isNotEmpty()) heard = true
+            }
+            if (!heard) continue
+            AppLog.i("always listening: heard the wake word")
+            record(rec, gate.noise)
+            stream.release()
+            stream = spotter.createStream("")
+            gate = WakePolicy.Gate(gate.noise)
+        }
+        stream.release()
+    }
+
+    /** Records after the wake word, between a cue and a closing cue, until [WakePolicy.Endpointer] says it ended. */
+    private fun record(rec: AudioRecord, noise: WakePolicy.Noise) {
+        setStatus("Recording")
+        cue(start = true)
+        val buf = ShortArray(WakePolicy.FRAME)
+        repeat(2) { readFrame(rec, buf) } // the cue itself
+        val name = WakePolicy.name(System.currentTimeMillis())
+        val part = File(WakeOutbox.dir(this), "$name.wav.part")
+        val end = WakePolicy.Endpointer(noise = noise)
+        var bytes = 0
+        var state = WakePolicy.Endpointer.State.RECORDING
+        RandomAccessFile(part, "rw").use { out ->
+            out.setLength(0)
+            out.write(WakePolicy.wavHeader(0))
+            val frame = java.nio.ByteBuffer.allocate(buf.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            while (running && state == WakePolicy.Endpointer.State.RECORDING) {
+                if (!readFrame(rec, buf)) break
+                frame.clear()
+                frame.asShortBuffer().put(buf)
+                out.write(frame.array())
+                bytes += frame.capacity()
+                state = end.frame(WakePolicy.rms(buf))
+            }
+            out.seek(0)
+            out.write(WakePolicy.wavHeader(bytes))
+        }
+        cue(start = false)
+        if (state == WakePolicy.Endpointer.State.EMPTY) {
+            part.delete()
+            AppLog.i("always listening: nothing was said after the wake word, dropped")
+            return
+        }
+        check(part.renameTo(File(part.parentFile, "$name.wav"))) { "could not keep $name.wav" }
+        AppLog.i("always listening: recorded $name.wav (${bytes / (WakePolicy.RATE * 2)} s)")
+        sendWaiting()
+    }
+
+    private fun readFrame(rec: AudioRecord, buf: ShortArray): Boolean {
+        var got = 0
+        while (got < buf.size) {
+            val n = rec.read(buf, got, buf.size - got)
+            if (n <= 0) {
+                AppLog.i("always listening: the microphone stopped ($n)")
+                return false
+            }
+            got += n
+        }
+        return true
+    }
+
+    private fun spotter(): KeywordSpotter {
+        val config = KeywordSpotterConfig().apply {
+            featConfig.sampleRate = WakePolicy.RATE
+            featConfig.featureDim = 80
+            modelConfig = OnlineModelConfig().apply {
+                transducer = OnlineTransducerModelConfig().apply {
+                    encoder = "kws/encoder.onnx"
+                    decoder = "kws/decoder.onnx"
+                    joiner = "kws/joiner.onnx"
+                }
+                tokens = "kws/tokens.txt"
+                modelType = "zipformer2"
+                numThreads = 1
+            }
+            keywordsFile = "kws/keywords.txt"
+            keywordsThreshold = if (ListenPrefs.sensitive(this@ListenService)) WakePolicy.THRESHOLD_SENSITIVE else WakePolicy.THRESHOLD
+            keywordsScore = WakePolicy.SCORE
+        }
+        return KeywordSpotter(assets, config)
+    }
+
+    // --- the microphone -------------------------------------------------------------------------
+
+    private fun inCall() = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_RINGTONE ||
+        audio.mode == AudioManager.MODE_CALL_SCREENING
+
+    /**
+     * Routes the input to a Bluetooth headset when there is one and that is allowed: LE Audio
+     * first, then classic SCO (hands-free). That puts the phone in communication mode, as a call
+     * does; without a headset it goes back to normal and the phone's microphone.
+     */
+    private fun useInput(): AudioDeviceInfo? {
+        val all = if (ListenPrefs.headset(this)) audio.availableCommunicationDevices else emptyList()
+        val pick = all.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET } ?: all.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        if (pick != null) {
+            audio.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (!audio.setCommunicationDevice(pick)) {
+                AppLog.i("always listening: the headset did not take the microphone, using the phone's")
+                audio.mode = AudioManager.MODE_NORMAL
+                return null
+            }
+            return pick
+        }
+        runCatching { audio.clearCommunicationDevice() }
+        if (audio.mode == AudioManager.MODE_IN_COMMUNICATION) audio.mode = AudioManager.MODE_NORMAL
+        return null
+    }
+
+    @SuppressLint("MissingPermission") // startIfOn checks RECORD_AUDIO
+    private fun openRecord(input: AudioDeviceInfo?): AudioRecord? {
+        // A headset's microphone is reached through the voice-call path; the phone's through the recognizer's, without call processing.
+        val source = if (input != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        val min = AudioRecord.getMinBufferSize(WakePolicy.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        return try {
+            AudioRecord(source, WakePolicy.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, WakePolicy.FRAME * 2 * 4))
+                .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+        } catch (e: Exception) {
+            AppLog.i("always listening: no microphone: ${e.message}")
+            null
+        }
+    }
+
+    private fun label(input: AudioDeviceInfo?) = when (input?.type) {
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> "${input.productName} (LE Audio)"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "${input.productName} (Bluetooth)"
+        else -> "phone microphone"
+    }
+
+    /** A short tone where the owner hears it (the headset in communication mode) and a tick of vibration. */
+    private fun cue(start: Boolean) {
+        runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
+            tone.startTone(if (start) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_ACK, 150)
+            main.postDelayed({ tone.release() }, 400)
+        }
+        runCatching {
+            getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createPredefined(if (start) VibrationEffect.EFFECT_TICK else VibrationEffect.EFFECT_DOUBLE_CLICK))
+        }
+    }
+
+    // --- sending, status ------------------------------------------------------------------------
+
+    private fun sendWaiting() {
+        if (!uploads.isShutdown) runCatching { uploads.execute { WakeOutbox.send(this) } }
+    }
+
+    private fun setStatus(s: String) {
+        status = s
+        if (running) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(s))
+        AppLog.onChange?.invoke()
+    }
+
+    private fun notification(text: String): Notification {
+        val waiting = WakeOutbox.waiting(this)
+        return Notification.Builder(this, "listen")
+            .setSmallIcon(R.drawable.ic_stat_fridolin)
+            .setColor(Midnight.VIOLET)
+            .setContentTitle("Always listening")
+            .setContentText(text)
+            .apply { if (waiting > 0) setSubText("$waiting waiting to be sent") }
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(PendingIntent.getActivity(this, 30, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "notepin"),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .addAction(Notification.Action.Builder(null, "Stop",
+                PendingIntent.getService(this, 31, Intent(this, ListenService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)).build())
+            .build()
+    }
+}
+
+/**
+ * The wake-word recordings waiting in `wake/` to go to Fridolin, oldest first; what does not get
+ * through stays for the next try (network back, every few minutes, the app opened). One Fridolin
+ * refuses for good ([VoiceQueue.refused]) is kept as `.refused` and not tried again.
+ */
+object WakeOutbox {
+    private val lock = Any()
+
+    fun dir(ctx: Context) = File(ctx.filesDir, "wake").apply { mkdirs() }
+
+    fun waiting(ctx: Context) = dir(ctx).list { _, n -> n.endsWith(".wav") }?.size ?: 0
+
+    /** Sends what waits; blocks, so call it off the main thread. */
+    fun send(ctx: Context): Unit = synchronized(lock) {
+        if (!Fridolin.enabled) return
+        for (wav in dir(ctx).listFiles { f -> f.name.endsWith(".wav") }.orEmpty().sortedBy { it.name }) {
+            try {
+                Fridolin.uploadAudio(ctx, wav.nameWithoutExtension, wav, ext = "wav", src = "wake")
+                AppLog.i("sent ${wav.name} to Fridolin (${wav.length() / 1024} KB)")
+                wav.delete()
+            } catch (e: Fridolin.Refused) {
+                if (!VoiceQueue.refused(e.code)) {
+                    AppLog.i("sending ${wav.name} to Fridolin failed, will retry: ${e.message}")
+                    return
+                }
+                AppLog.i("Fridolin refused ${wav.name}, not sent again: ${e.message}")
+                wav.renameTo(File(wav.parentFile, wav.name + ".refused"))
+            } catch (e: Exception) {
+                AppLog.i("sending ${wav.name} to Fridolin failed, will retry: ${e.message}")
+                return
+            }
+        }
+    }
+}
