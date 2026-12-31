@@ -282,6 +282,19 @@ func (e *Engine) sync(ctx context.Context, s Spec) (*SyncResult, error) {
 	if err := e.updateRefs(ctx, dir, cmds); err != nil {
 		return nil, err
 	}
+	if len(cmds) > 0 {
+		after, err := e.refs(ctx, dir, "refs/heads")
+		if err != nil {
+			return nil, err
+		}
+		marks, err := e.ownMarks(ctx, dir, all, after)
+		if err == nil {
+			err = e.updateRefs(ctx, dir, marks)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, r := range send {
 		switch why, sent := e.sendWaiting(ctx, s, dir, r, res); {
 		case sent:
@@ -469,6 +482,12 @@ func (e *Engine) merged(ctx context.Context, op Op) (merged, open bool, err erro
 		return false, false, nil
 	}
 	tips := []string{refs["refs/heads/"+op.Ref]}
+	own := map[string]bool{} // what main moved onto while the branch had it
+	for ref, oid := range refs {
+		if _, b, ok := gone(ref); ok && b == op.Ref && isOwnRef(ref) {
+			own[oid] = true
+		}
+	}
 	if tips[0] == "" {
 		// Merged branches are often removed: the last ones of that name.
 		tips = nil
@@ -480,7 +499,7 @@ func (e *Engine) merged(ctx context.Context, op Op) (merged, open bool, err erro
 	}
 	for _, t := range tips {
 		worked, err := e.committedSince(ctx, dir, t, op.Since)
-		if err == nil && worked {
+		if err == nil && worked && !own[t] {
 			worked, err = e.ownWork(ctx, dir, "refs/heads/"+op.Ref, t, head)
 		}
 		if err != nil {
