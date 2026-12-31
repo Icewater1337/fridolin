@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -311,7 +312,17 @@ func (p *push) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var cmds []string
+	before := maps.Clone(have)
+	for _, u := range p.updates {
+		before[u.Ref] = u.Old
+		if zero(u.Old) {
+			delete(before, u.Ref)
+		}
+	}
+	cmds, err := e.ownMarks(ctx, dir, before, have)
+	if err != nil {
+		return err
+	}
 	for i, u := range p.updates {
 		if u.Where == SentOn {
 			switch {
@@ -370,6 +381,48 @@ func shortRef(ref string) string {
 // branches could be in each other's way.
 func (e *Engine) goneRef(ref, oid string) string {
 	return gonePrefix + e.now().UTC().Format("20060102") + "/" + short(oid) + "-" + strings.ReplaceAll(strings.TrimPrefix(ref, "refs/heads/"), "/", "%2F")
+}
+
+// ownRef notes, for trashDays, that branch ref had oid, a commit of its
+// own, when main moved onto it: what merged needs once the branch, and with
+// it its reflog, is gone, or when both moved in one second.
+func (e *Engine) ownRef(ref, oid string) string {
+	return strings.Replace(e.goneRef(ref, oid), "/"+short(oid)+"-", "/"+short(oid)+ownMark+"-", 1)
+}
+
+// ownMark sets an ownRef apart from a goneRef: an abbreviated oid has no dot.
+const ownMark = ".own"
+
+// isOwnRef reports whether ref, a goneRef, is an ownRef.
+func isOwnRef(ref string) bool {
+	_, rest, _ := strings.Cut(strings.TrimPrefix(ref, gonePrefix), "/")
+	oid, _, _ := strings.Cut(rest, "-")
+	return strings.HasSuffix(oid, ownMark)
+}
+
+// ownMarks are the ownRefs for what the branches had, before or after a
+// change of refs/heads, that main did not have before and has after. A
+// main that is new moved onto nothing.
+func (e *Engine) ownMarks(ctx context.Context, dir string, before, after map[string]string) ([]string, error) {
+	head := e.head(ctx, dir)
+	was, now := before[head], after[head]
+	if was == "" || now == "" || was == now {
+		return nil, nil
+	}
+	out, err := e.run(ctx, dir, nil, "rev-list", now, "^"+was, "--")
+	if err != nil {
+		return nil, err
+	}
+	reached := strings.Fields(out)
+	cmds := map[string]bool{}
+	for _, refs := range []map[string]string{before, after} {
+		for ref, oid := range refs {
+			if ref != head && strings.HasPrefix(ref, "refs/heads/") && slices.Contains(reached, oid) {
+				cmds["update "+e.ownRef(ref, oid)+" "+oid] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(cmds)), nil
 }
 
 // gone reads a goneRef: the day and the branch.
