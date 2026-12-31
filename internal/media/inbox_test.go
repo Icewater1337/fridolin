@@ -370,3 +370,24 @@ func TestCappedFile(t *testing.T) {
 		})
 	}
 }
+
+// TestWriteNewNeverReplaces: a second file of the same name gets a free
+// name, and a name that would leave the folder stays in it.
+func TestWriteNewNeverReplaces(t *testing.T) {
+	t.Parallel()
+	in := testMediaInboxAt(t.TempDir())
+	a, err := in.WriteNew("a", "gmail/m1", "scan.pdf", []byte("1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := in.WriteNew("a", "gmail/m1", "../../scan.pdf", []byte("2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(a) != "scan.pdf" || filepath.Base(b) != "scan-2.pdf" || filepath.Dir(b) != filepath.Join(in.Path("a"), "gmail", "m1") {
+		t.Fatalf("%s %s", a, b)
+	}
+	if got, _ := os.ReadFile(a); string(got) != "1" {
+		t.Fatalf("first file now %q", got)
+	}
+}
