@@ -334,14 +334,16 @@ func (s *vaultService) movedNow(ctx context.Context, id, dir string) ([]vault.En
 	return slices.DeleteFunc(files, func(f vault.Entry) bool { return fsx.Exists(filepath.Join(dir, filepath.FromSlash(f.Path))) }), err
 }
 
-// freeUp makes room by sending unused files to the cloud, in the
-// background: hot bytes of the vault's own files, and folders bytes of
-// the brain folders that on names.
-func (s *vaultService) freeUp(hot, folders int64, on func(dir string) bool) {
+// freeUp makes room on the disk vol by sending unused files to the cloud,
+// in the background: hot bytes of the vault's own files, and folders bytes
+// of the brain folders that on names. Each disk gets a round a day at most,
+// counted from one that moved something: one refused because another job
+// ran, or that found nothing, is tried again at the next check.
+func (s *vaultService) freeUp(vol string, hot, folders int64, on func(dir string) bool) {
 	s.mu.Lock()
-	m := s.status.Moved
+	last := s.movedOn[vol]
 	s.mu.Unlock()
-	if m != nil && m.Last != nil && time.Since(m.Last.At) < moveEvery || hot <= 0 && folders <= 0 {
+	if time.Since(last) < moveEvery || hot <= 0 && folders <= 0 {
 		return
 	}
 	err := s.startJob("move", func(ctx context.Context, run *vaultRun) error {
@@ -350,19 +352,23 @@ func (s *vaultService) freeUp(hot, folders int64, on func(dir string) bool) {
 		first := s.status.Moved == nil || s.status.Moved.Files == 0
 		s.mu.Unlock()
 		var errs []error
+		// left is what the round may still move: moveMost in all.
+		left, evicted := cmp.Or(s.roundMost, moveMost), int64(0)
 		if hot > 0 {
-			rep, err := run.v.EvictFor(ctx, min(hot, moveMost), moveHotIdle)
+			rep, err := run.v.EvictFor(ctx, min(hot, left), moveHotIdle)
 			s.recordEvict(ctx, rep, err)
 			errs = append(errs, err)
-			// Both lie on the disk that needs the room.
 			for _, e := range rep.Evicted {
-				folders -= e.Size
+				evicted += e.Size
 			}
+			left -= evicted
+			// Both lie on the disk that needs the room.
+			folders -= evicted
 		}
 		var from map[string]int
-		if folders > 0 {
+		if folders > 0 && left > 0 {
 			var err error
-			from, err = s.moveIdle(ctx, run, min(folders, moveMost), on, rec)
+			from, err = s.moveIdle(ctx, run, min(folders, left), on, rec)
 			errs = append(errs, err)
 		}
 		if ctx.Err() != nil {
@@ -371,6 +377,14 @@ func (s *vaultService) freeUp(hot, folders int64, on func(dir string) bool) {
 		if err := errors.Join(errs...); err != nil && rec.Error == "" {
 			rec.Error = err.Error()
 		}
+		if evicted > 0 || rec.Files > 0 {
+			s.mu.Lock()
+			if s.movedOn == nil {
+				s.movedOn = map[string]time.Time{}
+			}
+			s.movedOn[vol] = rec.At
+			s.mu.Unlock()
+		}
 		s.countMoved(ctx, run, rec)
 		if rec.Files > 0 && (first || rec.Bytes >= moveNewsFrom) {
 			s.tellOwner(outboundmsg.FilesMoved(slices.Sorted(maps.Keys(from)), rec.Files, disk.Size(uint64(rec.Bytes)), movedNoteName))
@@ -378,7 +392,7 @@ func (s *vaultService) freeUp(hot, folders int64, on func(dir string) bool) {
 		return nil
 	})
 	if err != nil {
-		s.log.Info("vault: no files moved to the cloud now", "err", err)
+		s.log.Info("vault: no files moved to the cloud now", "disk", vol, "err", err)
 	}
 }
 
@@ -575,5 +589,5 @@ func (d *diskService) moveFiles(ctx context.Context, now time.Time, v disk.Volum
 		// owner's own files stay.
 		folders = 0
 	}
-	vs.freeUp(hot, folders, on)
+	vs.freeUp(v.ID, hot, folders, on)
 }

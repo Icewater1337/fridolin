@@ -259,6 +259,11 @@ type vaultService struct {
 	// toldUnreadable are the brain folders the owner was told about since
 	// their backup settings could last be read (tellUnreadable).
 	toldUnreadable map[string]bool
+	// movedOn is when a round last moved files to make room on each disk
+	// (by disk.Volume ID): what moveEvery spaces.
+	movedOn map[string]time.Time
+	// roundMost bounds one round (moveMost when 0).
+	roundMost int64
 }
 
 // vaultRun is one start of the vault, until a stop or a settings change.

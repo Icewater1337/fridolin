@@ -73,6 +73,11 @@ var textFolders = map[string]bool{"skills": true, "schedules": true, "agents": t
 // keptFolders are folder names nothing goes from: what a brain works with.
 var keptFolders = map[string]bool{"skills": true, "memories": true, "node_modules": true, "__pycache__": true, "venv": true}
 
+// errOwnerSessionsUnknown is why no file of the brain folders goes where
+// the owner's own Claude Code and Codex sessions cannot be read: whether
+// they used a file cannot be judged.
+var errOwnerSessionsUnknown = errors.New("your own Claude Code and Codex sessions cannot be read here (~/.claude/projects and ~/.codex/sessions are missing, or the core runs in its container), so nothing in the brain folders moves: whether you used a file cannot be judged")
+
 // idleFile is a file of a brain folder that may go.
 type idleFile struct {
 	brain string
@@ -92,9 +97,16 @@ func (s *vaultService) idleFiles(ctx context.Context, now time.Time, on func(dir
 	// without a state of their own (no sandbox) or with the owner's setup.
 	owner := sync.OnceValues(func() (map[string]bool, error) {
 		home := s.cfgs.Get().Home
-		return namedFiles(ctx, now.Add(-idleFileFor),
+		dirs := []string{
 			filepath.Join(cmp.Or(getenv(s.env, "CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")), "projects"),
-			filepath.Join(cmp.Or(getenv(s.env, "CODEX_HOME"), filepath.Join(home, ".codex")), "sessions"))
+			filepath.Join(cmp.Or(getenv(s.env, "CODEX_HOME"), filepath.Join(home, ".codex")), "sessions"),
+		}
+		// In the container the owner's home is not there, and with neither
+		// folder this is no machine the owner's sessions can be read on.
+		if s.container || !slices.ContainsFunc(dirs, fsx.Exists) {
+			return nil, errOwnerSessionsUnknown
+		}
+		return namedFiles(ctx, now.Add(-idleFileFor), dirs...)
 	})
 	var out []idleFile
 	for _, id := range slices.Sorted(maps.Keys(l.absBrainDirs)) {
@@ -106,6 +118,10 @@ func (s *vaultService) idleFiles(ctx context.Context, now time.Time, on func(dir
 		files, err := s.idleIn(ctx, now, id, dir, b, l, owner)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if errors.Is(err, errOwnerSessionsUnknown) {
+			s.log.Warn("vault: no unused files of the brain folders move", "err", errOwnerSessionsUnknown)
+			return nil, errOwnerSessionsUnknown // it holds for every folder
 		}
 		if err != nil {
 			s.log.Warn("vault: looking for unused files", "brain", id, "err", err)

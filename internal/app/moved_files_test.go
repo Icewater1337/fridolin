@@ -36,6 +36,10 @@ func (h *harness) oldFile(dir, rel string) string {
 		h.t.Fatal(err)
 	}
 	h.b.vault.changed = func(fi fs.FileInfo) time.Time { return fi.ModTime() }
+	// The owner's sessions can be read, as on a Mac (#1181).
+	if err := os.MkdirAll(filepath.Join(h.b.cfgs.Get().Home, ".claude", "projects"), 0o700); err != nil {
+		h.t.Fatal(err)
+	}
 	return p
 }
 
@@ -294,7 +298,7 @@ func TestMovedFileOverTheAPI(t *testing.T) {
 	other := h.AddBrain(manifest.Manifest{ID: "other", Name: "Other"})
 	file := h.oldFile(other, "lease.pdf")
 	h.startVault()
-	h.b.vault.freeUp(0, 1, nil)
+	h.b.vault.freeUp("core:main", 0, 1, nil)
 	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Files == 1 && st.Job == "" })
 	raw, _ := json.Marshal(map[string]string{"path": file})
 	r, err := h.b.callVaultGet(t.Context(), h.errandCaller("main", chat.Inbound{JID: harnessDM, Source: chat.SourceWhatsApp}), raw)
@@ -430,10 +434,11 @@ func (h *harness) free(bytes int64) *movedStatus {
 	h.t.Helper()
 	h.b.vault.mu.Lock()
 	if m := h.b.vault.status.Moved; m != nil {
-		m.Last = nil // a new day
+		m.Last = nil
 	}
+	h.b.vault.movedOn = nil // a new day
 	h.b.vault.mu.Unlock()
-	h.b.vault.freeUp(0, bytes, nil)
+	h.b.vault.freeUp("core:main", 0, bytes, nil)
 	return h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" }).Moved
 }
 
@@ -664,7 +669,80 @@ func TestAMoveStopsAtWhatTheVaultFreed(t *testing.T) {
 	if !onDisk(own) {
 		t.Fatal("the vault evicted it by itself")
 	}
-	h.b.vault.freeUp(200_000, 200_000, nil)
+	h.b.vault.freeUp("core:data", 200_000, 200_000, nil)
+	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" })
+	if onDisk(own) || !onDisk(file) {
+		t.Errorf("on disk: the vault's own %v, the brain's %v", onDisk(own), onDisk(file))
+	}
+}
+
+// TestNothingMovesWhileTheOwnersSessionsCannotBeRead (#1181): in the
+// container, or without ~/.claude/projects and ~/.codex/sessions, whether
+// the owner used a file cannot be judged, and every file stays.
+func TestNothingMovesWhileTheOwnersSessionsCannotBeRead(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "")
+	dir := h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
+	h.oldFile(dir, "contract.pdf")
+	if files, err := h.b.vault.idleFiles(t.Context(), time.Now(), nil); err != nil || len(files) != 1 {
+		t.Fatalf("with the sessions: %v, %v", files, err)
+	}
+	h.b.vault.container = true
+	if files, err := h.b.vault.idleFiles(t.Context(), time.Now(), nil); !errors.Is(err, errOwnerSessionsUnknown) || len(files) != 0 {
+		t.Errorf("in the container: %v, %v", files, err)
+	}
+	h.b.vault.container = false
+	if err := os.RemoveAll(filepath.Join(h.b.cfgs.Get().Home, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := h.b.vault.idleFiles(t.Context(), time.Now(), nil); !errors.Is(err, errOwnerSessionsUnknown) || len(files) != 0 {
+		t.Errorf("without ~/.claude: %v, %v", files, err)
+	}
+}
+
+// TestEachDiskGetsItsRound (#1186): a round on one disk does not hold
+// another back, and a round that moved nothing holds back none.
+func TestEachDiskGetsItsRound(t *testing.T) {
+	t.Parallel()
+	h, dir, _ := moveHarness(t)
+	h.startVault()
+	round := func(vol string) {
+		t.Helper()
+		h.b.vault.freeUp(vol, 0, 1, nil)
+		h.vaultWait("the round", func(st vaultStatus) bool { return st.Job == "" })
+	}
+	round("core:main") // nothing to move yet
+	a := h.oldFile(dir, "docs/a.pdf")
+	if round("core:main"); onDisk(a) {
+		t.Fatal("a round that moved nothing held the disk back")
+	}
+	b := h.oldFile(dir, "docs/b.pdf")
+	if round("core:main"); !onDisk(b) {
+		t.Error("the same disk got a second round the same day")
+	}
+	if round("core:data"); onDisk(b) {
+		t.Error("another disk waits for the first one's day")
+	}
+}
+
+// TestOneRoundMovesItsMostInAll (#1187): what the vault's own files gave
+// counts toward the round's bound.
+func TestOneRoundMovesItsMostInAll(t *testing.T) {
+	t.Parallel()
+	h, dir, _ := moveHarness(t)
+	file := h.oldFile(dir, "docs/a.pdf")
+	own := h.oldFile(h.DataDir(), "vault/documents/main/rec.pdf")
+	recent := time.Now().Add(-20 * 24 * time.Hour)
+	if err := os.Chtimes(own, recent, recent); err != nil {
+		t.Fatal(err)
+	}
+	h.startVault()
+	if err := h.b.vault.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	h.vaultWait("the sync", func(st vaultStatus) bool { return st.Job == "" })
+	h.b.vault.roundMost = 300_000 // the vault's own file alone
+	h.b.vault.freeUp("core:data", 10_000_000, 10_000_000, nil)
 	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" })
 	if onDisk(own) || !onDisk(file) {
 		t.Errorf("on disk: the vault's own %v, the brain's %v", onDisk(own), onDisk(file))
