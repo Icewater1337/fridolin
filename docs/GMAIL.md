@@ -66,6 +66,8 @@ needs it, remove the access at
 "$FRIDOLIN_BIN" gmail list --query "from:anna after:2026/01/01 before:2026/02/01 is:unread" --max-results 20
 "$FRIDOLIN_BIN" gmail search subject:invoice          # the query as the argument
 "$FRIDOLIN_BIN" gmail get --id MESSAGE_ID             # headers, plain-text body, attachments
+"$FRIDOLIN_BIN" gmail attachment --id MESSAGE_ID --all                 # into the media inbox
+"$FRIDOLIN_BIN" gmail attachment --id MESSAGE_ID --name agenda.docx    # or --attachment ATTACHMENT_ID
 "$FRIDOLIN_BIN" gmail send --to a@example.com --cc b@example.com --subject "Hi" --body "…" --approval-id ID
 "$FRIDOLIN_BIN" gmail send --reply-to MESSAGE_ID --body "…" --approval-id ID   # stays in the thread
 "$FRIDOLIN_BIN" gmail label --id MESSAGE_ID --add STARRED --remove UNREAD
@@ -81,7 +83,22 @@ original's `Reply-To`, else `From`) from the message it answers; `--to` and
 `--subject` override. Subjects and names that are not ASCII are encoded as
 RFC 2047 words, the text as UTF-8. `get` prints the plain-text part, else
 the HTML part with its tags removed, at most 100 KiB, and lists attachments
-(name, type, size); downloading them is not offered yet.
+(name, type, size, `attachment_id`).
+
+`attachment` saves attachments of a message into the brain's own media
+inbox, at `gmail/MESSAGE_ID/NAME` (`NAME-2.ext` when the name is taken), and
+prints each file's `path`, `sha256`, `size` and `detected_type`: what its
+first bytes say it is. A file whose bytes contradict its name or type (a
+"PDF" that is not one, a `.docx` that is no zip, anything that is really a web
+page) is saved with `"type_mismatch": true` and a `warning`, so it is never
+filed silently. Beside each file, `NAME.mail.json` holds its provenance: the
+mail's sender, subject, date and id, `"untrusted": true` and the notice. A
+file over 10 MiB is refused. The bridge records each file it took, by message
+id and sha256, in `<data_dir>/brains/<brain>/gmail-taken.json`, which the
+brain cannot write; asked for it again, even after the brain moved or deleted
+it, `attachment` writes nothing and answers `"already_taken": true` with the
+path it had saved it at. Gmail issues new attachment ids each time a message
+is read; an id from an earlier `get` still works.
 
 ## Safety
 
@@ -94,6 +111,8 @@ the HTML part with its tags removed, at most 100 KiB, and lists attachments
   action. Nothing reaches Gmail without it. A draft that cannot be sent (no
   recipient, an address that does not parse) is refused before the approval
   is used.
+- `attachment` writes only into the brain's own media inbox and nothing to
+  Gmail, so a run whose risk level is read may use it, as it may `get`.
 - Label, archive and trash are writes: a run whose risk level is read, or any
   run in a lockdown, may not do them (trash is the way back for 30 days).
 - Each write is an audit line (`mail_write`) with the action, the message id,

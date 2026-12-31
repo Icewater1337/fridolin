@@ -478,6 +478,39 @@ func (in Inbox) Write(id, rel string, data []byte) (string, error) {
 	return filepath.Join(in.Path(id), rel), nil
 }
 
+// WriteNew writes data into folder dir of brain id's inbox under name,
+// made safe and made free (name-2.ext and on when it is taken), and
+// returns the file's path. Unlike Write it never replaces a file.
+func (in Inbox) WriteNew(id, dir, name string, data []byte) (string, error) {
+	inbox, err := in.Open(id)
+	if err != nil {
+		return "", err
+	}
+	defer inbox.Close()
+	if err := inbox.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	name = sanitizeMediaName(name)
+	for i := 1; ; i++ {
+		rel := filepath.Join(dir, mediaNameCandidate(name, i))
+		// Claimed with O_EXCL first, so that a second save of the same
+		// name cannot pick it too; Write then renames over the claim.
+		f, err := inbox.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) && i < lastMediaCandidate {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		f.Close()
+		p, err := in.Write(id, rel, data)
+		if err != nil {
+			_ = inbox.Remove(rel)
+		}
+		return p, err
+	}
+}
+
 // Resolve checks the paths handed to /ingest. A script may hand in files at
 // the top or in this brain's inbox; a brain token can name only its own files.
 // Errors preserve the HTTP contract without coupling storage to HTTP.

@@ -27,6 +27,7 @@ func (b *App) brainAPIHandler() http.Handler {
 		Google:         func() httpapi.BrainCalendarService { return b.google },
 		CalendarWrites: calendarWrites{b},
 		MailWrites:     calendarWrites{b},
+		MailInbox:      mailInbox{b},
 		MCPTools:       b.mcpToolsFor,
 		MCPCall:        b.mcpCall,
 		LiveNext:       b.live.next,

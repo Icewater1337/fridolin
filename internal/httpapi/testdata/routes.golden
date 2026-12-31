@@ -164,6 +164,7 @@ POST /api/whatsapp/pair
 POST /brain/calendar/events
 POST /brain/calendar/freebusy
 POST /brain/gmail/messages/{id}/archive
+POST /brain/gmail/messages/{id}/attachments
 POST /brain/gmail/messages/{id}/labels
 POST /brain/gmail/messages/{id}/trash
 POST /brain/gmail/send
