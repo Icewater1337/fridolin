@@ -232,7 +232,8 @@ Updates](PLAUD.md#updates)) with its pairing and settings.
   app also gives the page `window.FridolinNotePin` (`NotePinBridge`,
   `NotePin.kt`), and the web app shows a **NotePin** tab of its own
   (`#notepin`, `web/assets/pwa/notepin.js`): the NotePin's status, sync
-  and audio settings, voice mode, Ask Fridolin, pairing and the log, in
+  and audio settings, voice mode, Ask Fridolin, always listening (the wake
+  word "Hey Frido", docs/PLAUD.md), pairing and the log, in
   the theme chosen in Settings (only its tokens, so a theme picked there
   shows at once), with the tab bar staying. The
   tab reads the app's state every 1.5 seconds while it is shown and asks
