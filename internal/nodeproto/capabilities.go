@@ -418,6 +418,9 @@ func (c Capabilities) Allows(method string) bool {
 	if slices.Contains(GitMethods, method) {
 		return c.GitHost != nil
 	}
+	if method == MethodDiskSessions {
+		return c.DiskClean != nil && c.DiskClean.Sessions
+	}
 	if slices.Contains(DiskCleanMethods, method) {
 		return c.DiskClean != nil
 	}
@@ -453,7 +456,7 @@ func Covers(approved, declared Capabilities) bool {
 	if declared.FrideHost != nil && (approved.FrideHost == nil || declared.FrideHost.Native && !approved.FrideHost.Native) {
 		return false
 	}
-	if declared.AndroidBuild != nil && approved.AndroidBuild == nil || declared.Update != nil && approved.Update == nil || declared.DiskClean != nil && approved.DiskClean == nil {
+	if declared.AndroidBuild != nil && approved.AndroidBuild == nil || declared.Update != nil && approved.Update == nil || declared.DiskClean != nil && (approved.DiskClean == nil || declared.DiskClean.Sessions && !approved.DiskClean.Sessions) {
 		return false
 	}
 	if !coversBackup(approved.Backup, declared.Backup) {
@@ -528,7 +531,7 @@ func Intersect(declared, approved Capabilities) Capabilities {
 		out.GitHost = &GitHostCap{Version: declared.GitHost.Version}
 	}
 	if declared.DiskClean != nil && approved.DiskClean != nil {
-		out.DiskClean = &DiskCleanCap{}
+		out.DiskClean = &DiskCleanCap{Sessions: declared.DiskClean.Sessions && approved.DiskClean.Sessions}
 	}
 	out.Agent = intersectWork(declared.Agent, approved.Agent)
 	out.Terminal = intersectWork(declared.Terminal, approved.Terminal)
@@ -669,7 +672,11 @@ func (c Capabilities) Summary() string {
 		parts = append(parts, "git-host")
 	}
 	if c.DiskClean != nil {
-		parts = append(parts, "disk-clean")
+		s := "disk-clean"
+		if c.DiskClean.Sessions {
+			s += " (reads your sessions)"
+		}
+		parts = append(parts, s)
 	}
 	if c.FullAccess {
 		parts = append(parts, "full-access")

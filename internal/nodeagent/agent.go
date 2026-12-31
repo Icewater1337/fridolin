@@ -119,6 +119,10 @@ type Agent struct {
 	// DiskMachine is the machine disk-clean cleans; nil offers none.
 	// `node run` sets it, so that no test ever cleans its developer's.
 	DiskMachine *diskclean.Machine
+	// OwnerSessions are the names of the files the owner's own Claude Code
+	// and Codex sessions used since then (usedfiles.InOwnerSessions); nil
+	// keeps disk-clean from offering to say.
+	OwnerSessions func(ctx context.Context, since time.Time) (map[string]bool, error)
 
 	core        coreHost
 	moves       coreMoves

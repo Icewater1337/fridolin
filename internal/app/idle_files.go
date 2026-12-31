@@ -1,14 +1,10 @@
 package app
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -16,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
@@ -24,6 +19,7 @@ import (
 
 	"github.com/Icewater1337/fridolin/internal/fsx"
 	"github.com/Icewater1337/fridolin/internal/platform"
+	"github.com/Icewater1337/fridolin/internal/usedfiles"
 )
 
 // Which files of the brain folders nobody uses (docs/DISK.md, "Moving
@@ -41,20 +37,6 @@ const (
 	// idleFileMin is the size from which moving a file is worth it.
 	idleFileMin = 256 << 10
 )
-
-// idleKinds are the extensions of the files that may go: what people look
-// at now and then, and no program needs to run.
-var idleKinds = func() map[string]bool {
-	out := map[string]bool{}
-	for _, x := range strings.Fields(`pdf epub docx doc xlsx xls pptx ppt odt ods odp key pages numbers
-		jpg jpeg png gif webp heic tif tiff bmp psd
-		mp3 m4a wav ogg oga opus flac aac amr aiff
-		mp4 m4v mov mkv avi webm 3gp
-		zip gz tgz tar 7z rar bz2 xz`) {
-		out["."+x] = true
-	}
-	return out
-}()
 
 // codeKinds and codeFiles tell a folder of code, whose pictures and
 // archives a program may need.
@@ -74,9 +56,10 @@ var textFolders = map[string]bool{"skills": true, "schedules": true, "agents": t
 var keptFolders = map[string]bool{"skills": true, "memories": true, "node_modules": true, "__pycache__": true, "venv": true}
 
 // errOwnerSessionsUnknown is why no file of the brain folders goes where
-// the owner's own Claude Code and Codex sessions cannot be read: whether
-// they used a file cannot be judged.
-var errOwnerSessionsUnknown = errors.New("your own Claude Code and Codex sessions cannot be read here (~/.claude/projects and ~/.codex/sessions are missing, or the core runs in its container), so nothing in the brain folders moves: whether you used a file cannot be judged")
+// the owner's own Claude Code and Codex sessions cannot be read, neither
+// here nor by the node on this machine: whether they used a file cannot be
+// judged.
+var errOwnerSessionsUnknown = errors.New("nothing in the brain folders moves: whether you still use a file cannot be judged, since your own Claude Code and Codex sessions cannot be read")
 
 // idleFile is a file of a brain folder that may go.
 type idleFile struct {
@@ -93,47 +76,73 @@ type idleFile struct {
 func (s *vaultService) idleFiles(ctx context.Context, now time.Time, on func(dir string) bool) ([]idleFile, error) {
 	s.refreshLayout()
 	l := s.currentLayout()
-	// The owner's own sessions, which are also the brains' where those run
-	// without a state of their own (no sandbox) or with the owner's setup.
-	owner := sync.OnceValues(func() (map[string]bool, error) {
-		home := s.cfgs.Get().Home
-		dirs := []string{
-			filepath.Join(cmp.Or(getenv(s.env, "CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")), "projects"),
-			filepath.Join(cmp.Or(getenv(s.env, "CODEX_HOME"), filepath.Join(home, ".codex")), "sessions"),
-		}
-		// In the container the owner's home is not there, and with neither
-		// folder this is no machine the owner's sessions can be read on.
-		if s.container || !slices.ContainsFunc(dirs, fsx.Exists) {
-			return nil, errOwnerSessionsUnknown
-		}
-		return namedFiles(ctx, now.Add(-idleFileFor), dirs...)
-	})
 	var out []idleFile
+	names, folders := map[string]bool{}, []string{}
 	for _, id := range slices.Sorted(maps.Keys(l.absBrainDirs)) {
 		dir := l.absBrainDirs[id]
 		b, known := l.backups[dir]
 		if _, inside := l.rel(dir); inside || !known || b.Skip != "" || on != nil && !on(dir) || s.busy != nil && s.busy(id) {
 			continue
 		}
-		files, err := s.idleIn(ctx, now, id, dir, b, l, owner)
+		files, err := s.idleIn(ctx, now, id, dir, b, l)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
-		}
-		if errors.Is(err, errOwnerSessionsUnknown) {
-			s.log.Warn("vault: no unused files of the brain folders move", "err", errOwnerSessionsUnknown)
-			return nil, errOwnerSessionsUnknown // it holds for every folder
 		}
 		if err != nil {
 			s.log.Warn("vault: looking for unused files", "brain", id, "err", err)
 			continue
 		}
+		if len(files) > 0 {
+			folders = append(folders, dir)
+		}
+		for _, f := range files {
+			names[usedfiles.Word(path.Base(f.rel))] = true
+		}
 		out = append(out, files...)
 	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	used, err := s.ownerUsed(ctx, now.Add(-idleFileFor), folders, slices.Sorted(maps.Keys(names)))
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Warn("vault: no unused files of the brain folders move", "err", err)
+		}
+		return nil, err
+	}
+	out = slices.DeleteFunc(out, func(f idleFile) bool { return used[usedfiles.Word(path.Base(f.rel))] })
 	slices.SortStableFunc(out, func(a, b idleFile) int { return a.last.Compare(b.last) })
 	return out, nil
 }
 
-func (s *vaultService) idleIn(ctx context.Context, now time.Time, id, dir string, b brainBackup, l vaultLayout, owner func() (map[string]bool, error)) ([]idleFile, error) {
+// ownerUsed are the files that the owner's own Claude Code and Codex
+// sessions used since then, as far as names, of files in folders, has
+// them. These sessions are also the brains' where those run without a
+// state of their own (no sandbox) or with the owner's setup. In the
+// container the owner's home is not there, and the node on the machine
+// reads them.
+func (s *vaultService) ownerUsed(ctx context.Context, since time.Time, folders, names []string) (map[string]bool, error) {
+	why := errors.New("the core runs in its container")
+	if !s.container {
+		used, err := usedfiles.InOwnerSessions(ctx, since, s.cfgs.Get().Home, func(name string) string { return getenv(s.env, name) })
+		if err == nil {
+			return used, nil
+		}
+		why = err
+	}
+	if s.nodeUsed != nil && ctx.Err() == nil {
+		used, err := s.nodeUsed(ctx, since, folders, names)
+		if err == nil {
+			return used, nil
+		}
+		why = fmt.Errorf("%w; %w", why, err)
+	}
+	return nil, cmp.Or(ctx.Err(), fmt.Errorf("%w: %w", errOwnerSessionsUnknown, why))
+}
+
+// idleIn lists the files of brain id's folder dir that may go, but for
+// what the owner's own sessions used (ownerUsed).
+func (s *vaultService) idleIn(ctx context.Context, now time.Time, id, dir string, b brainBackup, l vaultLayout) ([]idleFile, error) {
 	since := now.Add(-idleFileFor)
 	var out []idleFile
 	var texts []string // scripts, skills and instructions
@@ -186,7 +195,7 @@ func (s *vaultService) idleIn(ctx context.Context, now time.Time, id, dir string
 				(codeKinds[ext] || codeFiles[name] || textKinds[ext] && (text || rel == "") || ext == "" && (text || executable(e))) {
 				texts = append(texts, filepath.Join(dir, filepath.FromSlash(sub)))
 			}
-			if code || !e.Type().IsRegular() || !idleKinds[strings.ToLower(path.Ext(name))] {
+			if code || !e.Type().IsRegular() || !usedfiles.Kind(name) {
 				continue
 			}
 			fi, err := e.Info()
@@ -215,31 +224,26 @@ func (s *vaultService) idleIn(ctx context.Context, now time.Time, id, dir string
 		}
 	}
 	state := brainStateOf(AbsPath(s.cfgs.Boot().DataDir), id)
-	used, err := namedFiles(ctx, since, filepath.Join(state.claude, "projects"), filepath.Join(state.codex, "sessions"))
+	used, err := usedfiles.InSessions(ctx, since, filepath.Join(state.claude, "projects"), filepath.Join(state.codex, "sessions"))
 	if err != nil {
 		return nil, fmt.Errorf("reading what its runs used: %w", err)
 	}
-	owned, err := owner()
-	if err != nil {
-		return nil, fmt.Errorf("reading what your own sessions used: %w", err)
-	}
-	maps.Copy(used, owned)
 	if s.viewed != nil {
 		names, err := s.viewed(id, since)
 		if err != nil {
 			return nil, fmt.Errorf("reading what was opened on the Files page: %w", err)
 		}
 		for _, n := range names {
-			used[fileWord(path.Base(n))] = true
+			used[usedfiles.Word(path.Base(n))] = true
 		}
 	}
 	for _, p := range texts {
-		if err := namesInText(p, used); err != nil {
+		if err := usedfiles.InText(p, used); err != nil {
 			return nil, fmt.Errorf("reading what its scripts use: %w", err)
 		}
 	}
 	return slices.DeleteFunc(out, func(f idleFile) bool {
-		return tracked[norm.NFC.String(f.rel)] || used[fileWord(path.Base(f.rel))]
+		return tracked[norm.NFC.String(f.rel)] || used[usedfiles.Word(path.Base(f.rel))]
 	}), nil
 }
 
@@ -261,133 +265,6 @@ func (s *vaultService) lastChange(fi fs.FileInfo) time.Time {
 		return s.changed(fi)
 	}
 	return platform.LastChange(fi)
-}
-
-// namedFiles are the names of files of idleKinds (as fileWord has them)
-// that the tool calls in the transcripts below dirs name, of the sessions
-// that went on since then. The file system's access times do not say who
-// read a file: macOS does not keep them, and Docker does not pass them on.
-func namedFiles(ctx context.Context, since time.Time, dirs ...string) (map[string]bool, error) {
-	used := map[string]bool{}
-	for _, dir := range dirs {
-		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				if errors.Is(err, fs.ErrNotExist) {
-					return nil
-				}
-				return err
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if !d.Type().IsRegular() || path.Ext(d.Name()) != ".jsonl" {
-				return nil
-			}
-			if fi, err := d.Info(); err != nil || fi.ModTime().Before(since) {
-				return nil
-			}
-			return namedIn(p, used)
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	return used, nil
-}
-
-// Claude Code's and Codex's lines that hold a tool call, and not only what
-// one answered: a listing of a folder uses none of its files.
-var toolCallMarks = [][]byte{[]byte(`"type":"tool_use"`), []byte(`"type":"function_call"`), []byte(`"type":"custom_tool_call"`), []byte(`"type":"local_shell_call"`)}
-
-func namedIn(file string, used map[string]bool) error {
-	f, err := os.Open(file)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	r := bufio.NewReaderSize(f, 1<<16)
-	for {
-		line, err := r.ReadBytes('\n')
-		if slices.ContainsFunc(toolCallMarks, func(m []byte) bool { return bytes.Contains(line, m) }) {
-			var v any
-			if json.Unmarshal(line, &v) == nil {
-				namesInCalls(v, false, used)
-			}
-		}
-		if err != nil {
-			return nil // the end; a line half written has no call to miss
-		}
-	}
-}
-
-// namesInCalls adds the file names in the tool calls of v to used; in says
-// that v lies in one.
-func namesInCalls(v any, in bool, used map[string]bool) {
-	switch v := v.(type) {
-	case map[string]any:
-		switch v["type"] {
-		case "tool_use", "function_call", "custom_tool_call", "local_shell_call":
-			in = true
-		}
-		for _, x := range v {
-			namesInCalls(x, in, used)
-		}
-	case []any:
-		for _, x := range v {
-			namesInCalls(x, in, used)
-		}
-	case string:
-		if !in {
-			return
-		}
-		// Codex passes a call's arguments as JSON in a string.
-		var args any
-		if strings.HasPrefix(v, "{") && json.Unmarshal([]byte(v), &args) == nil {
-			namesInCalls(args, true, used)
-			return
-		}
-		namesInWords(v, used)
-	}
-}
-
-func namesInWords(text string, used map[string]bool) {
-	for w := range strings.FieldsFuncSeq(text, betweenFileWords) {
-		if w = strings.TrimRight(w, "."); idleKinds[strings.ToLower(path.Ext(w))] {
-			used[fileWord(w)] = true
-		}
-	}
-}
-
-// namesInText adds the file names in the script or text at p to used. Of a
-// very long one, which nobody wrote by hand, it reads the start.
-func namesInText(p string, used map[string]bool) error {
-	f, err := os.Open(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 4<<20))
-	namesInWords(string(data), used)
-	return err
-}
-
-// betweenFileWords splits a command or path into words. A file name with
-// spaces falls apart, so it counts as used when its last word is named:
-// rather one file too many stays.
-func betweenFileWords(r rune) bool {
-	return unicode.IsSpace(r) || strings.ContainsRune("/\\\"'`=:,;()[]{}<>|&*?", r)
-}
-
-// fileWord is the last word of the file name name, in one spelling.
-func fileWord(name string) string {
-	last := ""
-	for w := range strings.FieldsFuncSeq(name, betweenFileWords) {
-		last = w
-	}
-	return strings.ToLower(norm.NFC.String(last))
 }
 
 // gitFilesOf lists the files git tracks in the brain folder dir, none when

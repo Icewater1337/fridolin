@@ -8,17 +8,23 @@ import "time"
 // found itself, once the owner said yes to it. The core says how much may
 // go, never which files. "disk_clean": false in node.json keeps the node
 // from offering it.
-type DiskCleanCap struct{}
+type DiskCleanCap struct {
+	// Sessions lets the core ask which of its own files the node owner's
+	// Claude Code and Codex sessions used (disk.sessions): a file they
+	// still use does not go to the cloud when the disk is full.
+	Sessions bool `json:"sessions,omitempty"`
+}
 
 // The disk-clean methods.
 const (
-	MethodDiskClean   = "disk.clean"
-	MethodDiskFolders = "disk.folders"
-	MethodDiskRemove  = "disk.remove"
+	MethodDiskClean    = "disk.clean"
+	MethodDiskFolders  = "disk.folders"
+	MethodDiskRemove   = "disk.remove"
+	MethodDiskSessions = "disk.sessions"
 )
 
 // DiskCleanMethods are the methods of disk-clean.
-var DiskCleanMethods = []string{MethodDiskClean, MethodDiskFolders, MethodDiskRemove}
+var DiskCleanMethods = []string{MethodDiskClean, MethodDiskFolders, MethodDiskRemove, MethodDiskSessions}
 
 // DiskCleanParams ask for a cleanup.
 type DiskCleanParams struct {
@@ -74,4 +80,22 @@ type DiskRemoveParams struct {
 type DiskRemoveResult struct {
 	Bytes uint64 `json:"bytes"`
 	Free  uint64 `json:"free,omitempty"`
+}
+
+// DiskSessionsParams ask which of the core's files the owner's sessions
+// used.
+type DiskSessionsParams struct {
+	// Since is from when on a use counts.
+	Since time.Time `json:"since"`
+	// Folders are the brain folders the files lie in. A node without them
+	// is not on the core's machine, whose sessions count, and refuses.
+	Folders []string `json:"folders"`
+	// Names are the files' names (usedfiles.Word).
+	Names []string `json:"names"`
+}
+
+// DiskSessionsResult are those of the names that a session used. What else
+// the sessions hold stays on the node.
+type DiskSessionsResult struct {
+	Used []string `json:"used"`
 }

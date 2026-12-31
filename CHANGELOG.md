@@ -22,6 +22,14 @@ for compatibility.
   **Check what could go** then lists what would qualify. See docs/DISK.md,
   "Moving files to the cloud".
 
+- **A core in its container can move unused files too.** It cannot see your
+  own Claude Code and Codex sessions, so until now it moved nothing from the
+  brain folders. The node on that machine now looks up which of the files in
+  question your sessions still use, and answers with those names only.
+  **Waits for your approval** once the node runs this version, also when you
+  approved `disk-clean` before: the Nodes page shows it as `disk-clean
+  (reads your sessions)`. See docs/DISK.md, "Moving files to the cloud".
+
 - **Files that are only in the cloud are safer.** Before a file leaves the
   disk for Backblaze B2, the vault now also puts an encrypted copy on
   Google Drive; files that already left get theirs in the background. Each

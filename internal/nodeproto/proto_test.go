@@ -303,3 +303,31 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// An approval of disk-clean from before a node offered to look into its
+// owner's sessions does not cover that.
+func TestReadingSessionsNeedsItsOwnApproval(t *testing.T) {
+	clean, both := Capabilities{DiskClean: &DiskCleanCap{}}, Capabilities{DiskClean: &DiskCleanCap{Sessions: true}}
+	if Covers(clean, both) || !Covers(both, clean) || !Covers(both, both) {
+		t.Errorf("covers: %v, %v, %v", Covers(clean, both), Covers(both, clean), Covers(both, both))
+	}
+	for name, tc := range map[string]struct {
+		declared, approved Capabilities
+		want               bool
+	}{
+		"approved":          {both, both, true},
+		"not approved":      {both, clean, false},
+		"no longer offered": {clean, both, false},
+	} {
+		eff := Intersect(tc.declared, tc.approved)
+		if !eff.Allows(MethodDiskClean) || eff.Allows(MethodDiskSessions) != tc.want {
+			t.Errorf("%s: cleans %v, reads sessions %v", name, eff.Allows(MethodDiskClean), eff.Allows(MethodDiskSessions))
+		}
+	}
+	if (Capabilities{}).Allows(MethodDiskSessions) {
+		t.Error("allowed without disk-clean")
+	}
+	if got := both.Summary(); got != "disk-clean (reads your sessions)" {
+		t.Errorf("summary %q", got)
+	}
+}

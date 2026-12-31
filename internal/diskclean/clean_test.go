@@ -316,21 +316,21 @@ func TestOpenFilesTrustsOnlyLsofsExitOne(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a shell script for lsof")
 	}
-	home := t.TempDir()
-	t.Setenv("PATH", t.TempDir()) // so that find takes the fake in ~/.local/bin
+	bin := t.TempDir()
+	t.Setenv("PATH", bin) // where find looks first: macOS has an lsof in /usr/sbin
 	for script, ok := range map[string]bool{
 		"echo n/other/file; exit 1":     true,
 		"echo n/other/file; exit 2":     false,
 		"echo n/other/file; kill -9 $$": false,
 	} {
-		lsof := put(t, filepath.Join(home, ".local/bin/lsof"), 0, 0)
+		lsof := put(t, filepath.Join(bin, "lsof"), 0, 0)
 		if err := os.WriteFile(lsof, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chmod(lsof, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		open, err := host{home: home}.openFiles(t.Context())
+		open, err := host{}.openFiles(t.Context())
 		if got := err == nil && slices.Equal(open, []string{"/other/file"}); got != ok {
 			t.Errorf("%s: openFiles = %v, %v", script, open, err)
 		}
