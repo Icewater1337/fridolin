@@ -208,4 +208,6 @@ On a node they are in `git/` in the node's state dir.
   last asked, which a push's lease names; `refs/agreed/` is what both
   sides had in common last, which tells a new commit here from a new one
   there; `refs/gone/` keeps what a branch pointed at before it went, for
-  30 days.
+  30 days, and, as `<oid>.own-<branch>`, a commit of a branch's own that
+  main moved onto, which tells a fast-forwarded branch from a copy of
+  main once the branch is gone.
