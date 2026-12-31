@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Icewater1337/fridolin/internal/google"
 )
 
 const gmailUsage = `Usage: fridolin gmail COMMAND [flags]
@@ -29,7 +32,8 @@ Commands:
             prints each one's path, its real type from its first bytes and
             already_taken when an earlier call saved it (at most 10 MiB each)
   send      a message (--to, --cc, --bcc, --subject, --body or --body-file);
-            --reply-to ID answers that message in its thread
+            --reply-to ID answers that message in its thread; --attach FILE
+            (repeatable, FILE=NAME names it for the recipient) adds a file
   label     --add / --remove labels (names, or INBOX, UNREAD, STARRED) on --id
   archive   takes --id out of the inbox
   trash     moves --id to the trash (Gmail keeps it 30 days)
@@ -101,6 +105,8 @@ func Gmail(args []string, t IO) int {
 			Body       string   `json:"body"`
 			ReplyTo    string   `json:"reply_to"`
 			ApprovalID string   `json:"approval_id"`
+
+			Attachments []google.MailFile `json:"attachments,omitempty"`
 		}
 		to := flags.String("to", "", "recipients, separated by commas (a reply defaults to the sender)")
 		cc := flags.String("cc", "", "Cc recipients, separated by commas")
@@ -110,7 +116,24 @@ func Gmail(args []string, t IO) int {
 		file := flags.String("body-file", "", "a file with the text, instead of --body")
 		flags.StringVar(&d.ReplyTo, "reply-to", "", "the ID of the message this answers, to stay in its thread")
 		flags.StringVar(&d.ApprovalID, "approval-id", "", "the approval_id request_approval answered approved with (required)")
+		var attach [][2]string
+		flags.Func("attach", "a file to attach, read on this machine; repeat for more (25 MB together at most). PATH=NAME sends it as NAME", func(v string) error {
+			path, name := attachArg(v)
+			attach = append(attach, [2]string{path, name})
+			return nil
+		})
 		run = func(c *gmailRun) (any, error) {
+			for _, a := range attach {
+				b, err := os.ReadFile(a[0])
+				if err != nil {
+					return nil, fmt.Errorf("--attach: %w", err)
+				}
+				d.Attachments = append(d.Attachments, google.MailFile{Name: a[1], Data: b})
+			}
+			// Checked here too: a file too big is not uploaded to the bridge first.
+			if err := google.CheckAttachments(d.Attachments); err != nil {
+				return nil, err
+			}
 			// Unsplit: the bridge parses each as an RFC 5322 list, so a
 			// quoted name with a comma ("Doe, John" <…>) stays one address.
 			d.To, d.Cc, d.Bcc = oneEntry(*to), oneEntry(*cc), oneEntry(*bcc)
@@ -184,6 +207,18 @@ func (c *gmailRun) get(path string, q url.Values) (any, error) {
 
 func (c *gmailRun) send(method, path string, body any) (any, error) {
 	return c.call(method, path, body)
+}
+
+// attachArg is --attach's PATH or PATH=NAME: the path, and the name the
+// recipient sees (the file's own name without NAME). A path that exists
+// as given is a path, even with an = in it.
+func attachArg(v string) (path, name string) {
+	if _, err := os.Stat(v); err != nil {
+		if i := strings.LastIndex(v, "="); i > 0 && i < len(v)-1 {
+			return v[:i], v[i+1:]
+		}
+	}
+	return v, filepath.Base(v)
 }
 
 func oneEntry(s string) []string {

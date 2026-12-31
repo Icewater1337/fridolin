@@ -167,6 +167,11 @@ func (g *Auth) googleAPI(ctx context.Context, tok *Token, service, path, method 
 	if err != nil {
 		return fmt.Errorf("could not reach %s (%w); this is usually temporary, try again in a minute", svcName, err)
 	}
+	return googleAnswer(resp, service, svcName, out)
+}
+
+// googleAnswer reads a Google API's answer into out, or its error.
+func googleAnswer(resp *http.Response, service, svcName string, out any) error {
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		var e struct {
