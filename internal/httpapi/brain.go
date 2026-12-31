@@ -30,6 +30,7 @@ type BrainCalendarService interface {
 	Note(string, error)
 	ListMail(context.Context, *google.Token, string, int) (*google.MailListing, error)
 	GetMail(context.Context, *google.Token, string) (*google.MailMessage, error)
+	MailAttachmentData(context.Context, *google.Token, string, google.MailAttachment) ([]byte, error)
 	PrepareMail(context.Context, *google.Token, google.MailDraft) (*google.PreparedMail, error)
 	SendMail(context.Context, *google.Token, *google.PreparedMail) (*google.MailSent, error)
 	ModifyMailLabels(context.Context, *google.Token, string, []string, []string) error
@@ -47,7 +48,9 @@ type BrainAPI struct {
 	CalendarWrites CalendarWriteGuard
 	// MailWrites is the same for Gmail's writes.
 	MailWrites MailWriteGuard
-	Memory     BrainMemoryService
+	// MailInbox saves Gmail attachments into a brain's media inbox.
+	MailInbox MailInbox
+	Memory    BrainMemoryService
 	// MCPTools and MCPCall serve a run's MCP server (fridolin mcp --run):
 	// the tools the run's token may use, and a call of one. run is the
 	// run id the server was started with, which must be the token's.

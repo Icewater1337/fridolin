@@ -37,11 +37,16 @@ func (g *Auth) gmail(ctx context.Context, tok *Token, method, path string, query
 	return g.googleAPI(ctx, tok, "Gmail", gmailAPI+path, method, query, body, out)
 }
 
-// MailAttachment is a file attached to a message.
+// MailAttachment is a file attached to a message. AttachmentID names it
+// for users.messages.attachments.get; Gmail issues a new one each time the
+// message is read, and an older one keeps working. A small file comes
+// inline instead, with no id.
 type MailAttachment struct {
-	Filename string `json:"filename"`
-	MimeType string `json:"mime_type"`
-	Size     int    `json:"size"`
+	Filename     string `json:"filename"`
+	MimeType     string `json:"mime_type"`
+	Size         int    `json:"size"`
+	AttachmentID string `json:"attachment_id,omitempty"`
+	inline       string // the base64url body of a file Gmail sent inline
 }
 
 // MailMessage is a message as `fridolin gmail` prints it. Body is set by get
@@ -79,8 +84,9 @@ type gmailPart struct {
 		Value string `json:"value"`
 	} `json:"headers"`
 	Body struct {
-		Size int    `json:"size"`
-		Data string `json:"data"`
+		Size         int    `json:"size"`
+		Data         string `json:"data"`
+		AttachmentID string `json:"attachmentId"`
 	} `json:"body"`
 	Parts []gmailPart `json:"parts"`
 }
@@ -128,7 +134,8 @@ func plainBody(p gmailPart) (text string, atts []MailAttachment) {
 	walk = func(p gmailPart) {
 		switch {
 		case p.Filename != "":
-			atts = append(atts, MailAttachment{Filename: p.Filename, MimeType: p.MimeType, Size: p.Body.Size})
+			atts = append(atts, MailAttachment{Filename: p.Filename, MimeType: p.MimeType, Size: p.Body.Size,
+				AttachmentID: p.Body.AttachmentID, inline: p.Body.Data})
 		case p.MimeType == "text/plain" && plain == "":
 			plain = decodeBase64URL(p.Body.Data)
 		case p.MimeType == "text/html" && html == "":
@@ -143,6 +150,49 @@ func plainBody(p gmailPart) (text string, atts []MailAttachment) {
 		plain = strings.TrimSpace(htmlTag.ReplaceAllString(html, " "))
 	}
 	return plain, atts
+}
+
+// MaxMailAttachment is the largest attachment MailAttachmentData takes: its
+// base64 must fit the 16 MiB googleAPI reads of an answer.
+const MaxMailAttachment = 10 << 20
+
+// ErrAttachmentTooLarge is the answer for a file over MaxMailAttachment.
+var ErrAttachmentTooLarge = fmt.Errorf("the attachment is larger than %d MiB, the most fridolin downloads", MaxMailAttachment>>20)
+
+// MailAttachmentData is the content of attachment a of message msgID: the
+// inline body when Gmail sent one, else users.messages.attachments.get.
+func (g *Auth) MailAttachmentData(ctx context.Context, tok *Token, msgID string, a MailAttachment) ([]byte, error) {
+	if a.Size > MaxMailAttachment {
+		return nil, ErrAttachmentTooLarge
+	}
+	data := a.inline
+	if data == "" {
+		if a.AttachmentID == "" {
+			return nil, errors.New("no content from Gmail for " + strconv.Quote(a.Filename))
+		}
+		var body struct {
+			Size int    `json:"size"`
+			Data string `json:"data"`
+		}
+		if err := g.gmail(ctx, tok, "GET", "/messages/"+url.PathEscape(msgID)+"/attachments/"+url.PathEscape(a.AttachmentID), nil, nil, &body); err != nil {
+			return nil, err
+		}
+		data = body.Data
+	}
+	b, err := base64.URLEncoding.DecodeString(padBase64(data))
+	if err != nil {
+		return nil, fmt.Errorf("the content Gmail gave for %q is not base64url: %w", a.Filename, err)
+	}
+	if len(b) > MaxMailAttachment {
+		return nil, ErrAttachmentTooLarge
+	}
+	return b, nil
+}
+
+// padBase64 restores the padding Gmail sometimes leaves off.
+func padBase64(s string) string {
+	s = strings.TrimRight(s, "=")
+	return s + strings.Repeat("=", (4-len(s)%4)%4)
 }
 
 func decodeBase64URL(s string) string {

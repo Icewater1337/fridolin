@@ -17,6 +17,16 @@ for compatibility.
   still needs the owner's approval, and its audit line names the files.
   See docs/GMAIL.md, "Commands".
 
+- **A brain can download mail attachments.** `fridolin gmail attachment
+  --id MESSAGE_ID --all` (or `--name FILE`, `--attachment ID`) saves a
+  message's attachments into the brain's media inbox, where it files them
+  like a file sent on WhatsApp. Each file is checked against its first
+  bytes (a "PDF" that is really a web page is flagged, not filed), capped at
+  10 MiB, and has the mail's sender, subject and date beside it, marked
+  untrusted. The bridge remembers what it took, so asking again answers
+  `already_taken` instead of saving a second copy. `gmail get` now prints
+  each attachment's `attachment_id`. See docs/GMAIL.md.
+
 - **A full disk can send unused files to the cloud.** When a disk still
   lacks room after its cleanup, Fridolin can move documents, pictures,
   recordings and archives in the brain folders that nobody used for 60
@@ -28,6 +38,14 @@ for compatibility.
   forget` with its path deletes both copies. **Off by default**: `disk.move_files: true` turns it on, and
   **Check what could go** then lists what would qualify. See docs/DISK.md,
   "Moving files to the cloud".
+
+- **A core in its container can move unused files too.** It cannot see your
+  own Claude Code and Codex sessions, so until now it moved nothing from the
+  brain folders. The node on that machine now looks up which of the files in
+  question your sessions still use, and answers with those names only.
+  **Waits for your approval** once the node runs this version, also when you
+  approved `disk-clean` before: the Nodes page shows it as `disk-clean
+  (reads your sessions)`. See docs/DISK.md, "Moving files to the cloud".
 
 - **Files that are only in the cloud are safer.** Before a file leaves the
   disk for Backblaze B2, the vault now also puts an encrypted copy on

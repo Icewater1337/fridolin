@@ -27,6 +27,10 @@ type fakeCleaner struct {
 	calls   []string
 	frees   uint64 // what a cleanup that deletes frees
 	folders []nodeproto.DiskFolder
+	// used are the files the owner's sessions there used, and lacks is the
+	// node that has no brain folders.
+	used  []string
+	lacks string
 }
 
 func (f *fakeCleaner) call(_ context.Context, node, method string, params, out any) error {
@@ -53,6 +57,11 @@ func (f *fakeCleaner) call(_ context.Context, node, method string, params, out a
 		f.disks.brains.Free += n
 		f.folders = slices.Delete(f.folders, i, i+1)
 		res = nodeproto.DiskRemoveResult{Bytes: n, Free: f.disks.brains.Free}
+	case nodeproto.DiskSessionsParams:
+		if node == f.lacks {
+			return nodeproto.Errorf(nodeproto.CodeNotFound, "the brain folder %s is not on this machine", p.Folders[0])
+		}
+		res = nodeproto.DiskSessionsResult{Used: slices.DeleteFunc(slices.Clone(p.Names), func(n string) bool { return !slices.Contains(f.used, n) })}
 	default:
 		res = nodeproto.DiskFoldersResult{Folders: f.folders}
 	}
@@ -76,8 +85,8 @@ func withCleaner(t *testing.T, cfg string, free uint64) (*harness, *diskService,
 	h.AddBrain(manifest.Manifest{ID: "main", Name: "Main", Routing: manifest.Routing{HandlesDMs: true}})
 	mac := diskNode("aaa", "mac-mini", 460*testGB, free, time.Now())
 	mac.Online = true
-	mac.Declared.DiskClean = &nodeproto.DiskCleanCap{}
-	mac.Effective.DiskClean = &nodeproto.DiskCleanCap{}
+	mac.Declared.DiskClean = &nodeproto.DiskCleanCap{Sessions: true}
+	mac.Effective.DiskClean = &nodeproto.DiskCleanCap{Sessions: true}
 	f := &fakeDisks{data: disk.Space{Total: 453 * testGB, Free: 377 * testGB}, brains: disk.Space{Total: 460 * testGB, Free: free}, views: []nodes.View{mac}}
 	d := useFakeDisks(h, f)
 	c := &fakeCleaner{disks: f}

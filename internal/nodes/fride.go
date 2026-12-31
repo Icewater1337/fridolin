@@ -50,6 +50,8 @@ var slowCalls = map[string]time.Duration{
 	nodeproto.MethodDiskClean:   20 * time.Minute,
 	nodeproto.MethodDiskFolders: 10 * time.Minute,
 	nodeproto.MethodDiskRemove:  20 * time.Minute,
+	// It reads two months of session transcripts, gigabytes for some.
+	nodeproto.MethodDiskSessions: 10 * time.Minute,
 }
 
 // FrideTask hands the FrIDE of node id a message.

@@ -42,7 +42,7 @@ export function capSummary(c) {
   }
   if (c && c.core_host) parts.push('core-host');
   if (c && c.git_host) parts.push('git-host');
-  if (c && c.disk_clean) parts.push('disk-clean');
+  if (c && c.disk_clean) parts.push(c.disk_clean.sessions ? 'disk-clean (reads your sessions)' : 'disk-clean');
   return parts.length ? parts.join(', ') : 'nothing';
 }
 

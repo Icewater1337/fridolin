@@ -235,6 +235,10 @@ type vaultService struct {
 	// (platform.LastChange when nil): what idleFiles goes by.
 	busy     func(brain string) bool
 	gitFiles func(ctx context.Context, brain, dir string) ([]string, error)
+	// nodeUsed asks the node on the core's machine which of names, files in
+	// folders, the owner's own sessions there used since then; nil for no
+	// nodes.
+	nodeUsed func(ctx context.Context, since time.Time, folders, names []string) (map[string]bool, error)
 	changed  func(fs.FileInfo) time.Time
 	// viewed are the files of a brain's folder that people opened or
 	// changed on the Files page or the site since then; nil for none.

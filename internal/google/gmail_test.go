@@ -88,6 +88,8 @@ func gmailFake(t *testing.T, sent *map[string]string) *httptest.Server {
 		case r.URL.Path == "/gmail/v1/users/me/messages/comma" && r.Method == "GET":
 			fmt.Fprint(w, `{"id":"comma","threadId":"T2","payload":{"headers":[
 				{"name":"From","value":"=?UTF-8?Q?M=C3=BCller=2C_Hans?= <hans@example.com>"},{"name":"Subject","value":"x"}]}}`)
+		case r.URL.Path == "/gmail/v1/users/me/messages/att/attachments/AID-1" && r.Method == "GET":
+			fmt.Fprint(w, `{"size":8,"data":"JVBERi0xLjc"}`) // %PDF-1.7, unpadded
 		case r.URL.Path == "/gmail/v1/users/me/messages/send" && r.Method == "POST":
 			var b map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&b)
@@ -189,5 +191,32 @@ func TestPlainBodyAndAttachments(t *testing.T) {
 	htmlOnly.Body.Data = enc("<style>x{}</style><b>hi</b>")
 	if text, _ := plainBody(htmlOnly); text != "hi" {
 		t.Fatalf("%q", text)
+	}
+}
+
+// TestMailAttachmentData: a large file comes from attachments.get by its
+// id, a small one from its inline body, and one over the cap is refused
+// before Gmail is asked.
+func TestMailAttachmentData(t *testing.T) {
+	t.Parallel()
+	srv := gmailFake(t, &map[string]string{})
+	g := New(googleTestOptions(Options{CredsDir: t.TempDir, ClientPath: t.TempDir() + "/c.json"}, srv))
+	tok := &Token{Token: "x", Scopes: []string{GmailScope}}
+	p := gmailPart{MimeType: "multipart/mixed", Parts: []gmailPart{{MimeType: "application/pdf", Filename: "big.pdf"}, {MimeType: "text/plain", Filename: "s.txt"}}}
+	p.Parts[0].Body.AttachmentID, p.Parts[0].Body.Size = "AID-1", 8
+	p.Parts[1].Body.Data = base64.URLEncoding.EncodeToString([]byte("hi"))
+	_, atts := plainBody(p)
+	if len(atts) != 2 || atts[0].AttachmentID != "AID-1" {
+		t.Fatalf("%+v", atts)
+	}
+	if b, err := g.MailAttachmentData(t.Context(), tok, "att", atts[0]); err != nil || string(b) != "%PDF-1.7" {
+		t.Fatalf("fetched: %q %v", b, err)
+	}
+	if b, err := g.MailAttachmentData(t.Context(), tok, "att", atts[1]); err != nil || string(b) != "hi" {
+		t.Fatalf("inline: %q %v", b, err)
+	}
+	big := MailAttachment{Filename: "x", Size: MaxMailAttachment + 1, AttachmentID: "nope"}
+	if _, err := g.MailAttachmentData(t.Context(), tok, "att", big); !errors.Is(err, ErrAttachmentTooLarge) {
+		t.Fatalf("too large: %v", err)
 	}
 }
