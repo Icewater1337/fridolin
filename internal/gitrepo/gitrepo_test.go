@@ -817,13 +817,41 @@ func TestMerged(t *testing.T) {
 	w.commit("mine", "f", "1\n", "f")
 	w.git(mine, "push", "-q", "origin", "ff")
 	is("ff", open)
-	time.Sleep(1100 * time.Millisecond) // the reflogs count in seconds
+	// In the same second as the branch, too (#1180).
 	w.git(mine, "checkout", "-q", "main")
 	w.git(mine, "merge", "-q", "--ff-only", "ff")
 	w.git(mine, "push", "-q", "origin", "main")
 	is("ff", merged)
+	// And when the branch goes in the push that fast-forwards main (#1180).
+	w.git(mine, "checkout", "-q", "-b", "gone")
+	w.commit("mine", "g", "1\n", "g")
+	w.git(mine, "push", "-q", "origin", "gone")
+	w.git(mine, "checkout", "-q", "main")
+	w.git(mine, "merge", "-q", "--ff-only", "gone")
+	w.git(mine, "push", "-q", "origin", "main", ":gone")
+	is("gone", merged)
+	is("copy", none)
 	since = time.Now().Add(time.Hour)
 	is("two", none)
+}
+
+// A branch and main fast-forwarded onto it, both new in one fetch from
+// the original, are merged work (#1180).
+func TestMergedInOneFetch(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, true)
+	col := w.at("colleague")
+	since := time.Now().Add(-time.Minute)
+	w.git(col, "checkout", "-q", "-b", "ff")
+	w.commit("colleague", "f", "1\n", "f")
+	w.git(col, "push", "-q", "origin", "ff")
+	w.git(col, "checkout", "-q", "main")
+	w.git(col, "merge", "-q", "--ff-only", "ff")
+	w.git(col, "push", "-q", "origin", "main")
+	w.sync()
+	if r := w.do(Op{Kind: OpMerged, Ref: "ff", Since: since}); !r.Merged {
+		t.Fatalf("ff: %+v, want merged", r)
+	}
 }
 
 func TestNames(t *testing.T) {
