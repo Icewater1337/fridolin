@@ -81,10 +81,21 @@ func TestDiskCleanCall(t *testing.T) {
 }
 
 func TestDiskSessions(t *testing.T) {
-	brain := t.TempDir()
+	home, outside := t.TempDir(), t.TempDir()
+	brain := filepath.Join(home, "brains", "main")
+	for _, dir := range []string{brain, outside, filepath.Join(home, "photos")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{brain, outside} {
+		if err := os.WriteFile(filepath.Join(dir, "brain.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var logged strings.Builder
 	var fail error
-	a := &Agent{Dir: t.TempDir(), DiskMachine: &diskclean.Machine{},
+	a := &Agent{Dir: t.TempDir(), DiskMachine: &diskclean.Machine{Home: home},
 		Logf: func(format string, args ...any) { fmt.Fprintf(&logged, format+"\n", args...) }}
 	if a.diskCleanDeclared().Sessions {
 		t.Error("offers to read sessions it does not know")
@@ -133,6 +144,15 @@ func TestDiskSessions(t *testing.T) {
 	} {
 		if used, code := ask(tc.p); code != tc.code {
 			t.Errorf("%s: %q, %s", name, used, code)
+		}
+	}
+	// It does not say what else is on the machine: a folder that is there
+	// and one that is not get the same answer.
+	for _, dir := range []string{filepath.Join(home, "photos"), filepath.Join(home, "none"), home, outside, filepath.Join(brain, "..", "..", "..", filepath.Base(outside)), "brains/main", "/", ""} {
+		p := good
+		p.Folders = []string{dir}
+		if used, code := ask(p); code != nodeproto.CodeNotFound {
+			t.Errorf("folder %q: %q, %s", dir, used, code)
 		}
 	}
 	fail = errors.New("no permission")

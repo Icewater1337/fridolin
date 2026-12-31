@@ -86,6 +86,23 @@ func (a *Agent) diskCleanCall(ctx context.Context, method string, params json.Ra
 	return nil, nodeproto.Errorf(nodeproto.CodeUnsupported, "no method %q", method)
 }
 
+// brainBelow reports whether dir is a brain folder below home. It says no
+// to every other folder, there or not, so that the core cannot find out
+// with it what else the machine holds.
+func brainBelow(home, dir string) bool {
+	rel, err := filepath.Rel(home, dir)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	fi, err := root.Stat(filepath.Join(rel, "brain.json"))
+	return err == nil && fi.Mode().IsRegular()
+}
+
 // diskSessions answers which of the names the core asks about the owner's
 // own sessions used. The log has how many, not which.
 func (a *Agent) diskSessions(ctx context.Context, params json.RawMessage) (any, *nodeproto.Error) {
@@ -100,8 +117,8 @@ func (a *Agent) diskSessions(ctx context.Context, params json.RawMessage) (any, 
 		return nil, nodeproto.Errorf(nodeproto.CodeBadRequest, "%s needs since and folders", nodeproto.MethodDiskSessions)
 	}
 	for _, dir := range p.Folders {
-		if fi, err := os.Stat(dir); !filepath.IsAbs(dir) || err != nil || !fi.IsDir() {
-			return nil, nodeproto.Errorf(nodeproto.CodeNotFound, "the brain folder %s is not on this machine, so its sessions say nothing about the files there", dir)
+		if !brainBelow(a.DiskMachine.Home, dir) {
+			return nil, nodeproto.Errorf(nodeproto.CodeNotFound, "%s is no brain folder below the home folder on this machine, so its sessions say nothing about the files there", dir)
 		}
 	}
 	for _, name := range p.Names {

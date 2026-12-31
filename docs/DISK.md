@@ -142,14 +142,15 @@ Notes, databases, code and settings never move.
 
 **What the node tells about your sessions.** The core sends the node the
 names of the files that would otherwise go, and the node answers which of
-them your Claude Code and Codex sessions named in a tool call in the last
-60 days. Nothing else of the sessions leaves the node: no text, no folder,
-no name the core did not ask about, and its log only counts. The node
-answers only when the brain folders lie on its machine, so that another
-machine with a disk of the same size is not mistaken for the core's. This
-is a part of `disk-clean` that **needs your approval** too, also when you
-approved `disk-clean` before the node offered it: the Nodes page lists it as
-`disk-clean (reads your sessions)`.
+them your Claude Code and Codex sessions named in a tool call in the last 60
+days. Nothing else of the sessions leaves the node: no text, no folder, no
+name the core did not ask about, and its log only counts. The node answers
+only about brain folders (with a `brain.json`) below your home folder on its
+machine, so that another machine with a disk of the same size is not
+mistaken for the core's. It says no to every other folder, whether it is
+there or not. This is a part of `disk-clean` that **needs your approval**
+too, also when you approved `disk-clean` before the node offered it: the
+Nodes page lists it as `disk-clean (reads your sessions)`.
 
 Claude Code deletes transcripts after 30 days unless its setting
 `cleanupPeriodDays` says otherwise. Set it to 60 or more, or a file you last
