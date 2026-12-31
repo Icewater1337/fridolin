@@ -75,11 +75,13 @@ type fetchTestRecord struct {
 	Bytes int64     `json:"bytes"`
 	// Mended are the files whose bad copy was replaced from the good one,
 	// Failed those with a bad copy still, and why; Told those of Failed
-	// the owner heard about.
-	Mended map[string]string `json:"mended,omitempty"`
-	Failed map[string]string `json:"failed,omitempty"`
-	Told   []string          `json:"told,omitempty"`
-	Error  string            `json:"error,omitempty"`
+	// the owner heard about. Skipped are those with a copy that could not
+	// be fetched now (Drive not connected).
+	Mended  map[string]string `json:"mended,omitempty"`
+	Failed  map[string]string `json:"failed,omitempty"`
+	Skipped map[string]string `json:"skipped,omitempty"`
+	Told    []string          `json:"told,omitempty"`
+	Error   string            `json:"error,omitempty"`
 }
 
 // These say why the cold files have no second copy.
@@ -208,7 +210,7 @@ func (s *vaultService) fetchTest(ctx context.Context, run *vaultRun) {
 	for _, m := range s.movedFolders(ctx, run, nil) {
 		r, merr := m.v.Verify(ctx, fetchTestFiles, fetchTestBytes)
 		rep.Files, rep.Bytes, err = rep.Files+r.Files, rep.Bytes+r.Bytes, errors.Join(err, merr)
-		rep.Mended, rep.Failed = m.addAbs(rep.Mended, r.Mended), m.addAbs(rep.Failed, r.Failed)
+		rep.Mended, rep.Failed, rep.Skipped = m.addAbs(rep.Mended, r.Mended), m.addAbs(rep.Failed, r.Failed), m.addAbs(rep.Skipped, r.Skipped)
 	}
 	if ctx.Err() != nil {
 		return
@@ -229,7 +231,7 @@ func (m *movedFolder) addAbs(all, of map[string]string) map[string]string {
 }
 
 func (s *vaultService) recordFetchTest(rep vault.VerifyReport, err error, now time.Time) {
-	rec := &fetchTestRecord{At: now, OK: err == nil && len(rep.Failed) == 0, Files: rep.Files, Bytes: rep.Bytes, Mended: rep.Mended, Failed: rep.Failed}
+	rec := &fetchTestRecord{At: now, OK: err == nil && len(rep.Failed) == 0, Files: rep.Files, Bytes: rep.Bytes, Mended: rep.Mended, Failed: rep.Failed, Skipped: rep.Skipped}
 	if err != nil {
 		rec.Error = err.Error()
 	}

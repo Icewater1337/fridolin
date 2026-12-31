@@ -190,6 +190,9 @@ func VaultStatusText(data []byte, now time.Time) (string, error) {
 		for _, p := range slices.Sorted(maps.Keys(r.Mended)) {
 			line("  mended %s: %s", p, r.Mended[p])
 		}
+		for _, p := range slices.Sorted(maps.Keys(r.Skipped)) {
+			line("  not checked %s: %s", p, r.Skipped[p])
+		}
 		if r.Error != "" {
 			line("  %s", r.Error)
 		}
