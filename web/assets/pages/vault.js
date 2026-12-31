@@ -252,8 +252,10 @@ export default /** @satisfies {PageModule} */ ({
       if (!test || !test.at) return h('span.muted', 'never');
       const failed = Object.entries(test.failed || {});
       const mended = Object.keys(test.mended || {});
+      const skipped = Object.keys(test.skipped || {});
       return h('span', test.ok ? pill('Intact', 'ok') : pill('Failed', 'bad'), ' ', timeAgo(test.at), ` · ${plural(test.files, 'file')}, ${fmtBytes(test.bytes)}`,
         mended.length ? ` · ${mended.length} mended from the other copy` : null,
+        skipped.length ? ` · ${skipped.length} not checked, Google Drive not connected` : null,
         failed.map(([path, why]) => errorLine(`${path}: ${why}`)), errorLine(test.error));
     }
 

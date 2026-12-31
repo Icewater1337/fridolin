@@ -1794,6 +1794,8 @@ export interface FetchTestRecord {
   /** A bad copy replaced from the good one, by path: what was wrong. */
   mended?: Record<string, string>;
   failed?: Record<string, string>;
+  /** A copy that could not be fetched now (Drive not connected), by path. */
+  skipped?: Record<string, string>;
   told?: string[];
   error?: string;
 }

@@ -79,7 +79,9 @@ A file sent cold is only in B2. Three things make that safe:
   and compares their bytes with the hash from their upload. It writes
   nothing to disk. A copy that is gone or damaged is replaced from the
   other one, and checked again the next day. You get a message when a file
-  could not be mended in two tests in a row.
+  could not be mended in two tests in a row. While Google Drive is not
+  connected, a file with a second copy is not checked (`fridolin vault
+  status` lists it as not checked) and is taken again once Drive is back.
 - **A restore drill each month** ([below](#commands-and-the-dashboard)),
   after the last one, whoever started it, and again the day after one that
   failed. It needs room for the whole snapshot and 10 GB besides, on the
@@ -96,7 +98,9 @@ of. They never go without the second copy, also with `vault.single_copy`.
 
 Bringing a file back takes the copy in B2, and the one on Google Drive
 when that is gone, damaged or not reachable. `fridolin vault forget`
-deletes both.
+deletes both. While Drive is not connected it keeps the files that may
+have a copy there, and says so, rather than leave that copy behind
+nameless: forget them again once Drive is back.
 
 ## Brains and the vault
 
