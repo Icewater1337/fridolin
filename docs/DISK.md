@@ -90,8 +90,11 @@ that nobody uses to the cloud, where the vault keeps its cold files
 only once it has two encrypted copies, in Backblaze B2 and on Google
 Drive, and both are shown to be there.
 
-It looks once a day at most, moves the longest unused files first, stops
-as soon as the disk has room again, and moves 5 GB at most in one round.
+It looks once a day at most for each disk, moves the longest unused files
+first, stops as soon as the disk has room again, and moves 5 GB at most in
+one round, the vault's own files and the brain folders' together. A round
+that moved nothing, or that could not start because the vault was busy,
+is tried again at the next check.
 
 **The vault's own files** (recordings, documents and the like in the data
 dir) that nobody used for two weeks go when the data dir's disk is the one
@@ -105,7 +108,10 @@ that is full, ahead of the vault's usual rules.
   named it in a tool call, nor did your own Claude Code and Codex sessions
   on that machine (Fridolin reads the session transcripts for that, because
   the file system does not say who read a file), and nobody opened it on
-  the Files page or the site;
+  the Files page or the site. Where those sessions cannot be read, as in
+  the core's container or on a machine with neither `~/.claude/projects`
+  nor `~/.codex/sessions`, nothing in the brain folders moves, and the
+  vault's status says why;
 - no script of the brain names it, nor its skills, scheduled agents or the
   instructions at the top of its folder. Fridolin looks for the file's
   name: a script that puts a name together (`invoice-{month}.docx`) or
