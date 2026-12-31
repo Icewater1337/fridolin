@@ -36,6 +36,10 @@ func (h *harness) oldFile(dir, rel string) string {
 		h.t.Fatal(err)
 	}
 	h.b.vault.changed = func(fi fs.FileInfo) time.Time { return fi.ModTime() }
+	// The owner's sessions can be read, as on a Mac (#1181).
+	if err := os.MkdirAll(filepath.Join(h.b.cfgs.Get().Home, ".claude", "projects"), 0o700); err != nil {
+		h.t.Fatal(err)
+	}
 	return p
 }
 
@@ -294,7 +298,7 @@ func TestMovedFileOverTheAPI(t *testing.T) {
 	other := h.AddBrain(manifest.Manifest{ID: "other", Name: "Other"})
 	file := h.oldFile(other, "lease.pdf")
 	h.startVault()
-	h.b.vault.freeUp(0, 1, nil)
+	h.b.vault.freeUp("core:main", 0, 1, nil)
 	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Files == 1 && st.Job == "" })
 	raw, _ := json.Marshal(map[string]string{"path": file})
 	r, err := h.b.callVaultGet(t.Context(), h.errandCaller("main", chat.Inbound{JID: harnessDM, Source: chat.SourceWhatsApp}), raw)
@@ -430,10 +434,11 @@ func (h *harness) free(bytes int64) *movedStatus {
 	h.t.Helper()
 	h.b.vault.mu.Lock()
 	if m := h.b.vault.status.Moved; m != nil {
-		m.Last = nil // a new day
+		m.Last = nil
 	}
+	h.b.vault.movedOn = nil // a new day
 	h.b.vault.mu.Unlock()
-	h.b.vault.freeUp(0, bytes, nil)
+	h.b.vault.freeUp("core:main", 0, bytes, nil)
 	return h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" }).Moved
 }
 
@@ -664,7 +669,7 @@ func TestAMoveStopsAtWhatTheVaultFreed(t *testing.T) {
 	if !onDisk(own) {
 		t.Fatal("the vault evicted it by itself")
 	}
-	h.b.vault.freeUp(200_000, 200_000, nil)
+	h.b.vault.freeUp("core:data", 200_000, 200_000, nil)
 	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" })
 	if onDisk(own) || !onDisk(file) {
 		t.Errorf("on disk: the vault's own %v, the brain's %v", onDisk(own), onDisk(file))
