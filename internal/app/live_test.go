@@ -1141,6 +1141,10 @@ func TestLiveTurnThatShowsAnAPIErrorWithoutAHook(t *testing.T) {
 	setenv(t, "FRIDOLIN_FAKE_LIVE_SCREEN_FAIL_ON", "stall")
 	optionsOf(t).waits.liveTurnIdle = 300 * time.Millisecond
 	h, log := liveHarness(t, manifest.LiveSessionOwnerDM, nil)
+	// Each answer takes longer than liveTurnIdle, while the screen still
+	// shows the failed turn's error: the retry must wait for its answer
+	// all the same (#1194).
+	setenv(t, "FRIDOLIN_FAKE_SLEEP_MS", "600")
 	h.Answer(inbound{JID: harnessDM, Text: "one"})
 	h.waitLive("main")
 	if got := h.Answer(inbound{JID: harnessDM, Text: "stall"}); !strings.HasPrefix(got, "live2:") {
@@ -1191,7 +1195,8 @@ func TestLiveTurnAwaitLeavesAWorkingScreenAlone(t *testing.T) {
 	}
 
 	answer, _ = s.hub.Begin()
-	p.set("⎿  APIError: The response stopped arriving.\n>") // as Screen strips "API\x1b[1CError"
+	p.set("> ")
+	p.then = "⎿  APIError: The response stopped arriving.\n>" // as Screen strips "API\x1b[1CError"
 	start := time.Now()
 	a, err = h.await(context.Background(), s, p, spec, answer)
 	if err != nil || a.Failed == "" {
@@ -1202,11 +1207,13 @@ func TestLiveTurnAwaitLeavesAWorkingScreenAlone(t *testing.T) {
 	}
 }
 
-// screenProcess is an idle process whose screen a test sets.
+// screenProcess is an idle process whose screen a test sets; then, when
+// set, is what the screen shows once it was read once.
 type screenProcess struct {
 	idleProcess
 	mu     sync.Mutex
 	screen string
+	then   string
 }
 
 func (p *screenProcess) set(s string) {
@@ -1218,5 +1225,9 @@ func (p *screenProcess) set(s string) {
 func (p *screenProcess) Screen() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.screen
+	s := p.screen
+	if p.then != "" {
+		p.screen, p.then = p.then, ""
+	}
+	return s
 }
