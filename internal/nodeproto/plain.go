@@ -74,6 +74,9 @@ func (c Capabilities) Plain() []string {
 	}
 	if c.DiskClean != nil {
 		out = append(out, "delete old caches and leftovers there when its disk fills up — large build folders only with your yes each time")
+		if c.DiskClean.Sessions {
+			out = append(out, "look up in your own Claude Code and Codex sessions there whether you still use a file, so that it does not move to the cloud — the answer is only yes or no for each file name Fridolin asks about")
+		}
 	}
 	if c.Agent != nil {
 		out = append(out, "run Claude Code, Codex or Antigravity sessions in "+folders(c.Agent.Roots)+" — they can run any command there")

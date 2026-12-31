@@ -287,6 +287,8 @@ test('nodes off says so and makes no codes', async (t) => {
 test('the capability words match the bridge\'s', () => {
   assert.equal(capSummary(declared), 'exec (hostname, git, go), fs (2 roots, 1 writable), host');
   assert.equal(capSummary({ host: true, fride: { url: 'http://127.0.0.1:7777' } }), 'host, fride');
+  assert.equal(capSummary({ disk_clean: {} }), 'disk-clean');
+  assert.equal(capSummary({ disk_clean: { sessions: true } }), 'disk-clean (reads your sessions)');
   const fh = { version: '1', ready: true, total_memory_mb: 0, available_memory_mb: 0, reserve_mb: 0 };
   assert.equal(capSummary({ fride_host: fh }), 'fride-host (0 instances)');
   assert.equal(capSummary({ fride_host: { ...fh, instances: [{ name: 'work', state: 'running', memory_mb: 0 }] } }), 'fride-host (1 instance)');

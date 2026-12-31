@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/disk"
 	"github.com/Icewater1337/fridolin/internal/httpapi"
 	"github.com/Icewater1337/fridolin/internal/manifest"
+	"github.com/Icewater1337/fridolin/internal/nodeproto"
 )
 
 // oldFile writes a file of 300 KB to dir/rel that last changed 100 days
@@ -310,32 +312,6 @@ func TestMovedFileOverTheAPI(t *testing.T) {
 	}
 	if _, err := os.Stat(file); err != nil {
 		t.Error(err)
-	}
-}
-
-func TestNamesInToolCalls(t *testing.T) {
-	t.Parallel()
-	p := filepath.Join(t.TempDir(), "s.jsonl")
-	writeFile(t, p, strings.Join([]string{
-		`{"message":{"content":[{"type":"tool_use","input":{"command":"cp 'My Scan (2).PDF' /tmp/out.zip; ls *.jpg"}}]}}`,
-		`{"message":{"content":[{"type":"text","text":"see only-said.pdf"}]}}`,
-		`{"message":{"content":[{"type":"tool_use","input":{"file_path":"/x/Mu` + "\u0308" + `ller.pdf."}}]}}`,
-		`{"payload":{"type":"function_call","arguments":"{\"command\":[\"open\",\"a/b.docx\"]}"}}`,
-		`{"half":"type":"tool_use`,
-	}, "\n"))
-	used := map[string]bool{}
-	if err := namedIn(p, used); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"My Scan (2).pdf", "out.zip", "Müller.pdf", "b.docx"} {
-		if !used[fileWord(name)] {
-			t.Errorf("%s (%s) does not count as used: %v", name, fileWord(name), used)
-		}
-	}
-	for _, name := range []string{"only-said.pdf", "Scan.pdf"} {
-		if used[fileWord(name)] {
-			t.Errorf("%s counts as used", name)
-		}
 	}
 }
 
@@ -677,8 +653,9 @@ func TestAMoveStopsAtWhatTheVaultFreed(t *testing.T) {
 }
 
 // TestNothingMovesWhileTheOwnersSessionsCannotBeRead (#1181): in the
-// container, or without ~/.claude/projects and ~/.codex/sessions, whether
-// the owner used a file cannot be judged, and every file stays.
+// container without a node on the machine, or without ~/.claude/projects
+// and ~/.codex/sessions, whether the owner used a file cannot be judged,
+// and every file stays.
 func TestNothingMovesWhileTheOwnersSessionsCannotBeRead(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "")
@@ -697,6 +674,126 @@ func TestNothingMovesWhileTheOwnersSessionsCannotBeRead(t *testing.T) {
 	}
 	if files, err := h.b.vault.idleFiles(t.Context(), time.Now(), nil); !errors.Is(err, errOwnerSessionsUnknown) || len(files) != 0 {
 		t.Errorf("without ~/.claude: %v, %v", files, err)
+	}
+}
+
+// containerCore is a core in its container, on a machine whose node cleans
+// up and reads its owner's sessions, with a disk that is low and two files
+// nobody used as far as the core can tell.
+func containerCore(t *testing.T, dry bool) (h *harness, d *diskService, c *fakeCleaner, lease, scan string) {
+	t.Helper()
+	setenv(t, vaultLocalEnv, t.TempDir())
+	h, d, c = withCleaner(t, fmt.Sprintf(`{"vault": {"enabled": true, "hot_budget_gb": 3}, "disk": {"dry_run": %v, "move_files": true}}`, dry), 30*testGB)
+	dir := filepath.Join(h.home, "main")
+	lease, scan = h.oldFile(dir, "docs/Lease 2019.pdf"), h.oldFile(dir, "docs/scan.jpg")
+	// The harness's own ~/.claude/projects says nothing about the owner.
+	h.b.vault.container = true
+	h.startVault()
+	return h, d, c, lease, scan
+}
+
+// TestTheNodeSaysWhatTheOwnersSessionsUsed: the core in its container asks
+// the node on its machine, about its own files only, and what the owner
+// used stays.
+func TestTheNodeSaysWhatTheOwnersSessionsUsed(t *testing.T) {
+	t.Parallel()
+	h, d, c, lease, scan := containerCore(t, false)
+	c.used = []string{"2019.pdf", "something-else.pdf"}
+	c.look(t, d, time.Now())
+	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" })
+	if !onDisk(lease) || onDisk(scan) {
+		t.Errorf("on disk: the file the owner used %v, the other %v", onDisk(lease), onDisk(scan))
+	}
+	i := slices.IndexFunc(c.called(), func(s string) bool { return strings.HasPrefix(s, "aaa disk.sessions ") })
+	if i < 0 {
+		t.Fatalf("calls: %q", c.called())
+	}
+	var asked nodeproto.DiskSessionsParams
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(c.called()[i], "aaa disk.sessions ")), &asked); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(asked.Names, []string{"2019.pdf", "scan.jpg"}) || !slices.Equal(asked.Folders, []string{filepath.Join(h.home, "main")}) || time.Since(asked.Since).Round(time.Hour) != idleFileFor {
+		t.Errorf("asked %+v", asked)
+	}
+}
+
+// TestTheDryRunAsksTheNodeToo, and moves nothing.
+func TestTheDryRunAsksTheNodeToo(t *testing.T) {
+	t.Parallel()
+	h, d, c, lease, scan := containerCore(t, true)
+	report := func() string {
+		t.Helper()
+		c.look(t, d, time.Now().Add(24*time.Hour))
+		var out []string
+		for _, v := range d.volumes() {
+			if v.Cleaned == nil {
+				continue
+			}
+			for _, it := range v.Cleaned.Items {
+				if it.Cloud {
+					out = append(out, it.What+" "+it.Error)
+				}
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	c.used = []string{"2019.pdf"}
+	if got := report(); !strings.HasPrefix(got, "1 files of brain main") {
+		t.Errorf("reported: %s", got)
+	}
+	if st := h.vaultStatus(); st.Job != "" || st.Moved != nil || !onDisk(lease) || !onDisk(scan) {
+		t.Errorf("a dry run moved: %+v, job %q", st.Moved, st.Job)
+	}
+}
+
+// TestNothingMovesUntilTheNodeMayReadTheSessions: an approval of the
+// cleanup from before does not say so, and neither does a node that has
+// another disk just like the core's.
+func TestNothingMovesUntilTheNodeMayReadTheSessions(t *testing.T) {
+	t.Parallel()
+	h, d, c, lease, scan := containerCore(t, true)
+	d.Look(t.Context(), time.Now())
+	find := func() (int, error) {
+		files, err := h.b.vault.idleFiles(t.Context(), time.Now(), nil)
+		return len(files), err
+	}
+	if n, err := find(); n != 2 || err != nil {
+		t.Fatalf("approved: %d, %v", n, err)
+	}
+	refused := func(what, why string) {
+		t.Helper()
+		if n, err := find(); n != 0 || !errors.Is(err, errOwnerSessionsUnknown) || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %d, %v", what, n, err)
+		}
+	}
+	mac := &c.disks.views[0]
+	mac.Effective.DiskClean = &nodeproto.DiskCleanCap{}
+	refused("not approved", "mac-mini: reading your sessions waits for your approval")
+	mac.Declared.DiskClean = &nodeproto.DiskCleanCap{}
+	refused("an older node", "mac-mini: the node does not offer reading your sessions")
+	mac.Declared.DiskClean, mac.Effective.DiskClean = &nodeproto.DiskCleanCap{Sessions: true}, &nodeproto.DiskCleanCap{Sessions: true}
+	mac.Online = false
+	refused("offline", "mac-mini: the node is offline")
+	mac.Online = true
+	c.lacks = "aaa"
+	refused("another machine", "is not on this machine")
+
+	// Next to the wrong one, the right one still answers.
+	twin := *mac
+	node := *mac.Node
+	node.ID, node.Name = "bbb", "twin"
+	twin.Node = &node
+	c.disks.views = append(c.disks.views, twin)
+	d.mu.Lock()
+	v := d.st.Volumes[slices.IndexFunc(d.st.Volumes, func(v disk.Volume) bool { return v.Node == "aaa" })]
+	v.ID, v.Node, v.Name = "node:bbb", "bbb", "twin"
+	d.st.Volumes = append(d.st.Volumes, v)
+	d.mu.Unlock()
+	if n, err := find(); n != 2 || err != nil {
+		t.Errorf("with the right node too: %d, %v", n, err)
+	}
+	if !onDisk(lease) || !onDisk(scan) {
+		t.Error("something moved")
 	}
 }
 

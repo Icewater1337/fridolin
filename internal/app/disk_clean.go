@@ -203,8 +203,43 @@ func (d *diskService) clean(ctx context.Context, now time.Time, v disk.Volume, p
 	return c
 }
 
+// usedInSessions asks the node on the core's machine which of names, files
+// in folders, the owner's own Claude Code and Codex sessions there used
+// since then.
+func (d *diskService) usedInSessions(ctx context.Context, since time.Time, folders, names []string) (map[string]bool, error) {
+	err := errors.New("no node of yours runs on this machine, which could read them (docs/DISK.md)")
+	for _, v := range d.volumes() {
+		if !v.Core || v.Node == "" {
+			continue
+		}
+		if why := d.may(v.Node, nodeproto.MethodDiskSessions, "reading your sessions"); why != "" {
+			err = fmt.Errorf("%s: %s", v.Name, why)
+			continue
+		}
+		// Two machines may have disks alike, and measure takes the wrong
+		// one for the core's. A node without the folders refuses.
+		var res nodeproto.DiskSessionsResult
+		if cerr := d.call(ctx, v.Node, nodeproto.MethodDiskSessions, nodeproto.DiskSessionsParams{Since: since, Folders: folders, Names: names}, &res); cerr != nil {
+			err = fmt.Errorf("%s: %w", v.Name, cerr)
+			continue
+		}
+		used := map[string]bool{}
+		for _, name := range res.Used {
+			used[name] = true
+		}
+		return used, nil
+	}
+	return nil, err
+}
+
 // mayClean says why the core cannot clean up node id, "" when it can.
 func (d *diskService) mayClean(id string) string {
+	return d.may(id, nodeproto.MethodDiskClean, "disk-clean")
+}
+
+// may says why the core cannot call method, a part of disk-clean that what
+// names for the owner, on node id; "" when it can.
+func (d *diskService) may(id, method, what string) string {
 	views, err := d.nodes()
 	if err != nil {
 		return err.Error()
@@ -215,10 +250,10 @@ func (d *diskService) mayClean(id string) string {
 		return "the node is gone"
 	case !views[i].Online:
 		return "the node is offline"
-	case views[i].Declared.DiskClean == nil:
-		return "the node does not offer disk-clean (docs/DISK.md)"
-	case views[i].Effective.DiskClean == nil:
-		return "disk-clean waits for your approval on the Nodes page"
+	case !views[i].Declared.Allows(method):
+		return "the node does not offer " + what + " (docs/DISK.md)"
+	case !views[i].Effective.Allows(method):
+		return what + " waits for your approval on the Nodes page"
 	}
 	return ""
 }

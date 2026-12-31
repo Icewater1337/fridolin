@@ -111,10 +111,11 @@ that is full, ahead of the vault's usual rules.
   named it in a tool call, nor did your own Claude Code and Codex sessions
   on that machine (Fridolin reads the session transcripts for that, because
   the file system does not say who read a file), and nobody opened it on
-  the Files page or the site. Where those sessions cannot be read, as in
-  the core's container or on a machine with neither `~/.claude/projects`
-  nor `~/.codex/sessions`, nothing in the brain folders moves, and the
-  vault's status says why;
+  the Files page or the site. A core in its container cannot see your
+  sessions, so it asks the node on that machine ("What the node tells
+  about your sessions" below). Where nobody can read them, as on a machine
+  with neither `~/.claude/projects` nor `~/.codex/sessions`, nothing in the
+  brain folders moves, and the dry run and the vault's status say why;
 - no script of the brain names it, nor its skills, scheduled agents or the
   instructions at the top of its folder. Fridolin looks for the file's
   name: a script that puts a name together (`invoice-{month}.docx`) or
@@ -138,6 +139,21 @@ example because `disk-clean` still waits for your approval, the brain
 folders' files stay: the caches come first.
 
 Notes, databases, code and settings never move.
+
+**What the node tells about your sessions.** The core sends the node the
+names of the files that would otherwise go, and the node answers which of
+them your Claude Code and Codex sessions named in a tool call in the last
+60 days. Nothing else of the sessions leaves the node: no text, no folder,
+no name the core did not ask about, and its log only counts. The node
+answers only when the brain folders lie on its machine, so that another
+machine with a disk of the same size is not mistaken for the core's. This
+is a part of `disk-clean` that **needs your approval** too, also when you
+approved `disk-clean` before the node offered it: the Nodes page lists it as
+`disk-clean (reads your sessions)`.
+
+Claude Code deletes transcripts after 30 days unless its setting
+`cleanupPeriodDays` says otherwise. Set it to 60 or more, or a file you last
+used 40 days ago in a session counts as unused.
 
 **What you see.** A brain folder with moved files has a list at its top,
 `Files in the cloud.md`, with each file's name, size and date; a hidden

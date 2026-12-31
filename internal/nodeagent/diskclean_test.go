@@ -3,8 +3,12 @@ package nodeagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,5 +77,69 @@ func TestDiskCleanCall(t *testing.T) {
 	}
 	if _, err := os.Stat(npm); !os.IsNotExist(err) {
 		t.Errorf("npm's cache is still there: %v", err)
+	}
+}
+
+func TestDiskSessions(t *testing.T) {
+	brain := t.TempDir()
+	var logged strings.Builder
+	var fail error
+	a := &Agent{Dir: t.TempDir(), DiskMachine: &diskclean.Machine{},
+		Logf: func(format string, args ...any) { fmt.Fprintf(&logged, format+"\n", args...) }}
+	if a.diskCleanDeclared().Sessions {
+		t.Error("offers to read sessions it does not know")
+	}
+	since := time.Now().Add(-time.Hour)
+	a.OwnerSessions = func(_ context.Context, from time.Time) (map[string]bool, error) {
+		if !from.Equal(since) {
+			t.Errorf("since %s", from)
+		}
+		return map[string]bool{"lease.pdf": true, "private.pdf": true}, fail
+	}
+	if !a.diskCleanDeclared().Sessions {
+		t.Error("does not offer to read the sessions")
+	}
+	ask := func(p nodeproto.DiskSessionsParams) ([]string, string) {
+		t.Helper()
+		raw, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, perr := a.call(t.Context(), nodeproto.Request{Method: nodeproto.MethodDiskSessions, Params: raw})
+		if perr != nil {
+			return nil, perr.Code
+		}
+		return got.(nodeproto.DiskSessionsResult).Used, ""
+	}
+	good := nodeproto.DiskSessionsParams{Since: since, Folders: []string{brain}, Names: []string{"lease.pdf", "scan.jpg"}}
+	a.setState(nodeproto.State{Device: nodeproto.DeviceApproved, Approved: nodeproto.Capabilities{DiskClean: &nodeproto.DiskCleanCap{}}})
+	if used, code := ask(good); code != nodeproto.CodeDenied {
+		t.Errorf("with an approval of the cleanup alone: %q, %s", used, code)
+	}
+	a.setState(nodeproto.State{Device: nodeproto.DeviceApproved, Approved: nodeproto.Capabilities{DiskClean: &nodeproto.DiskCleanCap{Sessions: true}}})
+	a.disk.busy.Lock() // a cleanup runs
+	if used, code := ask(good); code != "" || !slices.Equal(used, []string{"lease.pdf"}) {
+		t.Errorf("%q, %s", used, code)
+	}
+	a.disk.busy.Unlock()
+	for name, tc := range map[string]struct {
+		p    nodeproto.DiskSessionsParams
+		code string
+	}{
+		"another machine": {nodeproto.DiskSessionsParams{Since: since, Folders: []string{brain, filepath.Join(brain, "none")}, Names: good.Names}, nodeproto.CodeNotFound},
+		"no folders":      {nodeproto.DiskSessionsParams{Since: since, Names: good.Names}, nodeproto.CodeBadRequest},
+		"no time":         {nodeproto.DiskSessionsParams{Folders: good.Folders, Names: good.Names}, nodeproto.CodeBadRequest},
+		"a new kind":      {nodeproto.DiskSessionsParams{Since: since, Folders: good.Folders, Names: []string{"lease.pdf", "x.newkind"}}, nodeproto.CodeUnsupported},
+	} {
+		if used, code := ask(tc.p); code != tc.code {
+			t.Errorf("%s: %q, %s", name, used, code)
+		}
+	}
+	fail = errors.New("no permission")
+	if used, code := ask(good); code != nodeproto.CodeFailed {
+		t.Errorf("sessions it cannot read: %q, %s", used, code)
+	}
+	if got := logged.String(); !strings.Contains(got, "used 1 of 2 files") || strings.Contains(got, "lease") || strings.Contains(got, "private") {
+		t.Errorf("logged:\n%s", got)
 	}
 }

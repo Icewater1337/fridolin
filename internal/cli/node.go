@@ -21,6 +21,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/nodeagent"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/platform"
+	"github.com/Icewater1337/fridolin/internal/usedfiles"
 	"github.com/Icewater1337/fridolin/internal/version"
 )
 
@@ -231,6 +232,9 @@ func nodeCmd(args []string, stdout, stderr io.Writer) int {
 			if cache, err := os.UserCacheDir(); err == nil && home != "" && runtime.GOOS != "windows" {
 				m := diskclean.This(home, cache, os.Environ())
 				a.DiskMachine = &m
+				a.OwnerSessions = func(ctx context.Context, since time.Time) (map[string]bool, error) {
+					return usedfiles.InOwnerSessions(ctx, since, home, os.Getenv)
+				}
 			}
 			// The machine's Tailscale, which the agent switches on when it
 			// finds it off while the core is out of reach.

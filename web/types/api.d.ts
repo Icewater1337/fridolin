@@ -846,7 +846,8 @@ export interface NodeCapabilities {
   core_host?: CoreHostCap;
   /** It may hold the git server's repositories (docs/GITSERVER.md). */
   git_host?: { version: string };
-  disk_clean?: object;
+  /** sessions: it may look up which files the owner's own sessions used (docs/DISK.md). */
+  disk_clean?: { sessions?: boolean };
   /** Any command, terminals without the sandbox, for the brains the core trusts with it. */
   full_access?: boolean;
 }
