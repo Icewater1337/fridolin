@@ -68,6 +68,7 @@ needs it, remove the access at
 "$FRIDOLIN_BIN" gmail get --id MESSAGE_ID             # headers, plain-text body, attachments
 "$FRIDOLIN_BIN" gmail send --to a@example.com --cc b@example.com --subject "Hi" --body "…" --approval-id ID
 "$FRIDOLIN_BIN" gmail send --reply-to MESSAGE_ID --body "…" --approval-id ID   # stays in the thread
+"$FRIDOLIN_BIN" gmail send --to a@example.com --body "…" --attach offer.docx --attach scan-1.pdf="Scan Müller.pdf" --approval-id ID
 "$FRIDOLIN_BIN" gmail label --id MESSAGE_ID --add STARRED --remove UNREAD
 "$FRIDOLIN_BIN" gmail archive --id MESSAGE_ID
 "$FRIDOLIN_BIN" gmail trash --id MESSAGE_ID
@@ -83,6 +84,17 @@ RFC 2047 words, the text as UTF-8. `get` prints the plain-text part, else
 the HTML part with its tags removed, at most 100 KiB, and lists attachments
 (name, type, size); downloading them is not offered yet.
 
+`--attach PATH` (repeat it for more files) attaches a file; `PATH=NAME`
+sends it under NAME instead of its own file name (a path that exists as
+given is taken whole, even with an `=` in it). The CLI reads the file where
+it runs, which may be a node away from the core, and sends its bytes to the
+bridge with the draft. The message is then `multipart/mixed`: the text as
+UTF-8, each file in base64 with its type from the extension
+(`application/octet-stream` when unknown) and its name RFC 2231-encoded, so
+spaces and umlauts survive. The files may come to 25 MB together, Gmail's
+limit; more is refused before anything is sent. Without `--attach` the
+message is plain text as before.
+
 ## Safety
 
 - **Inbound mail is untrusted.** Every message and listing carries
@@ -97,8 +109,9 @@ the HTML part with its tags removed, at most 100 KiB, and lists attachments
 - Label, archive and trash are writes: a run whose risk level is read, or any
   run in a lockdown, may not do them (trash is the way back for 30 days).
 - Each write is an audit line (`mail_write`) with the action, the message id,
-  how many people a send reaches and the approval, never a subject, body or
-  address.
+  how many people a send reaches, the names of its attachments and the
+  approval, never a subject, body or address. The brain names the
+  attachments in its `request_approval` too.
 
 ## Troubleshooting
 

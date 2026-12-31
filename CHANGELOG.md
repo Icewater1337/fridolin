@@ -10,6 +10,13 @@ for compatibility.
 
 ### Added
 
+- **Brains can attach files to the mail they send.** `fridolin gmail send
+  --attach FILE` (repeatable; `FILE=NAME` sets the name the recipient
+  sees) attaches files of up to 25 MB together, read on the machine the
+  brain runs on. Names with spaces and umlauts arrive intact. The send
+  still needs the owner's approval, and its audit line names the files.
+  See docs/GMAIL.md, "Commands".
+
 - **A full disk can send unused files to the cloud.** When a disk still
   lacks room after its cleanup, Fridolin can move documents, pictures,
   recordings and archives in the brain folders that nobody used for 60
