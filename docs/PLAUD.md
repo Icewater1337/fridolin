@@ -371,6 +371,69 @@ is in WhatsApp. A question sent again with the same id, after its answer got
 lost, asks nothing new. A phone offline keeps its questions and sends them
 later.
 
+### Always listening
+
+With uploads through the site, the app can also listen for a wake word
+itself, through the phone or a Bluetooth headset (in-ears, say), with no
+NotePin: say **"Hey Frido"**, then what you want, and Fridolin handles it
+as it handles a Plaud recording.
+
+1. In the app's NotePin tab (or its native NotePin screen), turn on
+   **Always listening** and allow the microphone. A notification, **Always
+   listening**, says what it listens with and offers **Stop**.
+2. Say "Hey Frido". A short tone (and a tick of vibration) says it is
+   recording; it records until you pause for two seconds, five minutes at
+   most, then a second tone. Nothing said within six seconds of the tone
+   drops the recording: the wake word was most likely misheard.
+
+**Nothing leaves the phone before the wake word.** The wake word is heard
+on the phone, offline, by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)'s
+keyword spotter (Apache-2.0) with its 3.3M-parameter English keyword model
+(`sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01`), which the build
+fetches at pinned hashes, as it does Plaud's SDK; no account and no key.
+The model is told the phrase as word pieces, without training, in several
+spellings, since it hears a German "Hey Frido" as "HI FREEDO"
+(`plaud-android/app/src/main/assets/kws/keywords.txt`). Audio before the
+wake word is only held in memory, a second at a time.
+
+The recording, a 16 kHz mono WAV, waits in the app's `wake/` folder and goes
+to `/_fridolin/devices/plaud/audio` like a recording's audio, with
+`"src": "wake"` in its JWT. Fridolin keeps it in the upload inbox with a
+`.wake` marker; the next check transcribes it with ElevenLabs Scribe
+(`scribe_v2`; OpenAI when only it has a key, [docs/CONNECTIONS.md](CONNECTIONS.md)),
+paid for by the Plaud brain, keeps the transcript next to it, and hands
+both to the brain as `[Plaud] New recording "Hey Frido recording" (…)`,
+saying that the phone recorded it after the wake word, not the pin. A
+transcription that fails is tried again as a Plaud transcript that is not
+ready is. A recording that could not be sent waits on the phone and is
+tried again when the network comes back, every five minutes, and when the
+app is opened; one Fridolin refuses for good stays as `.refused`.
+
+**Microphone.** A connected Bluetooth headset's microphone comes first: LE
+Audio where the phone and headset offer it, else classic hands-free
+(SCO), else the phone's microphone. The app follows a headset connecting
+and disconnecting, and pauses during phone calls. **Use a connected
+Bluetooth headset's microphone** off always uses the phone's.
+
+Trade-offs:
+
+- **False triggers.** The detector's threshold is 0.3; **More sensitive**
+  lowers it to 0.2. Tested on synthetic English and German voices, it heard
+  "Hey Frido" in 6 of 8 phrases and none of 19 near misses ("Hey Fred",
+  "Hey Friday", "Hey Frieda", "Freiburg", "Hey Fridolin") but "Hey, free
+  dough", which sounds the same. Real voices differ: if it misses you, try
+  **More sensitive**; a recording without speech after the tone is dropped,
+  so a false trigger costs a tone, not a message.
+- **Battery.** The microphone stays open. The detector, the costly part,
+  runs only while there is sound louder than the room's background (with a
+  second of the audio before it), on one thread, so a quiet room costs
+  little. A Bluetooth headset stays in call mode while it is used: on
+  classic Bluetooth music plays in call quality meanwhile, and the headset's
+  battery runs down faster than with music alone.
+- **After a reboot**, or once Android stopped the app, listening resumes when
+  the app is opened: Android does not let an app start the microphone from
+  the background.
+
 ### A check-in that cannot reach the pin
 
 Recordings are never deleted on the pin before they are saved: the app

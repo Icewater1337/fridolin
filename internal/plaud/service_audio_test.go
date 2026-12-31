@@ -175,3 +175,88 @@ func TestPlaudAudioUploadLimits(t *testing.T) {
 		t.Error("a transcript over its limit was taken")
 	}
 }
+
+// wavOf is a 16 kHz mono 16-bit WAV of n seconds of silence.
+func wavOf(seconds int) []byte {
+	data := make([]byte, 44+seconds*32000)
+	copy(data, "RIFF")
+	copy(data[8:], "WAVEfmt ")
+	data[28], data[29] = 0x00, 0x7d // byte rate 32000, little-endian
+	copy(data[36:], "data")
+	return data
+}
+
+// A wake-word recording comes as audio alone: Fridolin transcribes it once,
+// keeps the transcript, and hands it over like a Plaud recording that says
+// where it came from. A transcription that fails leaves it waiting.
+func TestPlaudWakeRecordingIsTranscribedAndHandedOver(t *testing.T) {
+	a := newAudioPhone(t)
+	var mu sync.Mutex
+	var calls []string
+	fail := true
+	a.m.SetTranscribe(func(_ context.Context, brain string, audio []byte, filename string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls = append(calls, brain+" "+filename)
+		if fail {
+			return "", os.ErrDeadlineExceeded
+		}
+		return " Remind me to call the dentist tomorrow. ", nil
+	})
+	name := "2026-12-31_09-15-00"
+	if err := a.send(t, plaudAudioAud, name, wavOf(75), plaudClaims{Ext: "wav", Src: plaudWakeSrc}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100 && func() bool { mu.Lock(); defer mu.Unlock(); return len(calls) == 0 }(); i++ {
+		a.m.Poll(context.Background())
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	if len(a.got) != 0 || len(calls) == 0 {
+		t.Fatalf("a failed transcription: handed %d, %d calls", len(a.got), len(calls))
+	}
+	fail = false
+	mu.Unlock()
+	a.m.update(func(st *plaudState) error { // the retry's wait is over
+		for _, it := range st.Pending {
+			it.NextTry = time.Time{}
+		}
+		return nil
+	})
+	got := a.handed(t)
+	mu.Lock()
+	defer mu.Unlock()
+	if calls[len(calls)-1] != "p "+name+".wav" {
+		t.Errorf("transcribe calls = %v", calls)
+	}
+	if len(got.paths) != 2 || !strings.HasSuffix(got.paths[1], ".wav") {
+		t.Fatalf("paths = %v", got.paths)
+	}
+	if data, _ := os.ReadFile(got.paths[0]); !strings.Contains(string(data), "Remind me to call the dentist tomorrow.") {
+		t.Errorf("transcript = %q", data)
+	}
+	for _, want := range []string{`[Plaud] New recording "Hey Frido recording"`, "01:15", `wake word "Hey Frido"`, "The original audio is attached too"} {
+		if !strings.Contains(got.text, want) {
+			t.Errorf("message lacks %q: %q", want, got.text)
+		}
+	}
+	if kept, err := os.ReadFile(filepath.Join(plaudPhoneDir(a.f.settings.Load()), name+".txt")); err != nil || !strings.Contains(string(kept), "dentist") {
+		t.Errorf("the kept transcript: %q, %v", kept, err)
+	}
+}
+
+func TestPlaudAudioOfUnknownSourceIsRefused(t *testing.T) {
+	a := newAudioPhone(t)
+	if err := a.send(t, plaudAudioAud, "2026-12-31_09-15-00", wavOf(1), plaudClaims{Ext: "wav", Src: "pin"}); err == nil {
+		t.Error("audio with src pin was taken")
+	}
+}
+
+func TestWavDuration(t *testing.T) {
+	if d := wavDuration(wavOf(75)); d != 75*time.Second {
+		t.Errorf("wavDuration = %v", d)
+	}
+	if d := wavDuration(bytes.Repeat([]byte("mp3!"), 100)); d != 0 {
+		t.Errorf("an mp3's duration = %v", d)
+	}
+}

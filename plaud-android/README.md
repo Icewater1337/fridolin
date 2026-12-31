@@ -69,6 +69,18 @@ Fridolin refused for good. The answer, encrypted to a key in the phone's keystor
 read aloud with Android's on-device text-to-speech (`Voice.kt`, behind the small `SpeechVoice` interface so a better voice can replace it; `SpeechText.kt`, `VoiceCrypto.kt`). See
 [docs/PLAUD.md](../docs/PLAUD.md#voice-mode).
 
+## Always listening
+
+Built by Fridolin, the app's **Always listening** switch makes the phone listen for "Hey Frido"
+itself, through a Bluetooth headset or its own microphone, and send what you say next to
+Fridolin, which transcribes it and handles it as a Plaud recording. The wake word is heard on the
+phone, offline, by sherpa-onnx's keyword spotter (`ListenService.kt`; the decisions, when the
+detector runs and when a recording ends, are in `WakePolicy.kt`); what waits to be sent is in
+`wake/` (`WakeOutbox`). The build fetches the spotter's AAR and model into `app/libs/` at pinned
+hashes, and packs only arm64 and armv7. See
+[docs/PLAUD.md](../docs/PLAUD.md#always-listening), with the battery and false-trigger
+trade-offs.
+
 ## Sync and the pin's battery
 
 A NotePin cannot sleep while it is connected, so a permanent link runs its battery down fast.
@@ -135,11 +147,13 @@ The unit tests run on the JVM: when to check in with the pin and how to back off
 are for good (`VoiceQueueTest`), opening an answer the bridge
 sealed (the vector of `TestVoiceSealVector` in `internal/plaud/voice_test.go`), the web app's
 address from a sign-in link (`AppLinkTest`), which questions to notify (`QuestionsTest`), that
-the package id stays Plaud Sync's (`PackageIdTest`), and when to
+the package id stays Plaud Sync's (`PackageIdTest`), always listening's sound gate, end of
+speech and WAV header (`WakePolicyTest`), and when to
 fetch and install an update and opening a build the bridge sealed (`UpdatePolicyTest`,
 `UpdateCryptoTest`, the vector of `TestSealAppVector` in `internal/plaud/app_release_test.go`).
 
-The first build fetches the SDK into `app/libs/` and checks its hash. The credentials are built
+The first build fetches the SDK, sherpa-onnx's AAR and its keyword model into `app/libs/` and
+checks their hashes. The credentials are built
 into the APK, so keep the APK to yourself. Fridolin's build passes `-PfridolinConfig=<file>` (the
 developer keys, the site's address and the pairing code) and `-PfridolinBuildDir=<folder>`
 instead. Builds on the same computer are signed with the same

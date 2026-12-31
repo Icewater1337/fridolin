@@ -25,7 +25,11 @@ policy describes what that copy does with data.
   from the folder the app's files are synced to, which Fridolin only reads.
   With `plaud.phone_upload`, a paired phone sends signed transcripts
   through your site, and Fridolin writes them into that folder or its
-  private upload inbox (`<data_dir>/plaud/inbox`).
+  private upload inbox (`<data_dir>/plaud/inbox`). With the app's
+  **Always listening** on, the phone sends what you say after the wake
+  word "Hey Frido" as audio, which Fridolin keeps there too and has
+  ElevenLabs transcribe; the wake word itself is heard on the phone, and
+  nothing before it is kept or sent (docs/PLAUD.md, "Always listening").
 - **Your site's visitors**, if you turn on [your own site](docs/SITE.md):
   the accounts you give them (a Google address, or a username and a
   password, with a name and a role) and whatever they enter in its modules.

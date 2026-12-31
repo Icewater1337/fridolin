@@ -53,6 +53,10 @@ object NotePin {
                 if (waiting > 0) ", $waiting transcript(s) waiting to be sent" else "")
         }
         if (Fridolin.enabled && VoicePrefs.enabled(ctx)) appendLine("Voice mode: on")
+        if (Fridolin.enabled && ListenPrefs.enabled(ctx)) {
+            val waiting = WakeOutbox.waiting(ctx)
+            appendLine("Always listening: ${ListenService.status}" + if (waiting > 0) ", $waiting recording(s) waiting to be sent" else "")
+        }
         if (updates) appendLine("App: ${Updater.own(ctx).run { "$name ($code)" }}")
         if (updates && Fridolin.enabled) {
             Updater.available(ctx).takeIf { it > 0 }?.let { appendLine("New version available: build $it, tap Install update") }
@@ -144,6 +148,9 @@ class NotePinBridge(private val activity: Activity, private val trusted: () -> B
             .put("fridolin", Fridolin.enabled)
             .put("voice", VoicePrefs.enabled(ctx))
             .put("speakLocked", VoicePrefs.speakLocked(ctx))
+            .put("listen", ListenPrefs.enabled(ctx))
+            .put("listenSensitive", ListenPrefs.sensitive(ctx))
+            .put("listenHeadset", ListenPrefs.headset(ctx))
             .put("mode", SyncPrefs.mode(ctx).key)
             .put("seconds", SyncPrefs.seconds(ctx))
             .put("minSeconds", SyncPolicy.MIN_SECONDS)
@@ -182,6 +189,8 @@ class NotePinBridge(private val activity: Activity, private val trusted: () -> B
         when (name) {
             "voice" -> NotePin.setVoice(a, value == "true")
             "speakLocked" -> VoicePrefs.setSpeakLocked(a, value == "true")
+            "listenSensitive" -> { ListenPrefs.setSensitive(a, value == "true"); ListenService.restart(a) }
+            "listenHeadset" -> { ListenPrefs.setHeadset(a, value == "true"); ListenService.restart(a) }
             "mode" -> NotePin.setMode(a, SyncMode.of(value))
             "seconds" -> value.toIntOrNull()?.let { NotePin.setSeconds(a, it) }
             "audioMinutes" -> value.toIntOrNull()?.let { SyncPrefs.setAudioMinutes(a, it) }
@@ -190,6 +199,8 @@ class NotePinBridge(private val activity: Activity, private val trusted: () -> B
             else -> a.runOnUiThread {
                 when (name) {
                     "permissions" -> NotePin.askPermissions(a)
+                    // It may ask for the microphone, which needs the UI thread.
+                    "listen" -> ListenService.setEnabled(a, value == "true")
                     "unpair" -> NotePin.confirmUnpair(a)
                     "background" -> NotePin.askBatteryExemption(a)
                     // Android lets the app install Fridolin's builds only once this is allowed (Updater.kt).

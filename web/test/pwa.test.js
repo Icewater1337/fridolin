@@ -345,6 +345,43 @@ test('the NotePin tab shows the app\'s state and asks the app to act, and says w
   assert.match(plain.textContent, /Fridolin Android app/, 'in a browser it says where the NotePin is');
 });
 
+test('the NotePin tab turns always listening on and off, its options shown only while it is on, and leaves it out for an app from before it', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  installDom();
+  noConsoleErrors(t);
+  const base = { status: 'Connected', log: '', fridolin: true, voice: false, speakLocked: false, mode: 'smart', seconds: 60,
+    minSeconds: 30, maxSeconds: 600, smartMinutes: 10, voiceMinutes: 2, audioMinutes: 5, maxAudioMinutes: 60 };
+  const state = { ...base, listen: false, listenSensitive: false, listenHeadset: true };
+  /** @type {[string, string][]} */
+  const acts = [];
+  const app = {
+    state: () => JSON.stringify(state),
+    updates: () => 'null',
+    act: (/** @type {string} */ name, /** @type {string} */ value) => {
+      acts.push([name, value]);
+      if (name === 'listen') state.listen = value === 'true';
+    },
+  };
+  const root = h('div');
+  document.body.append(root);
+  t.after(notepinView(root, app));
+  const box = (/** @type {RegExp} */ label) => root.querySelectorAll('label.np-check').find((l) => label.test(l.textContent));
+  const listen = box(/^Always listening/);
+  assert.ok(listen, 'the card is there');
+  assert.equal(box(/^More sensitive/).hidden, true, 'its options only while it is on');
+  const input = listen.querySelector('input');
+  input.checked = true;
+  input.dispatchEvent(new Event('change'));
+  assert.deepEqual(acts.filter(([n]) => n.startsWith('listen')), [['listen', 'true']]);
+  assert.equal(box(/^More sensitive/).hidden, false);
+  assert.equal(box(/headset/).querySelector('input').checked, true);
+
+  const old = h('div');
+  document.body.append(old);
+  t.after(notepinView(old, { ...app, state: () => JSON.stringify(base) }));
+  assert.doesNotMatch(old.textContent, /Always listening/, 'an app without it shows no card');
+});
+
 test('a theme picked in Settings recolors the open NotePin tab at once: the page changes its theme, and pwa.css colours only through the theme tokens', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   installDom();

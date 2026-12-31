@@ -79,6 +79,10 @@ type Options struct {
 	// returns what the phone reads aloud and whether it took the words as
 	// a vote (false: they go to the brain as any question). Nil for none.
 	VoiceVote func(jid string, yes bool) (spoken string, took bool)
+	// Transcribe is what the audio of a wake-word recording says (the
+	// file's name gives its format), paid for by brain. Nil: such
+	// recordings wait.
+	Transcribe func(ctx context.Context, brain string, audio []byte, filename string) (string, error)
 }
 
 // AppBuilder is a node that builds the phone app (android-build).

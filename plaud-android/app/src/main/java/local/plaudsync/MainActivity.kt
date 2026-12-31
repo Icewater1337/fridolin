@@ -108,6 +108,9 @@ class MainActivity : Activity() {
         // for an update (docs/PLAUD.md, "Updates"), and lets the update ask to install.
         Updater.foreground = true
         if (bleAllowed()) SyncService.checkIn(this, Trigger.OPENED)
+        // Always listening resumes here, where Android allows the microphone, and what it recorded and could not send is tried again.
+        ListenService.startIfOn(this)
+        Thread { WakeOutbox.send(applicationContext) }.start()
         showUpdateBanner()
         web?.onResume()
         QuestionWatch.schedule(this)
@@ -175,6 +178,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (requestCode == NotePin.REQ_PERMISSIONS) return NotePin.startIfAllowed(this)
+        if (requestCode == ListenService.REQ_PERMISSIONS) return ListenService.startIfOn(this)
         if (requestCode != REQ_MIC) return
         val req = micRequest ?: return
         micRequest = null

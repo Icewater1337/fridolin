@@ -52,6 +52,23 @@ class PlaudActivity : Activity() {
         }
         showVoice(VoicePrefs.enabled(this))
 
+        val sensitive = switch("More sensitive: hears \u201cHey Frido\u201d more readily, and more that was not", ListenPrefs.sensitive(this)) {
+            ListenPrefs.setSensitive(this, it)
+            ListenService.restart(this)
+        }
+        val headset = switch("Use a connected Bluetooth headset's microphone", ListenPrefs.headset(this)) {
+            ListenPrefs.setHeadset(this, it)
+            ListenService.restart(this)
+        }
+        val listen = switch("Always listening: say \u201cHey Frido\u201d, and what you say next goes to Fridolin", ListenPrefs.enabled(this)) {
+            ListenService.setEnabled(this, it)
+            render()
+        }
+        val listenNote = Midnight.body(ctx, muted = true, size = 12f).apply {
+            setPadding(0, Midnight.dp(ctx, 8), 0, 0)
+            text = LISTEN_NOTE
+        }
+
         statusView = Midnight.body(ctx)
         // Android lets the app install Fridolin's builds only once this is allowed (Updater.kt).
         allowUpdates = button("Allow app updates") { startActivity(Updater.allowIntent(this)) }
@@ -73,6 +90,7 @@ class PlaudActivity : Activity() {
             })
             addView(Midnight.card(ctx, Midnight.title(ctx, "Status"), statusView, installUpdate))
             if (Fridolin.enabled) addView(Midnight.card(ctx, Midnight.title(ctx, "Voice mode"), voice, ask, speakLocked))
+            if (Fridolin.enabled) addView(Midnight.card(ctx, Midnight.title(ctx, "Always listening"), listen, sensitive, headset, listenNote))
             addView(Midnight.card(ctx, syncSetting(),
                 Midnight.primary(ctx, "Fetch from NotePin now") { NotePin.fetchNow(this@PlaudActivity) }))
             if (Fridolin.enabled) addView(Midnight.card(ctx, audioSetting()))
@@ -91,7 +109,7 @@ class PlaudActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        NotePin.startIfAllowed(this)
+        if (requestCode == ListenService.REQ_PERMISSIONS) ListenService.startIfOn(this) else NotePin.startIfAllowed(this)
         render()
     }
 
@@ -100,6 +118,7 @@ class PlaudActivity : Activity() {
         Updater.foreground = true
         AppLog.onChange = { runOnUiThread { render() } }
         if (bleAllowed()) SyncService.checkIn(this, Trigger.OPENED)
+        ListenService.startIfOn(this)
         render()
     }
 
@@ -110,6 +129,15 @@ class PlaudActivity : Activity() {
     }
 
     private fun bleAllowed() = NotePin.bleAllowed(this)
+
+    companion object {
+        /** What always listening costs and does, as the web app's NotePin tab says it too (web/assets/pwa/notepin.js). */
+        const val LISTEN_NOTE = "Nothing leaves the phone before the wake word: it is heard on the phone, offline. " +
+            "After a short tone, what you say is recorded until you pause for two seconds (at most five minutes), " +
+            "then a second tone; Fridolin transcribes it and handles it like a Plaud recording. " +
+            "Listening keeps the microphone open: it costs some battery, and with a Bluetooth headset the headset is " +
+            "in call mode (on classic Bluetooth, music plays in call quality meanwhile). After a reboot, open the app to resume."
+    }
 
     /** Sync: instant / smart / every N minutes, with what each costs the pin (docs/PLAUD.md, "The pin's battery"). */
     private fun syncSetting(): View {

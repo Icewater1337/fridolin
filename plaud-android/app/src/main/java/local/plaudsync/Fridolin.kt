@@ -197,17 +197,23 @@ object Fridolin {
         unpairedOn401(ctx) { post("/_fridolin/devices/plaud/transcripts", text.toRequestBody("text/plain; charset=utf-8".toMediaType()), jwt) }
     }
 
-    /** Uploads the audio of recording [name] (an mp3), pairing first if need be; send it before the transcript. Throws when it did not arrive. */
-    fun uploadAudio(ctx: Context, name: String, mp3: File) {
+    /**
+     * Uploads the audio of recording [name] (an mp3), pairing first if need be; send it before the
+     * transcript. A wake-word recording ([src] "wake", a wav) has none: Fridolin transcribes it.
+     * Throws when it did not arrive.
+     */
+    fun uploadAudio(ctx: Context, name: String, mp3: File, ext: String = "mp3", src: String? = null) {
         val device = device(ctx) ?: pair(ctx)
         val now = System.currentTimeMillis() / 1000
         val md = MessageDigest.getInstance("SHA-256")
         mp3.inputStream().use { input -> val buf = ByteArray(64 * 1024); while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) } }
         val jwt = sign(
             JSONObject().put("iss", device).put("aud", "fridolin:plaud-audio").put("iat", now).put("exp", now + 590)
-                .put("name", name).put("ext", "mp3").put("sha256", b64.encodeToString(md.digest()))
+                .put("name", name).put("ext", ext).put("sha256", b64.encodeToString(md.digest()))
+                .apply { if (src != null) put("src", src) }
         )
-        unpairedOn401(ctx) { post("/_fridolin/devices/plaud/audio", mp3.asRequestBody("audio/mpeg".toMediaType()), jwt, audioClient) }
+        val type = if (ext == "wav") "audio/wav" else "audio/mpeg"
+        unpairedOn401(ctx) { post("/_fridolin/devices/plaud/audio", mp3.asRequestBody(type.toMediaType()), jwt, audioClient) }
     }
 
     private fun pair(ctx: Context): String {

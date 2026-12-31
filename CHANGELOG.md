@@ -10,6 +10,19 @@ for compatibility.
 
 ### Added
 
+- **Always listening in the Android app: say "Hey Frido".** With uploads
+  through your site, the app's NotePin tab has an **Always listening**
+  switch. While it is on, the phone listens for the wake word, offline
+  (sherpa-onnx's keyword spotter, no account or key), through a connected
+  Bluetooth headset (LE Audio, else hands-free) or the phone's microphone.
+  After a tone it records what you say until you pause, sends it through
+  your site, and Fridolin transcribes it with ElevenLabs Scribe and hands
+  it to the Plaud brain as `[Plaud] New recording "Hey Frido recording"`.
+  Nothing leaves the phone before the wake word. **Needs a new build of
+  the app** from a core with this version. See docs/PLAUD.md, "Always
+  listening", which also says what it costs in battery and how often it
+  mishears.
+
 - **Brains can attach files to the mail they send.** `fridolin gmail send
   --attach FILE` (repeatable; `FILE=NAME` sets the name the recipient
   sees) attaches files of up to 25 MB together, read on the machine the
