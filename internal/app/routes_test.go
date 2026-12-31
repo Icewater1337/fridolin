@@ -103,6 +103,7 @@ var routeInventory = []httpRoute{
 	{"POST", "/brain/calendar/freebusy", classBrainRun, ""},
 	{"GET", "/brain/gmail/messages", classBrainRun, ""},
 	{"GET", "/brain/gmail/messages/{id}", classBrainRun, "/brain/gmail/messages/m1"},
+	{"POST", "/brain/gmail/messages/{id}/attachments", classBrainRun, "/brain/gmail/messages/m1/attachments"},
 	{"POST", "/brain/gmail/send", classBrainRun, ""},
 	{"POST", "/brain/gmail/messages/{id}/labels", classBrainRun, "/brain/gmail/messages/m1/labels"},
 	{"POST", "/brain/gmail/messages/{id}/archive", classBrainRun, "/brain/gmail/messages/m1/archive"},
