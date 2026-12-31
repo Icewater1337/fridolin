@@ -77,7 +77,8 @@ than it takes to have room again. A folder counts only when
 
 The question says how large it is, when it last changed, and which files in
 it look like keys. The node looks at the folder again before it deletes it,
-and leaves it alone while a program has a file in it open. A no holds for
+and leaves it alone while a program has a file in it open, or when it
+cannot tell (lsof failed or was cut short). A no holds for
 two weeks. Folders that hidden folders, `Documents`, `Desktop`, `Library`
 and the like hold are never looked at.
 

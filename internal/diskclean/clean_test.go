@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -305,6 +306,33 @@ func TestSweepEntriesTakesWholeOldEntries(t *testing.T) {
 		}
 		if exists(in("old/a/b")) != dry || exists(in("old-file")) != dry || !exists(in("mixed/old")) || !exists(outside) {
 			t.Errorf("dry %v: old %v, old-file %v, mixed %v, outside %v", dry, exists(in("old")), exists(in("old-file")), exists(in("mixed/old")), exists(outside))
+		}
+	}
+}
+
+// An lsof that was killed or failed otherwise may have listed only part of
+// the open files: that counts as not knowing, exit 1 alone does not.
+func TestOpenFilesTrustsOnlyLsofsExitOne(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script for lsof")
+	}
+	home := t.TempDir()
+	t.Setenv("PATH", t.TempDir()) // so that find takes the fake in ~/.local/bin
+	for script, ok := range map[string]bool{
+		"echo n/other/file; exit 1":     true,
+		"echo n/other/file; exit 2":     false,
+		"echo n/other/file; kill -9 $$": false,
+	} {
+		lsof := put(t, filepath.Join(home, ".local/bin/lsof"), 0, 0)
+		if err := os.WriteFile(lsof, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(lsof, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		open, err := host{home: home}.openFiles(t.Context())
+		if got := err == nil && slices.Equal(open, []string{"/other/file"}); got != ok {
+			t.Errorf("%s: openFiles = %v, %v", script, open, err)
 		}
 	}
 }
