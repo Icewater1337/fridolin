@@ -375,7 +375,7 @@ func (a *BrainAPI) Handler() http.Handler {
 	mux.HandleFunc("POST /brain/calendar/freebusy", a.brainCall(a.calendarCall(a.brainCalendarBusy)))
 	mux.HandleFunc("GET /brain/gmail/messages", a.brainCall(a.mailCall(a.brainMailList)))
 	mux.HandleFunc("GET /brain/gmail/messages/{id}", a.brainCall(a.mailCall(a.brainMailGet)))
-	mux.HandleFunc("POST /brain/gmail/send", a.brainCall(a.mailCall(a.brainMailSend)))
+	mux.HandleFunc("POST /brain/gmail/send", a.brainCallLimit(maxMailSendBody, a.mailSendCall))
 	mux.HandleFunc("POST /brain/gmail/messages/{id}/labels", a.brainCall(a.mailCall(a.brainMailLabels(false))))
 	mux.HandleFunc("POST /brain/gmail/messages/{id}/archive", a.brainCall(a.mailCall(a.brainMailLabels(true))))
 	mux.HandleFunc("POST /brain/gmail/messages/{id}/trash", a.brainCall(a.mailCall(a.brainMailTrash)))

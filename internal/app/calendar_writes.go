@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Icewater1337/fridolin/internal/audit"
 	"github.com/Icewater1337/fridolin/internal/httpapi"
@@ -72,6 +73,9 @@ func (w calendarWrites) RecordMail(tok string, mw httpapi.MailWrite) {
 	detail := mw.Action
 	if mw.Recipients > 0 {
 		detail += fmt.Sprintf(" to %d", mw.Recipients)
+	}
+	if len(mw.Attachments) > 0 {
+		detail += " with " + strings.Join(mw.Attachments, ", ")
 	}
 	outcome := mw.Outcome
 	if mw.Approval != "" {
