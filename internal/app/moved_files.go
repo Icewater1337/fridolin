@@ -353,7 +353,7 @@ func (s *vaultService) freeUp(vol string, hot, folders int64, on func(dir string
 		s.mu.Unlock()
 		var errs []error
 		// left is what the round may still move: moveMost in all.
-		left, evicted := int64(moveMost), int64(0)
+		left, evicted := cmp.Or(s.roundMost, moveMost), int64(0)
 		if hot > 0 {
 			rep, err := run.v.EvictFor(ctx, min(hot, left), moveHotIdle)
 			s.recordEvict(ctx, rep, err)
