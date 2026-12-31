@@ -635,3 +635,91 @@ func TestFrideNeedsReplyCardShowsTheMessage(t *testing.T) {
 		t.Fatalf("the card of a thread that needs a reply: %+v", q.Open)
 	}
 }
+
+// The owner's answer in the app to what FrIDE asks goes to the brain that
+// handed the work over, as a reply in WhatsApp does, not to FrIDE: "Do
+// that" to "someone must update the core" reached a FrIDE with no way to
+// the core, which refused it four times (FrIDE #475). The card is gone
+// once answered, and back when FrIDE says more.
+func TestAppAnswerToFrideGoesToTheBrain(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	prompts := filepath.Join(t.TempDir(), "prompts.log")
+	setenv(t, "FRIDOLIN_FAKE_PROMPT_LOG", prompts)
+	ff := testutil.StartFakeFride(t, "api")
+	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8770"}}`)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	h.fakeFrideNode("mini", addr, ff)
+	if reply := h.coreSays("build it", step("fride_task", `{"message":"Build the app","repos":["api"]}`)); !strings.Contains(reply, "as FrIDE #1") {
+		t.Fatalf("fride_task:\n%s", reply)
+	}
+	open := func() []httpapi.AppQuestion {
+		t.Helper()
+		w := h.Do("GET", "/api/app/questions", nil)
+		var q httpapi.AppQuestions
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &q) != nil {
+			t.Fatalf("GET /api/app/questions: %d %s", w.Code, w.Body.String())
+		}
+		return q.Open
+	}
+	ff.Emit(map[string]any{"event": "question", "thread_id": 1, "text": "PR #9 is merged. Someone with access to the core must run the update.\n\nDo you want to do that, or give the agent a route to the core?", "status": "needs_reply"})
+	h.WaitFor("FrIDE's question in the app", func() bool { return len(open()) == 1 })
+
+	if w := h.Do("POST", "/api/app/questions/fride:1", map[string]string{"answer": "Do that"}); w.Code != 200 {
+		t.Fatalf("the answer: %d %s", w.Code, w.Body.String())
+	}
+	var got string
+	h.WaitFor("the brain's run with the answer", func() bool {
+		for _, p := range fakePromptsIn(t, prompts) {
+			if strings.Contains(p, "Do that") {
+				got = p
+			}
+		}
+		return got != ""
+	})
+	for _, want := range []string{"[reply to fride: ", "FrIDE #1 asks (on mini): Do you want to do that, or give the agent a route to the core?", "must run the update"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brain's prompt lacks %q:\n%s", want, got)
+		}
+	}
+	if r := ff.Replies(1); len(r) != 0 {
+		t.Errorf("FrIDE got the answer itself: %q", r)
+	}
+	if q := open(); len(q) != 0 {
+		t.Errorf("the card after the answer: %+v", q)
+	}
+	if w := h.Do("GET", "/api/fride", nil); !strings.Contains(w.Body.String(), `"kind":"answer"`) {
+		t.Errorf("the FrIDE page lacks the owner's answer: %s", w.Body.String())
+	}
+
+	ff.Emit(map[string]any{"event": "question", "thread_id": 1, "text": "Should I close the task?", "status": "needs_reply"})
+	h.WaitFor("FrIDE's next question", func() bool { q := open(); return len(q) == 1 && q[0].Text == "Should I close the task?" })
+	if w := h.Do("POST", "/api/app/questions/fride:7", map[string]string{"answer": "x"}); w.Code != 404 {
+		t.Errorf("an answer to an unknown thread: %d, want 404", w.Code)
+	}
+}
+
+// Work a group's brain handed over is not the owner's DM's: the answer in
+// the app goes straight to FrIDE.
+func TestAppAnswerToFrideOfAnotherChat(t *testing.T) {
+	t.Parallel()
+	setenv(t, "FRIDOLIN_FAKE_MCP", "[]")
+	ff := testutil.StartFakeFride(t, "api")
+	h := newServedHarness(t, `{"nodes": {"enabled": true, "listen": "127.0.0.1:8771"}}`)
+	h.AddBrain(manifest.Manifest{ID: "core", Name: "Core", Role: manifest.RoleCore, Routing: manifest.Routing{HandlesDMs: true}})
+	addr := h.StartNodes()
+	h.fakeFrideNode("mini", addr, ff)
+	if reply := h.coreSays("build it", step("fride_task", `{"message":"Build the app","repos":["api"]}`)); !strings.Contains(reply, "as FrIDE #1") {
+		t.Fatalf("fride_task:\n%s", reply)
+	}
+	if err := h.b.store.SetFrideThreadChat(context.Background(), 1, "120363000000000000@g.us"); err != nil {
+		t.Fatal(err)
+	}
+	if w := h.Do("POST", "/api/app/questions/fride:1", map[string]string{"answer": "Yes"}); w.Code != 200 {
+		t.Fatalf("the answer: %d %s", w.Code, w.Body.String())
+	}
+	if r := ff.Replies(1); len(r) != 1 || r[0] != "Yes" {
+		t.Errorf("FrIDE's replies: %q", r)
+	}
+}

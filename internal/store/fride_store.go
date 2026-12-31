@@ -247,6 +247,11 @@ func migrateV18(tx *sql.Tx) error {
 // MaxFrideNews is how many pieces of news a thread keeps.
 const MaxFrideNews = 50
 
+// FrideAnswer is the kind of a fride_news row that is no news of FrIDE's
+// but the owner's answer, given in the app, to the question before it. The
+// other kinds are nodeproto's.
+const FrideAnswer = "answer"
+
 // FrideNewsItem is one row of fride_news.
 type FrideNewsItem struct {
 	ID     int64

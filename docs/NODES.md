@@ -1315,7 +1315,7 @@ FrIDE does not have with `fride_repo_add` first.
 | --- | --- |
 | `fride_task(message, repos?, node?)` | hands the work to FrIDE and returns fridolin's thread number (FrIDE #3) |
 | `fride_status(thread?)` | a thread as FrIDE has it now; without a thread, every thread |
-| `fride_reply(thread, text)` | passes the owner's answer on |
+| `fride_reply(thread, text)` | passes the owner's answer on, for what FrIDE can do in its workspace |
 | `fride_move(thread, node)` | as `!move` |
 | `fride_close(thread)` | closes the task and archives its workspace |
 | `fride_repo_add(name, url?, new?, github?, private?, node?)` | clones `url`, or with `new` makes the repository (on GitHub, private, unless `github` or `private` is false), on a node with FrIDE |
@@ -1333,8 +1333,10 @@ chat hears when it found a node.
 brain that started it, the node, FrIDE's thread there, the task and its
 branch; `fride_news` keeps the latest 50 pieces of each thread's news
 whole, which the dashboard's FrIDE page shows. FrIDE's news arrives in
-that chat: a question with the question (the owner answers there, and
-the core brain passes the answer on with `fride_reply`), `started` and
+that chat: a question with the question (the owner answers there or in
+the app, and the core brain does itself what FrIDE has no access for,
+such as updating the core or building the app, and passes the rest on
+with `fride_reply`), `started` and
 `done` with the task and branch, `done` with the rationale's path,
 `failed`, and everything else as an update. A question comes whole,
 since the owner answers it (only a runaway text over 4000 characters is
@@ -1365,7 +1367,10 @@ scheduled agent's work such as the bug fixer's, an instance's work) ends
 with the rule to work in small commits, one logical change each, and
 push the task branch after each one, never main or another base branch,
 so that a task that is moved or stopped, or a node that goes away, loses
-minutes of work. A moved task's brief carries it too. FrIDE's own guide for each task's agent and its orchestrator
+minutes of work. A moved task's brief carries it too. The brief also says
+that updating or restarting the core, its nodes and its app are the
+core's to do: FrIDE says what is left for the core instead of looking for
+access to it. FrIDE's own guide for each task's agent and its orchestrator
 say the same.
 
 **Moving.** `!move <thread> <node>` in a direct chat, or `fride_move`:

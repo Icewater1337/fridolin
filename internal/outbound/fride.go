@@ -206,6 +206,31 @@ func FrideAgentNews(n FrideNews, brief string) string {
 	return b.String()
 }
 
+// frideMaxQuoteRunes bounds the details FrideQuestionQuote gives.
+const frideMaxQuoteRunes = 2000
+
+// FrideQuestionQuote is what FrIDE asks about thread n, as the owner's
+// answer in the app quotes it to the brain: the thread, the question with
+// its options, and its details.
+func FrideQuestionQuote(n FrideNews) string {
+	head := fmt.Sprintf("FrIDE #%d", n.Thread)
+	if n.Task != "" {
+		head += ", task " + n.Task
+	}
+	ask := n.Ask()
+	if ask.Question == "" {
+		return fmt.Sprintf("%s waits for a reply (on %s)", head, n.Node)
+	}
+	out := fmt.Sprintf("%s asks (on %s): %s", head, n.Node, ask.Question)
+	if len(ask.Options) > 0 {
+		out += "\n" + strings.Join(ask.Options, " / ")
+	}
+	if ask.Details != "" {
+		out += "\n\nDetails: " + frideCut(ask.Details, 0, frideMaxQuoteRunes)
+	}
+	return out
+}
+
 // FrideOffline says how long node has been offline; down 0 is unknown.
 func FrideOffline(node string, down time.Duration) string {
 	if down <= 0 {
