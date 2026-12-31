@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mime"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -140,6 +142,23 @@ func (b *App) transcribe(ctx context.Context, brain, run string, wav []byte) (st
 	t, err := b.conns.Transcribe(ctx, conn, connections.BrainCaller(brain, run, connectionSettingsOf(b.cfgs.Get()).Of(conn).BrainMonthlyUSD),
 		connections.TranscribeRequest{Audio: connections.Audio{Data: wav, Filename: "speech.wav", ContentType: "audio/wav"}})
 	return strings.TrimSpace(t.Text), err
+}
+
+// transcribeRecording is what a wake-word recording from the phone app
+// says (plaud.Options.Transcribe): ElevenLabs Scribe, as tools/transcribe.py
+// transcribes the brains' recordings, else OpenAI when only it has a key.
+func (b *App) transcribeRecording(ctx context.Context, brain string, audio []byte, filename string) (string, error) {
+	conn := connections.ElevenLabs
+	if !b.conns.Configured(conn) && b.conns.Configured(connections.OpenAI) {
+		conn = connections.OpenAI
+	}
+	ctype := mime.TypeByExtension(filepath.Ext(filename))
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	t, err := b.conns.Transcribe(ctx, conn, connections.BrainCaller(brain, "", connectionSettingsOf(b.cfgs.Get()).Of(conn).BrainMonthlyUSD),
+		connections.TranscribeRequest{Audio: connections.Audio{Data: audio, Filename: filename, ContentType: ctype}})
+	return t.Text, err
 }
 
 // voiceSession is one call, turn by turn: it listens for what the other
