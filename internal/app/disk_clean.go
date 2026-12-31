@@ -381,7 +381,9 @@ func (d *diskService) takeAsk(id string) (diskAsk, bool) {
 }
 
 // decided takes the owner's answer about a build folder: a yes deletes it
-// on its node, which looks at it again first; a no holds for two weeks.
+// on its node, which looks at it again first, unless a lockdown,
+// disk.dry_run or the node's disk-clean says no by now; a no holds for two
+// weeks.
 // No answer asks again when the disk is tight then.
 func (d *diskService) decided(ap store.Approval) {
 	a, ok := d.takeAsk(ap.ID)
@@ -407,9 +409,23 @@ func (d *diskService) decided(ap store.Approval) {
 		return
 	}
 	ctx := context.Background()
+	// After a round that runs (whose cleanup on the node would answer
+	// busy), and with what holds once it is over: the question may be old.
+	d.look.Lock()
+	defer d.look.Unlock()
 	var res nodeproto.DiskRemoveResult
 	failure := ""
-	if err := d.call(ctx, a.Node, nodeproto.MethodDiskRemove, nodeproto.DiskRemoveParams{Path: f.Path}, &res); err != nil {
+	switch {
+	case d.b.locked():
+		failure = "a lockdown is on. I ask again if the disk is still tight once it ends"
+	case d.b.cfgs.Get().Disk.DryRun:
+		failure = "disk.dry_run is on. I ask again if the disk is still tight once it is off"
+	default:
+		failure = d.mayClean(a.Node)
+	}
+	if failure != "" {
+		note("not deleted: " + failure)
+	} else if err := d.call(ctx, a.Node, nodeproto.MethodDiskRemove, nodeproto.DiskRemoveParams{Path: f.Path}, &res); err != nil {
 		failure = err.Error()
 		note("failed: " + failure)
 	} else {

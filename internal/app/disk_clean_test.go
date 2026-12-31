@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Icewater1337/fridolin/internal/config"
 	"github.com/Icewater1337/fridolin/internal/disk"
 	"github.com/Icewater1337/fridolin/internal/manifest"
 	"github.com/Icewater1337/fridolin/internal/nodeproto"
@@ -290,5 +291,41 @@ func TestCleanNowTakesTheBrainsOldTempFiles(t *testing.T) {
 	}
 	if clean(false); there() != [3]bool{false, true, false} {
 		t.Errorf("after the cleanup: %v", there())
+	}
+}
+
+// A yes that comes once a lockdown or disk.dry_run began deletes nothing,
+// however long ago the question was asked.
+func TestAYesToABuildFolderWaitsForLockdownAndDryRun(t *testing.T) {
+	t.Parallel()
+	for name, block := range map[string]func(h *harness) error{
+		"lockdown": func(h *harness) error { _, err := h.b.setLockdown(t.Context(), true, "dashboard"); return err },
+		"dry_run": func(h *harness) error {
+			_, err := h.b.cfgs.Update("", func(c *config.File) error { c.Disk.DryRun = new(true); return nil })
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, d, c := withCleaner(t, `{"disk": {"dry_run": false}}`, 15*testGB)
+			c.folders = []nodeproto.DiskFolder{{Path: "/Users/you/app/build", Repo: "/Users/you/app", Bytes: 60 * testGB, Changed: time.Now()}}
+			d.Look(t.Context(), time.Now())
+			list := pendingApprovals(h)
+			if len(list) != 1 {
+				t.Fatalf("approvals: %+v", list)
+			}
+			if err := block(h); err != nil {
+				t.Fatal(err)
+			}
+			ap := list[0]
+			ap.Status = store.ApprovalApproved
+			d.decided(ap)
+			for _, call := range c.called() {
+				if strings.Contains(call, "disk.remove") {
+					t.Errorf("removed: %s", call)
+				}
+			}
+			h.WaitUpdate("I could not delete /Users/you/app/build on mac-mini: " + map[string]string{"lockdown": "a lockdown is on", "dry_run": "disk.dry_run is on"}[name])
+		})
 	}
 }

@@ -77,8 +77,12 @@ func (h host) openFiles(ctx context.Context) ([]string, error) {
 	if lsof := h.find("lsof"); lsof != "" {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		// lsof exits with 1 when it could not look at something too.
 		out, err := h.run(ctx, lsof, "-n", "-P", "-w", "-u", strconv.Itoa(os.Getuid()), "-F", "n")
+		// lsof exits with 1 when it could not look at something too; any
+		// other failure (a timeout, a kill) may have cut the list short.
+		if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1 || ctx.Err() != nil) {
+			return nil, fmt.Errorf("lsof: %w", err)
+		}
 		if len(out) == 0 {
 			return nil, errors.Join(errors.New("lsof says nothing"), err)
 		}
