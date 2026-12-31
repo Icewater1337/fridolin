@@ -49,14 +49,6 @@ import (
 // (examples/skills/plaud.md), not the binary's.
 const plaudMessageHead = `[Plaud] New recording "{name}" ({when}, {duration}). The attached .txt is Plaud's finished transcript, with Plaud's AI summary when there is one: it is text already, do not transcribe it again.`
 
-// plaudWakeHead is plaudMessageHead for a recording the phone app made
-// after the wake word (always-listening mode). It starts the same, so that
-// skills treat it as a recording, and says where it came from.
-const plaudWakeHead = `[Plaud] New recording "{name}" ({when}, {duration}). The phone app recorded it after the owner said the wake word "Hey Frido", not the Plaud pin: it starts right after the wake word. The attached .txt is its transcript (ElevenLabs Scribe): it is text already, do not transcribe it again.`
-
-// plaudWakeName is the name a wake-word recording is handed over under.
-const plaudWakeName = "Hey Frido recording"
-
 // defaultPlaudMessage is the instruction after plaudMessageHead when
 // plaud.message is empty.
 const defaultPlaudMessage = `Handle it as skills/plaud.md says. Without that skill: keep it with this brain's notes, then reply with a short summary and the action items.`
@@ -873,11 +865,6 @@ func (p *Manager) forward(ctx context.Context, cfg *Snapshot, id string, item *p
 	if rec == nil || err != nil {
 		return nil, err
 	}
-	if rec.wake && rec.transcript == "" {
-		if err := p.transcribeWake(ctx, cfg, br, id, rec); err != nil {
-			return nil, err
-		}
-	}
 
 	path, err := p.inboxRecording(cfg, br, id, rec)
 	if err != nil {
@@ -916,8 +903,6 @@ type plaudRecording struct {
 	// there is none; audioMissing says the phone could not upload it.
 	audio        string
 	audioMissing bool
-	// wake: the phone app recorded it after the wake word, not the pin.
-	wake bool
 }
 
 // inboxRecording writes rec, recording id, into the plaud folder of br's
@@ -956,9 +941,6 @@ func recordingMessage(cfg *Snapshot, rec *plaudRecording) string {
 		instruction = defaultPlaudMessage
 	}
 	head := plaudMessageHead
-	if rec.wake {
-		head = plaudWakeHead
-	}
 	switch {
 	case rec.audio != "":
 		head += " The original audio is attached too, as a second file next to the .txt."
@@ -1089,50 +1071,38 @@ func phoneIDs(dir string) ([]string, error) {
 	}
 	var ids []string
 	for _, e := range entries {
-		// A wake-word recording counts from its marker, before it has a transcript.
 		stem, ok := strings.CutSuffix(e.Name(), ".txt")
-		if !ok {
-			stem, ok = strings.CutSuffix(e.Name(), plaudWakeMarker)
-		}
 		if _, err := time.ParseInLocation(plaudPhoneLayout, stem, time.Local); ok && err == nil && e.Type().IsRegular() {
 			ids = append(ids, plaudPhonePrefix+stem)
 		}
 	}
 	slices.Sort(ids) // the names are times, so this is the order they were made in
-	ids = slices.Compact(ids)
 	slices.Reverse(ids)
 	return ids[:min(len(ids), plaudSeenKeep)], nil
 }
 
 // fetchPhone reads recording id from the phone folder. The app writes a
-// transcript once Plaud finished it, so one that is there is ready. A
-// wake-word recording has none until Fridolin made it: it comes back with
-// wake set and no transcript, for forward to transcribe.
+// transcript once Plaud finished it, so one that is there is ready.
 func fetchPhone(_ context.Context, cfg *Snapshot, id string, item *plaudPending) (*plaudRecording, error) {
 	stem := strings.TrimPrefix(id, plaudPhonePrefix)
 	t, err := time.ParseInLocation(plaudPhoneLayout, stem, time.Local)
 	if err != nil {
 		return nil, fmt.Errorf("%s is not a recording of the phone app", id)
 	}
-	dir := plaudPhoneDir(cfg)
-	wake := fileExists(filepath.Join(dir, stem+plaudWakeMarker))
-	data, err := os.ReadFile(filepath.Join(dir, stem+".txt"))
-	switch {
-	case errors.Is(err, os.ErrNotExist) && !wake:
+	data, err := os.ReadFile(filepath.Join(plaudPhoneDir(cfg), stem+".txt"))
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, errPlaudNotFound
-	case err != nil && !errors.Is(err, os.ErrNotExist):
+	}
+	if err != nil {
 		return nil, err
 	}
 	transcript := strings.TrimSpace(string(data))
-	if transcript == "" && !wake {
+	if transcript == "" {
 		transcript = "(Plaud heard no speech in this recording.)"
 	}
 	item.Name = "Phone recording"
-	if wake {
-		item.Name = plaudWakeName
-	}
 	rec := phoneRecording(item.Name, t, transcript)
-	rec.wake = wake
+	dir := plaudPhoneDir(cfg)
 	for _, ext := range plaudAudioExts {
 		if f := filepath.Join(dir, stem+"."+ext); fileExists(f) {
 			rec.audio = f
@@ -1141,54 +1111,6 @@ func fetchPhone(_ context.Context, cfg *Snapshot, id string, item *plaudPending)
 	}
 	rec.audioMissing = fileExists(filepath.Join(dir, stem+plaudAudioMissing))
 	return rec, nil
-}
-
-// transcribeWake transcribes the audio of rec, wake-word recording id,
-// with Options.Transcribe, paid for by br, and keeps the transcript in the
-// phone folder, so that a run that fails and is handed over again does not
-// pay for it twice. An error leaves the recording waiting for the next try,
-// as a Plaud transcript that is not ready does.
-func (p *Manager) transcribeWake(ctx context.Context, cfg *Snapshot, br *Target, id string, rec *plaudRecording) error {
-	if rec.audio == "" {
-		return errors.New("the wake-word recording's audio is missing")
-	}
-	if p.options.Transcribe == nil {
-		return errors.New("nothing here transcribes a wake-word recording")
-	}
-	data, err := os.ReadFile(rec.audio)
-	if err != nil {
-		return err
-	}
-	text, err := p.options.Transcribe(ctx, br.ID(), data, filepath.Base(rec.audio))
-	if err != nil {
-		return fmt.Errorf("transcribing it: %w", err)
-	}
-	text = strings.TrimSpace(text)
-	if text == "" {
-		text = "(No speech was heard in this recording.)"
-	}
-	stem := strings.TrimPrefix(id, plaudPhonePrefix)
-	if err := fsx.WriteFileAtomic(filepath.Join(plaudPhoneDir(cfg), stem+".txt"), []byte(text+"\n"), 0o600, false); err != nil {
-		return err
-	}
-	rec.transcript = text
-	if d := wavDuration(data); d > 0 {
-		rec.duration = fmt.Sprintf("%02d:%02d", int(d.Minutes()), int(d.Seconds())%60)
-	}
-	return nil
-}
-
-// wavDuration is how long a PCM WAV file lasts, by its header's byte rate
-// and its size; 0 when data is no WAV (the length is then "?").
-func wavDuration(data []byte) time.Duration {
-	if len(data) <= 44 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
-		return 0
-	}
-	rate := int64(data[28]) | int64(data[29])<<8 | int64(data[30])<<16 | int64(data[31])<<24
-	if rate <= 0 {
-		return 0
-	}
-	return time.Duration(int64(len(data)-44) * int64(time.Second) / rate)
 }
 
 func fileExists(p string) bool {

@@ -320,8 +320,9 @@ func TestVoiceQuestionsAreRefused(t *testing.T) {
 	if _, err := voiceAsk(t, off, phone2, enc2, "dev_1", voiceTestRid, "Hi"); !errors.Is(err, errVoiceOff) {
 		t.Errorf("voice off: %v", err)
 	}
-	if _, err := voiceFetch(t, off, phone2, "dev_1", voiceTestRid); !errors.Is(err, errVoiceOff) {
-		t.Errorf("voice off, fetch: %v", err)
+	// A fetch is not refused (a wake-word question's answer comes that way), but there is nothing.
+	if m, err := voiceFetch(t, off, phone2, "dev_1", voiceTestRid); err != nil || m["state"] != voiceUnknown {
+		t.Errorf("voice off, fetch: %v, %v", m, err)
 	}
 	if len(rec2.asked) != 0 {
 		t.Error("asked with voice off")

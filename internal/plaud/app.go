@@ -84,13 +84,10 @@ var plaudAudioExts = []string{"mp3", "m4a", "opus", "ogg", "wav", "aac", "flac"}
 const plaudAudioMissing = ".audio-missing"
 
 // plaudWakeSrc is the src claim of an audio upload the app recorded itself
-// after the wake word "Hey Frido" (always-listening mode): there is no Plaud
-// transcript, so Fridolin transcribes it (see transcribeWake). plaudWakeMarker
-// is the suffix of the marker kept next to its audio until then, and after.
-const (
-	plaudWakeSrc    = "wake"
-	plaudWakeMarker = ".wake"
-)
+// after the wake word "Hey Frido" (always-listening mode): what the owner
+// said to Fridolin, which goes to the voice brain as a question (takeWake),
+// not to the Plaud brain as a recording.
+const plaudWakeSrc = "wake"
 
 var errPhoneUploadOff = errors.New("uploads from the phone app are off (plaud.phone_upload)")
 
@@ -427,6 +424,9 @@ func (p *Manager) takeAudio(assertion string, body []byte, now time.Time) error 
 	if len(body) == 0 || len(body) > audioMax {
 		return fmt.Errorf("the audio is empty or longer than %d MB", audioMax>>20)
 	}
+	if c.Src == plaudWakeSrc {
+		return p.takeWake(cfg, c, body, now)
+	}
 	dir := plaudPhoneDir(cfg)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -435,21 +435,6 @@ func (p *Manager) takeAudio(assertion string, body []byte, now time.Time) error 
 		return err
 	}
 	log.Printf("plaud %s%s: audio uploaded by phone %s (%d KB)", plaudPhonePrefix, c.Name, c.Iss, len(body)>>10)
-	if c.Src != plaudWakeSrc {
-		return nil
-	}
-	// A wake-word recording comes without a transcript: the marker, after
-	// the audio, makes it one the poller picks up (phoneIDs). The same
-	// upload again rewrites both, and the poller has seen it already.
-	if err := fsx.WriteFileAtomic(filepath.Join(dir, c.Name+plaudWakeMarker), nil, 0o600, false); err != nil {
-		return err
-	}
-	p.noteUpload(c.Iss, now)
-	if cfg.Plaud.Enabled {
-		if _, err := p.CheckNow(); err != nil {
-			log.Printf("plaud: %v", err)
-		}
-	}
 	return nil
 }
 
