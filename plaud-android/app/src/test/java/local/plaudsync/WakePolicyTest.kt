@@ -93,4 +93,20 @@ class WakePolicyTest {
     fun aRecordingIsNamedByItsStartAsFridolinExpects() {
         assertTrue(Regex("""\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}""").matches(WakePolicy.name(System.currentTimeMillis())))
     }
+
+    @Test
+    fun aQuestionIdIsOneFridolinTakesAndTheSameOnARetry() {
+        val name = WakePolicy.name(System.currentTimeMillis())
+        // Fridolin's voiceIDRE (internal/plaud/voice.go)
+        assertTrue(Regex("""[A-Za-z0-9_-]{16,64}""").matches(WakePolicy.questionId(name)))
+        assertEquals(WakePolicy.questionId(name), WakePolicy.questionId(name))
+    }
+
+    @Test
+    fun theDefaultPauseEndsAQuestionAfterOneAndAHalfSeconds() {
+        val e = WakePolicy.Endpointer()
+        repeat(5) { assertEquals(State.RECORDING, e.frame(speech)) }
+        repeat(14) { assertEquals(State.RECORDING, e.frame(quiet)) }
+        assertEquals(State.DONE, e.frame(quiet))
+    }
 }

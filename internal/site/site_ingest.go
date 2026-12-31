@@ -62,13 +62,16 @@ const (
 	spoolSearchLimit   = 4 // searches at once
 	spoolSearchTimeout = 3 * time.Minute
 	spoolWaitLimit     = 8 // phones' fetches of a voice answer waiting at once
+	spoolTick          = 250 * time.Millisecond
 )
 
 func (m *SiteManager) spoolDir() string { return m.dir("spool") }
 
 // watchSpool answers the site's requests until ctx ends.
 func (m *SiteManager) watchSpool(ctx context.Context) {
-	t := time.NewTicker(time.Second)
+	// A quarter second: every phone request waits for a tick, and a spoken
+	// question makes two in a row (the clip, then its answer's fetch).
+	t := time.NewTicker(spoolTick)
 	defer t.Stop()
 	for {
 		select {

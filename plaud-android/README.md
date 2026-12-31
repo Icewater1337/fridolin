@@ -73,7 +73,8 @@ read aloud with Android's on-device text-to-speech (`Voice.kt`, behind the small
 
 Built by Fridolin, the app's **Always listening** switch makes the phone listen for "Hey Frido"
 itself, through a Bluetooth headset or its own microphone, and send what you say next to
-Fridolin, which transcribes it and handles it as a Plaud recording. The wake word is heard on the
+Fridolin, which transcribes it and answers it as a voice question; the app reads the answer aloud,
+with the microphone closed meanwhile. The wake word is heard on the
 phone, offline, by sherpa-onnx's keyword spotter (`ListenService.kt`; the decisions, when the
 detector runs and when a recording ends, are in `WakePolicy.kt`); what waits to be sent is in
 `wake/` (`WakeOutbox`). The build fetches the spotter's AAR and model into `app/libs/` at pinned

@@ -434,11 +434,9 @@ func (q *voiceQuestion) answer() map[string]any {
 }
 
 // voiceDevice checks that a paired phone signed assertion for aud and
-// returns its claims.
+// returns its claims. Voice mode is takeVoice's to check: an answer to a
+// wake-word question (takeWake) is fetched the same way without it.
 func (p *Manager) voiceDevice(assertion, aud string, now time.Time) (plaudClaims, error) {
-	if p.cfg().Plaud.PhoneUpload && !p.cfg().Plaud.Voice {
-		return plaudClaims{}, errVoiceOff
-	}
 	c, err := p.pairedPhone(assertion, aud, now)
 	if err != nil {
 		return c, err
@@ -453,6 +451,9 @@ func (p *Manager) voiceDevice(assertion, aud string, now time.Time) (plaudClaims
 // to the voice brain. The same question again (a retry whose answer got
 // lost) asks nothing new.
 func (p *Manager) takeVoice(assertion string, body []byte, now time.Time) (map[string]any, error) {
+	if p.cfg().Plaud.PhoneUpload && !p.cfg().Plaud.Voice {
+		return nil, errVoiceOff
+	}
 	c, err := p.voiceDevice(assertion, plaudVoiceAud, now)
 	if err != nil {
 		return nil, err
@@ -494,33 +495,9 @@ func (p *Manager) takeVoice(assertion string, body []byte, now time.Time) (map[s
 		return map[string]any{"state": q.state}, nil
 	}
 	cfg := p.cfg()
-	br := p.options.Target(cfg.Plaud.VoiceBrain)
-	if br == nil {
-		if id := cfg.Plaud.VoiceBrain; id != "" {
-			return nil, fmt.Errorf("brain %s, picked for voice questions, was removed or is not approved", id)
-		}
-		return nil, errors.New("no brain to answer voice questions")
-	}
-	if br.Ask == nil {
-		return nil, fmt.Errorf("brain %s takes no voice questions", br.ID())
-	}
-	jid := p.summaryChat(cfg, br)
-	if jid == "" {
-		return nil, fmt.Errorf("no private chat for brain %s's answers: add your number under Chats → Allowed numbers", br.ID())
-	}
-	if yes, ok := voiceYesNo(question); ok && p.options.VoiceVote != nil {
-		if spoken, took := p.options.VoiceVote(jid, yes); took {
-			reply, err := sealVoiceReply(c.Enc, c.Rid, []byte(spoken), nil, nil)
-			if err != nil {
-				return nil, errors.New("the answer could not be encrypted for this phone")
-			}
-			q := &voiceQuestion{state: voiceDone, asked: now, key: *c.Enc, reply: reply}
-			if err := p.voice.add(key, q); err != nil {
-				return nil, err
-			}
-			log.Printf("plaud: phone %s answered an approval by voice", c.Iss)
-			return map[string]any{"state": voiceDone}, nil
-		}
+	br, jid, err := p.voiceTarget(cfg)
+	if err != nil {
+		return nil, err
 	}
 	text := voicePrompt + "\n\n" + question
 	var media []string
@@ -538,8 +515,63 @@ func (p *Manager) takeVoice(assertion string, body []byte, now time.Time) (map[s
 	if err := p.voice.add(key, &voiceQuestion{state: voiceWaiting, asked: now, key: *c.Enc}); err != nil {
 		return nil, err
 	}
-	quiet := cfg.Plaud.VoiceQuiet
-	rid := c.Rid
+	if err := p.askVoiceBrain(cfg, br, jid, c, question, text, media); err != nil {
+		p.voice.remove(key)
+		return nil, temporaryError{fmt.Errorf("brain %s did not take the %s: %w", br.ID(), what, err)}
+	}
+	if c.Src == voiceSrcPin {
+		p.noteUpload(c.Iss, now)
+		// Its name is the time it started, as an upload's is in the log.
+		log.Printf("plaud %s%s: sent by phone %s in voice mode, to brain %s", plaudPhonePrefix, c.Name, c.Iss, br.ID())
+	} else {
+		log.Printf("plaud: phone %s asked brain %s by voice", c.Iss, br.ID())
+	}
+	p.voice.mu.Lock()
+	defer p.voice.mu.Unlock()
+	return map[string]any{"state": p.voice.byID[key].state}, nil
+}
+
+// voiceTarget is the brain that answers voice questions, and the private
+// chat its answers go to.
+func (p *Manager) voiceTarget(cfg *Snapshot) (*Target, string, error) {
+	br := p.options.Target(cfg.Plaud.VoiceBrain)
+	if br == nil {
+		if id := cfg.Plaud.VoiceBrain; id != "" {
+			return nil, "", fmt.Errorf("brain %s, picked for voice questions, was removed or is not approved", id)
+		}
+		return nil, "", errors.New("no brain to answer voice questions")
+	}
+	if br.Ask == nil {
+		return nil, "", fmt.Errorf("brain %s takes no voice questions", br.ID())
+	}
+	jid := p.summaryChat(cfg, br)
+	if jid == "" {
+		return nil, "", fmt.Errorf("no private chat for brain %s's answers: add your number under Chats → Allowed numbers", br.ID())
+	}
+	return br, jid, nil
+}
+
+// askVoiceBrain hands br question, phone c's voice question, which waits in
+// the book already, as text with media: the answer is sealed for the phone
+// and settles the question. A spoken yes or no that votes on an approval
+// (VoiceVote) settles it at once, and br is not asked. An error says br did
+// not take it; the question then still waits, for the caller to settle.
+func (p *Manager) askVoiceBrain(cfg *Snapshot, br *Target, jid string, c plaudClaims, question, text string, media []string) error {
+	key, rid := voiceKey(c.Iss, c.Rid), c.Rid
+	if yes, ok := voiceYesNo(question); ok && p.options.VoiceVote != nil {
+		if spoken, took := p.options.VoiceVote(jid, yes); took {
+			reply, err := sealVoiceReply(c.Enc, rid, []byte(spoken), nil, nil)
+			p.voice.end(key, func(q *voiceQuestion) {
+				if err != nil {
+					q.state, q.err = voiceFailed, "the answer could not be encrypted for this phone"
+					return
+				}
+				q.state, q.reply = voiceDone, reply
+			})
+			log.Printf("plaud: phone %s answered an approval by voice", c.Iss)
+			return nil
+		}
+	}
 	answer := func(text string) string {
 		spoken, chat := spokenAnswer(text)
 		reply, err := sealVoiceReply(c.Enc, rid, []byte(spoken), nil, nil)
@@ -580,18 +612,7 @@ func (p *Manager) takeVoice(assertion string, body []byte, now time.Time) (map[s
 			}
 		})
 	}
-	if err := br.Ask(jid, voiceSender, text, media, quiet, answer, done); err != nil {
-		p.voice.remove(key)
-		return nil, temporaryError{fmt.Errorf("brain %s did not take the %s: %w", br.ID(), what, err)}
-	}
-	if c.Src == voiceSrcPin {
-		p.noteUpload(c.Iss, now)
-		// Its name is the time it started, as an upload's is in the log.
-		log.Printf("plaud %s%s: sent by phone %s in voice mode, to brain %s", plaudPhonePrefix, c.Name, c.Iss, br.ID())
-	} else {
-		log.Printf("plaud: phone %s asked brain %s by voice", c.Iss, br.ID())
-	}
-	return map[string]any{"state": voiceWaiting}, nil
+	return br.Ask(jid, voiceSender, text, media, cfg.Plaud.VoiceQuiet, answer, done)
 }
 
 // voiceReply is the answer to a phone's question once there: it waits up
