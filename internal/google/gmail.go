@@ -219,6 +219,8 @@ type MailDraft struct {
 	Body       string   `json:"body"`
 	ReplyTo    string   `json:"reply_to"`
 	ApprovalID string   `json:"approval_id"`
+	// Attachments make it multipart/mixed (gmail_send.go).
+	Attachments []MailFile `json:"attachments,omitempty"`
 }
 
 // threading is what a reply takes from the message it answers.
@@ -268,6 +270,10 @@ func buildMIME(d MailDraft, th threading) (raw []byte, n int, err error) {
 		fmt.Fprintf(&b, "In-Reply-To: %s\r\n", th.messageID)
 		fmt.Fprintf(&b, "References: %s\r\n", strings.TrimSpace(th.references+" "+th.messageID))
 	}
+	if len(d.Attachments) > 0 {
+		err = writeMixed(&b, d)
+		return b.Bytes(), n, err
+	}
 	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
 	w := quotedprintable.NewWriter(&b)
 	body := strings.ReplaceAll(strings.ReplaceAll(d.Body, "\r\n", "\n"), "\n", "\r\n")
@@ -289,6 +295,7 @@ type PreparedMail struct {
 	Recipients int // everyone it reaches, for the audit line
 	raw        []byte
 	thread     string
+	upload     bool // has attachments: goes through the upload endpoint
 }
 
 // PrepareMail checks and renders d without sending it, so that a draft that
@@ -329,11 +336,14 @@ func (g *Auth) PrepareMail(ctx context.Context, tok *Token, d MailDraft) (*Prepa
 	if n == 0 {
 		return nil, errors.New("give at least one recipient (--to)")
 	}
-	return &PreparedMail{Recipients: n, raw: raw, thread: thread}, nil
+	return &PreparedMail{Recipients: n, raw: raw, thread: thread, upload: len(d.Attachments) > 0}, nil
 }
 
 // SendMail hands a prepared message to Gmail.
 func (g *Auth) SendMail(ctx context.Context, tok *Token, p *PreparedMail) (*MailSent, error) {
+	if p.upload {
+		return g.uploadMail(ctx, tok, p)
+	}
 	body := map[string]string{"raw": base64.RawURLEncoding.EncodeToString(p.raw)}
 	if p.thread != "" {
 		body["threadId"] = p.thread
