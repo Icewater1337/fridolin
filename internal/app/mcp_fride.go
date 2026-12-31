@@ -68,7 +68,7 @@ func (b *App) registerFrideTools(r *tools.Set[mcpCaller]) {
 		Available: b.frideTools,
 		Describe: func(mcpCaller) mcp.Tool {
 			return mcp.Tool{
-				Description: "Pass the person's answer to FrIDE's question, or more instructions for its work, to a FrIDE thread. Use it when the person answers a FrIDE message in this chat.",
+				Description: "Pass the person's answer to FrIDE's question, or more instructions for its work, to a FrIDE thread. Use it when the person answers a FrIDE message in this chat, for what FrIDE can do in its workspace. FrIDE cannot update or restart the core, update a node, build the app or reach another machine: do such a step yourself instead of passing it on.",
 				InputSchema: tools.Schema(map[string]any{"thread": threadProp(), "text": tools.Str("The answer or instruction, in the person's words."), "approval_id": tools.ApprovalIDProp()}, "thread", "text"),
 			}
 		},

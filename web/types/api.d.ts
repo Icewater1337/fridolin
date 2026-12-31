@@ -1074,7 +1074,10 @@ export interface Thread {
   runs: ThreadRun[];
 }
 
-/** A piece of FrIDE's news about a thread, whole (GET /api/fride). */
+/**
+ * A piece of FrIDE's news about a thread, whole (GET /api/fride); of kind
+ * "answer", what the owner answered in the app.
+ */
 export interface FrideNewsItem {
   kind: string;
   text: string;

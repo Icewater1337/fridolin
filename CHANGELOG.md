@@ -340,6 +340,19 @@ for compatibility.
 
 ### Fixed
 
+- **Your answer to a FrIDE question reaches the brain, so what only the
+  core can do gets done.** An answer in the app's Questions tab went
+  straight to FrIDE, which works in its workspace on one machine. "Merge,
+  redeploy and build the app", or "do that" when FrIDE asked who updates
+  the core, came back as a refusal each time, although the brain has the
+  access. The answer now goes to the brain that handed the work over, as
+  your message in the direct chat with the question quoted, just as a
+  WhatsApp reply does. The brain is told to take the steps FrIDE cannot
+  (updating the core or a node, building the app, anything on another
+  machine) itself and to pass only the rest on, and FrIDE's briefs say
+  that such steps are the core's. The FrIDE page shows your answers with
+  the thread's news.
+
 - **A core in a container on a Mac measures the Mac's disk right.** It took
   the disk for 256 times as large as it is, with as much more free, so the
   disk watch never saw it fill up. See docs/DISK.md.

@@ -100,9 +100,19 @@ a free-text answer.
 | Source | v1 | Answer routed through |
 | --- | --- | --- |
 | `ask_user` / `request_approval` from any run that is not the DM (scheduled agents, delegated runs) | yes | `decide`: the waiting call, or a late answer handed to the brain |
-| FrIDE threads waiting for a reply (`fride_status: needs_reply`) | yes | `frideRuntime.reply`, what `fride_reply` calls |
+| FrIDE threads waiting for a reply (`fride_status: needs_reply`) | yes | the brain that handed the work over, as the owner's message quoting the question (below) |
 | Errands' `ask_owner` | later | `answerErrand` |
 | Housekeeping's and the disk watch's asks, owner approvals (`!approve` items) | later | their own decide functions |
+
+**Answers to FrIDE.** An answer to a FrIDE thread's question goes to the
+brain that handed the work over, not to FrIDE: it arrives in the owner's
+DM as their message with the question quoted, just as a reply in WhatsApp
+does. FrIDE works in its workspace on one machine and cannot update or
+restart the core, build the app or reach another machine; the brain does
+such a step itself and passes the rest on with `fride_reply`. The answer
+is kept with the thread's news (kind `answer`, on the FrIDE page), and the
+card is gone until FrIDE says more. A thread whose news goes to another
+chat than the owner's DM gets the answer directly.
 
 **Mirroring.** While the app is new, run questions still go to WhatsApp as
 they do today, and the app shows them too; an answer in either place

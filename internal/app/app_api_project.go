@@ -310,19 +310,83 @@ func (b *App) appQuestions(ctx context.Context) (httpapi.AppQuestions, error) {
 		}
 		// FrIDE's latest message is the question, also when relay kept it
 		// as progress (no "?" in it): the placeholder only without one.
-		for _, n := range news {
-			if (n.Kind == nodeproto.FrideQuestion || n.Kind == nodeproto.FrideUpdate && !outboundmsg.FrideStalled(n.Text)) && strings.TrimSpace(n.Question+n.Text) != "" {
-				ask := outboundmsg.ShortAsk(n.Question, n.Options, n.Details, n.Text)
-				q.Text, q.Options, q.Details, q.Context, q.Asked = ask.Question, ask.Options, ask.Details, ask.Details, n.At
-			}
+		// Once the owner answered it, the card is gone until FrIDE says
+		// more.
+		n, answered := frideAsked(news)
+		if answered {
+			continue // the brain has the owner's answer
+		}
+		if n != nil {
+			ask := outboundmsg.ShortAsk(n.Question, n.Options, n.Details, n.Text)
+			q.Text, q.Options, q.Details, q.Context, q.Asked = ask.Question, ask.Options, ask.Details, ask.Details, n.At
 		}
 		out.Open = append(out.Open, q)
 	}
 	return out, nil
 }
 
+// frideAsked is the latest of a FrIDE thread's news that the owner can
+// answer, nil without one, and whether they answered it (store.FrideAnswer).
+func frideAsked(news []store.FrideNewsItem) (ask *store.FrideNewsItem, answered bool) {
+	for i, n := range news {
+		switch {
+		case n.Kind == store.FrideAnswer:
+			answered = true
+		case (n.Kind == nodeproto.FrideQuestion || n.Kind == nodeproto.FrideUpdate && !outboundmsg.FrideStalled(n.Text)) && strings.TrimSpace(n.Question+n.Text) != "":
+			ask, answered = &news[i], false
+		}
+	}
+	return ask, answered
+}
+
+// answerFride takes the owner's answer to what FrIDE thread id asks. FrIDE
+// works in its workspace on one machine: it cannot update or restart the
+// core, build the app or reach another machine, and an answer that asked
+// for one of these got only its refusals (FrIDE #475). So the answer goes
+// to the brain that handed the work over, as the owner's message in their
+// DM that quotes the question, just as a reply in WhatsApp does: the
+// brain does what is its own to do and passes the rest on (fride_reply).
+// A thread of another chat, whose brain does not have the owner's DM, gets
+// it directly.
+func (b *App) answerFride(ctx context.Context, id int64, answer string) error {
+	t, err := b.store.GetFrideThread(ctx, id)
+	if errors.Is(err, store.ErrNoFrideThread) {
+		return apperr.New(apperr.NotFound, fmt.Sprintf("there is no FrIDE #%d", id))
+	}
+	if err != nil {
+		return err
+	}
+	if t.State != store.FrideSent {
+		return apperr.New(apperr.Conflict, fmt.Sprintf("FrIDE #%d waits for no answer (it is %s)", id, t.State))
+	}
+	owner, number, err := b.appOwner()
+	if br := b.brainMgr.DMBrain(); err != nil || br == nil || br.ID() != t.Brain || t.Chat != owner {
+		if _, err := b.fride.reply(ctx, id, answer); err != nil {
+			return apperr.New(apperr.Conflict, err.Error())
+		}
+		return nil
+	}
+	news, err := b.store.FrideNews(ctx, id)
+	if err != nil {
+		return err
+	}
+	quote := outboundmsg.FrideNews{Thread: id, Node: b.fride.where(t.Node, t.Instance), Task: t.TaskID, Branch: t.Branch}
+	if n, _ := frideAsked(news); n != nil {
+		quote.Text, quote.Question, quote.Options, quote.Details = n.Text, n.Question, n.Options, n.Details
+	}
+	if err := b.store.AddFrideNews(ctx, store.FrideNewsItem{Thread: id, Kind: store.FrideAnswer, Text: answer}); err != nil {
+		return err
+	}
+	m := brainruntime.Inbound{Inbound: chat.Inbound{JID: owner, Sender: number, Text: answer, Source: chat.SourceApp, At: time.Now(),
+		Quoted: &chat.Quote{From: "fride", Text: outboundmsg.FrideQuestionQuote(quote)}}}
+	go b.handleInbound(context.Background(), m)
+	return nil
+}
+
 // appAnswer answers POST /api/app/questions/{id}: the answer goes back to
-// the run that asked, as an answer in WhatsApp would.
+// the run that asked, as an answer in WhatsApp would; one to a FrIDE
+// thread's question goes to the brain that handed FrIDE the work
+// (answerFride).
 func (b *App) appAnswer(ctx context.Context, id, answer string) error {
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
@@ -333,10 +397,7 @@ func (b *App) appAnswer(ctx context.Context, id, answer string) error {
 		if err != nil {
 			return apperr.New(apperr.NotFound, "no question "+id)
 		}
-		if _, err := b.fride.reply(ctx, thread, answer); err != nil {
-			return apperr.New(apperr.Conflict, err.Error())
-		}
-		return nil
+		return b.answerFride(ctx, thread, answer)
 	}
 	a, err := b.store.ApprovalByID(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {

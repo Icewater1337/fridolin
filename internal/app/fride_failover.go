@@ -31,15 +31,20 @@ import (
 // reads it first.
 const frideCommitRule = "Work in small commits, one logical change each, and push the task branch after each commit, so that if this task is moved or stopped or this machine goes away, the work continues elsewhere from the pushed branch, losing minutes, not hours. Push only to the task branch, never to main or another base branch; pushing it is not merging it."
 
+// frideCoreRule goes into every brief after frideCommitRule: FrIDE asked to
+// release what it merged looked for a way to the core it does not have, and
+// asked the owner for one (FrIDE #475).
+const frideCoreRule = "Updating or restarting the fridolin core, updating its nodes, building or releasing its app, and anything on another machine are not yours to do: the core that handed you this work does them. Do not look for access to it, and do not ask for any. When the work needs such a step, finish your part, then say in one line what is left for the core."
+
 // frideBrief is what FrIDE gets for thread t: its message, a note to
 // continue the branch an earlier node pushed when it has one, and the
-// commit rule.
+// commit and core rules.
 func frideBrief(t store.FrideThread) string {
 	b := t.Message
 	if t.Branch != "" {
 		b += fmt.Sprintf("\n\n(This continues FrIDE #%d, whose earlier node went away. Continue on the existing branch %s in the same repositories, from its last pushed commit: read what is done there, then carry on; do not start over.)", t.ID, t.Branch)
 	}
-	return b + "\n\n" + frideCommitRule
+	return b + "\n\n" + frideCommitRule + "\n\n" + frideCoreRule
 }
 
 // frideRef is the ref thread t's brief goes to FrIDE with: the same ref
