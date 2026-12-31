@@ -13,6 +13,10 @@ import (
 	"github.com/Icewater1337/fridolin/internal/cloud"
 )
 
+// errSecondOffForget says why Forget keeps a row that may have a second
+// copy while there is no second store to delete it from.
+var errSecondOffForget = errors.New("its second copy on Google Drive cannot be deleted while Drive is not connected (or vault.single_copy is on): the file stays in the vault; forget it again once Drive is back")
+
 // forgetBatch is how many files Forget drops from the index in one
 // transaction: an interrupted forget keeps what it finished, and the next
 // one goes on from there.
@@ -77,13 +81,10 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 	if err != nil {
 		return rep, err
 	}
-	named := map[string]bool{}
 	dirs := map[string]bool{}
 	file := false // prefix is one
 	var gone []row
 	for _, r := range rows {
-		named[r.ColdKey] = true
-		named[r.Path] = true
 		file = file || r.Path == prefix
 		if v.keeps(r.Path) {
 			rep.Kept = append(rep.Kept, r.Path)
@@ -102,6 +103,18 @@ func (v *Vault) Forget(ctx context.Context, prefix string) (ForgetReport, error)
 		}
 		gone = gone[n:]
 	}
+	// The rows left, kept or failed, name their objects; the forgotten
+	// ones no longer do.
+	if rows, err = queryRows(ctx, v.db, where, args...); err != nil {
+		return rep, err
+	}
+	named := map[string]bool{}
+	for _, r := range rows {
+		named[r.ColdKey] = true
+		named[r.Path] = true
+	}
+	// One file has no orphans: its row's delete above took the only
+	// object under its name. (A prefix no row names is listed.)
 	if !file {
 		if err := v.forgetOrphans(ctx, second, prefix, named, &rep); err != nil {
 			return rep, err
@@ -181,13 +194,19 @@ func (v *Vault) forgetBatch(ctx context.Context, second cloud.ObjectStore, rows 
 			rep.Kept = append(rep.Kept, r.Path) // came back meanwhile
 			continue
 		}
-		if r.SecondSHA256 != "" && second != nil {
-			if err := second.Delete(ctx, r.ColdKey); err != nil {
-				rep.fail(r.Path, err)
+		if r.ColdKey != "" {
+			switch {
+			case second != nil:
+				// Also without second_sha256: an upload whose check failed
+				// may have left its object. Not found counts as deleted.
+				if err := second.Delete(ctx, r.ColdKey); err != nil {
+					rep.fail(r.Path, err)
+					continue
+				}
+			case r.SecondSHA256 != "" && v.opts.Second != nil:
+				rep.fail(r.Path, errSecondOffForget)
 				continue
 			}
-		}
-		if r.ColdKey != "" {
 			if err := v.opts.Store.Delete(ctx, r.ColdKey); err != nil {
 				rep.fail(r.Path, err)
 				continue

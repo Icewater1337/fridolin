@@ -33,6 +33,15 @@ func (v *Vault) secondStore() (cloud.ObjectStore, error) {
 // as the index knows.
 func (r row) hasSecond() bool { return r.ColdSHA256 != "" && r.SecondSHA256 == r.ColdSHA256 }
 
+// secondPending is a row's second_sha256 from just before an upload to the
+// second store until put says it went: the store may hold some object
+// under its key, so Forget, with no second store now, keeps the row.
+const secondPending = "pending"
+
+// errNoSecondNow says that a row's second copy could not be fetched because
+// there is no second store now.
+var errNoSecondNow = errors.New("the second copy could not be checked: no second store now")
+
 // CopyReport says what one CopySecond did.
 type CopyReport struct {
 	Copied  int               `json:"copied"`
@@ -110,7 +119,7 @@ func (v *Vault) copySecond(ctx context.Context, second cloud.ObjectStore, r row)
 		return 0, fmt.Errorf("second copy: %w", err)
 	}
 	// From here the object may hold other bytes, until put says it has r's.
-	if err := v.setSecond(ctx, r, ""); err != nil {
+	if err := v.setSecond(ctx, r, secondPending); err != nil {
 		return 0, errors.Join(err, src.Close())
 	}
 	n, err := put(ctx, second, src, r)
@@ -216,6 +225,9 @@ type VerifyReport struct {
 	Mended map[string]string `json:"mended,omitempty"`
 	// Failed are the files with a copy that is no good still, and why.
 	Failed map[string]string `json:"failed,omitempty"`
+	// Skipped are the files with a copy that could not be fetched now, as
+	// while Drive is not connected, and why. The next Verify takes them again.
+	Skipped map[string]string `json:"skipped,omitempty"`
 }
 
 // Verify fetches cold files back, those not checked for the longest time
@@ -245,6 +257,9 @@ func (v *Vault) Verify(ctx context.Context, files int, maxBytes int64) (VerifyRe
 		}
 		rep.Bytes += r.Size
 		switch {
+		case errors.Is(err, errNoSecondNow):
+			note(&rep.Skipped, r, err)
+			continue
 		case err != nil:
 			note(&rep.Failed, r, err)
 			continue
@@ -271,8 +286,13 @@ func (v *Vault) checkCopies(ctx context.Context, r row) (mended, err error) {
 		return nil, cold
 	}
 	second, err := v.secondStore()
-	if err != nil || second == nil {
+	switch {
+	case err != nil:
 		return nil, errors.Join(cold, err)
+	case second == nil && cold == nil:
+		return nil, errNoSecondNow
+	case second == nil:
+		return nil, cold
 	}
 	other := v.verifyCopy(ctx, second, r)
 	if other != nil {

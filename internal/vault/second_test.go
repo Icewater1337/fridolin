@@ -297,3 +297,102 @@ func TestIndexOfBeforeTheSecondCopy(t *testing.T) {
 		t.Errorf("opening it again: %v", err)
 	}
 }
+
+// withDrive gives a fixture a second store that is there only while *on.
+func withDrive(t *testing.T) (*fixture, *cloud.Dir, *bool) {
+	t.Helper()
+	second, err := cloud.NewDir(filepath.Join(t.TempDir(), "second"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := new(bool)
+	f := newFixture(t, func(o *Options) {
+		o.Second = func() (cloud.ObjectStore, error) {
+			if !*on {
+				return nil, nil // Drive not connected
+			}
+			return second, nil
+		}
+	})
+	return f, second, on
+}
+
+// TestForgetFindsEverySecondCopy (#1183): a second copy whose check failed
+// after the upload, and one while Drive is not connected, are not left on
+// Drive with no row naming them.
+func TestForgetFindsEverySecondCopy(t *testing.T) {
+	f, second, on := withDrive(t)
+	f.write("visitor/a.pdf", "a file", nDays(200))
+	f.write("visitor/b.pdf", "b file", nDays(200))
+	f.sync()
+	if rep := f.evict(); len(rep.Evicted) != 2 {
+		t.Fatalf("not evicted: %+v", rep)
+	}
+	*on = true
+	// The uploads go through, the checks after them fail.
+	second.Fail = func(op, key string) error {
+		if op == "stat" {
+			return errors.New("no answer")
+		}
+		return nil
+	}
+	if rep := f.copySecond(); rep.Copied != 0 || len(rep.Failed) != 2 {
+		t.Fatalf("copy: %+v", rep)
+	}
+	second.Fail = nil
+	if rep, err := f.v.Forget(t.Context(), "visitor/a.pdf"); err != nil || rep.Forgotten != 1 || len(rep.Failed) != 0 {
+		t.Fatalf("%+v, %v", rep, err)
+	}
+	if _, err := second.Stat(t.Context(), "visitor/a.pdf"); !errors.Is(err, cloud.ErrNotFound) {
+		t.Errorf("a's second copy is left: %v", err)
+	}
+	// Drive not connected: b, whose upload may be on Drive, stays.
+	*on = false
+	rep, err := f.v.Forget(t.Context(), "visitor")
+	if err != nil || rep.Forgotten != 0 || !strings.Contains(rep.Failed["visitor/b.pdf"], "Google Drive") {
+		t.Fatalf("forgotten while Drive is off: %+v, %v", rep, err)
+	}
+	if _, ok, err := getRow(t.Context(), f.v.db, "visitor/b.pdf"); err != nil || !ok {
+		t.Fatalf("b's row went: %v, %v", ok, err)
+	}
+	*on = true
+	if rep, err := f.v.Forget(t.Context(), "visitor"); err != nil || rep.Forgotten != 1 || len(rep.Failed) != 0 {
+		t.Fatalf("%+v, %v", rep, err)
+	}
+	if left, err := second.List(t.Context(), ""); err != nil || len(left) != 0 {
+		t.Errorf("second copies left: %+v, %v", left, err)
+	}
+	// A second copy no row names goes too, also asked for by its name.
+	damage(t, second, "visitor/c.pdf", "no row names it")
+	if _, err := f.v.Forget(t.Context(), "visitor/c.pdf"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.Stat(t.Context(), "visitor/c.pdf"); !errors.Is(err, cloud.ErrNotFound) {
+		t.Errorf("c's second copy is left: %v", err)
+	}
+}
+
+// TestVerifyWithoutTheSecondStore (#1185): a file whose second copy cannot
+// be fetched now is not counted as checked.
+func TestVerifyWithoutTheSecondStore(t *testing.T) {
+	f, _, on := withDrive(t)
+	*on = true
+	f.write("vault/old.pdf", "an old file", nDays(200))
+	f.sync()
+	if rep := f.evict(); len(rep.Evicted) != 1 {
+		t.Fatalf("not evicted: %+v", rep)
+	}
+	*on = false
+	f.clock.Advance(nDays(1))
+	rep, err := f.v.Verify(t.Context(), 10, 1000)
+	if err != nil || rep.Files != 0 || !strings.Contains(rep.Skipped["vault/old.pdf"], "no second store") || len(rep.Failed) != 0 {
+		t.Fatalf("%+v, %v", rep, err)
+	}
+	if r, _, err := getRow(t.Context(), f.v.db, "vault/old.pdf"); err != nil || r.VerifiedAt != 0 {
+		t.Errorf("verified_at moved: %d, %v", r.VerifiedAt, err)
+	}
+	*on = true
+	if rep, err := f.v.Verify(t.Context(), 10, 1000); err != nil || rep.Files != 1 {
+		t.Errorf("with Drive back: %+v, %v", rep, err)
+	}
+}
