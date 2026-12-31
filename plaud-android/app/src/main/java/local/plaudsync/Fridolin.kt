@@ -199,10 +199,11 @@ object Fridolin {
 
     /**
      * Uploads the audio of recording [name] (an mp3), pairing first if need be; send it before the
-     * transcript. A wake-word recording ([src] "wake", a wav) has none: Fridolin transcribes it.
+     * transcript. A wake-word recording ([src] "wake", a wav, [rid] its question's id) is a question:
+     * Fridolin transcribes it and asks the voice brain, whose answer comes with [reply] under [rid].
      * Throws when it did not arrive.
      */
-    fun uploadAudio(ctx: Context, name: String, mp3: File, ext: String = "mp3", src: String? = null) {
+    fun uploadAudio(ctx: Context, name: String, mp3: File, ext: String = "mp3", src: String? = null, rid: String? = null) {
         val device = device(ctx) ?: pair(ctx)
         val now = System.currentTimeMillis() / 1000
         val md = MessageDigest.getInstance("SHA-256")
@@ -211,6 +212,7 @@ object Fridolin {
             JSONObject().put("iss", device).put("aud", "fridolin:plaud-audio").put("iat", now).put("exp", now + 590)
                 .put("name", name).put("ext", ext).put("sha256", b64.encodeToString(md.digest()))
                 .apply { if (src != null) put("src", src) }
+                .apply { if (rid != null) put("rid", rid).put("enc", voiceJwk()) }
         )
         val type = if (ext == "wav") "audio/wav" else "audio/mpeg"
         unpairedOn401(ctx) { post("/_fridolin/devices/plaud/audio", mp3.asRequestBody(type.toMediaType()), jwt, audioClient) }

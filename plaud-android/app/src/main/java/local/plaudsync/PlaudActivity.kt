@@ -133,8 +133,8 @@ class PlaudActivity : Activity() {
     companion object {
         /** What always listening costs and does, as the web app's NotePin tab says it too (web/assets/pwa/notepin.js). */
         const val LISTEN_NOTE = "Nothing leaves the phone before the wake word: it is heard on the phone, offline. " +
-            "After a short tone, what you say is recorded until you pause for two seconds (at most five minutes), " +
-            "then a second tone; Fridolin transcribes it and handles it like a Plaud recording. " +
+            "After a short tone, say what you want; a pause of a second and a half ends it (at most five minutes), " +
+            "with a second tone. Fridolin answers it as a question and the phone reads the answer aloud. " +
             "Listening keeps the microphone open: it costs some battery, and with a Bluetooth headset the headset is " +
             "in call mode (on classic Bluetooth, music plays in call quality meanwhile). After a reboot, open the app to resume."
     }

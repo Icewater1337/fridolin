@@ -81,7 +81,7 @@ object WakePolicy {
      * word is dropped ([State.EMPTY]): the wake word was most likely misheard.
      */
     class Endpointer(
-        private val silenceMs: Int = 2000,
+        private val silenceMs: Int = 1500,
         private val noSpeechMs: Int = 6000,
         private val maxMs: Int = 5 * 60_000,
         private val noise: Noise = Noise(),
@@ -113,6 +113,15 @@ object WakePolicy {
 
     /** A recording's name, the time it started, as the phone app names every recording (and Fridolin expects). */
     fun name(at: Long): String = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(Date(at))
+
+    /**
+     * The id of the question a recording asks Fridolin, by its name: the same on every retry, so
+     * that Fridolin asks it once.
+     */
+    fun questionId(name: String) = "wake-$name"
+
+    /** How long the answer to a wake-word question is waited for. */
+    const val ANSWER_WAIT_MS = 10 * 60_000L
 
     /** The 44-byte header of a 16 kHz mono 16-bit WAV file with [dataBytes] of samples. */
     fun wavHeader(dataBytes: Int): ByteArray {

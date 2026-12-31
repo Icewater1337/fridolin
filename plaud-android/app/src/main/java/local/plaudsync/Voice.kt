@@ -103,7 +103,12 @@ class AndroidVoice(ctx: Context, attrs: AudioAttributes, private val main: Handl
  *
  * Use it on the main thread only.
  */
-class Speaker(private val ctx: Context, changed: () -> Unit) {
+class Speaker(
+    private val ctx: Context,
+    /** Whether it may speak while the phone is locked; a wake-word answer always may. */
+    speakLocked: () -> Boolean = { VoicePrefs.speakLocked(ctx) },
+    changed: () -> Unit,
+) {
     private val main = Handler(Looper.getMainLooper())
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val keyguard = ctx.getSystemService(KeyguardManager::class.java)
@@ -129,7 +134,7 @@ class Speaker(private val ctx: Context, changed: () -> Unit) {
             main.postDelayed(r, delayMs)
             Cancellable { main.removeCallbacks(r) }
         },
-        lockedQuiet = { keyguard.isKeyguardLocked && !VoicePrefs.speakLocked(ctx) },
+        lockedQuiet = { keyguard.isKeyguardLocked && !speakLocked() },
         inCall = {
             audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION ||
                 audio.mode == AudioManager.MODE_RINGTONE

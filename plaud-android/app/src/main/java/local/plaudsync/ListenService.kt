@@ -53,9 +53,10 @@ object ListenPrefs {
 /**
  * Always listening: a microphone foreground service that waits for the wake word "Hey Frido" on
  * the phone, offline (sherpa-onnx's keyword spotter, [WakePolicy]), and only then records what
- * follows, until the speaker stops, into `wake/` ([WakeOutbox]), from where it goes to Fridolin,
- * which transcribes it and hands it to the brain as a Plaud recording. Before the wake word, no
- * audio is kept or sent anywhere.
+ * follows, until the speaker pauses, into `wake/` ([WakeOutbox]), from where it goes to Fridolin
+ * at once. Fridolin transcribes it and asks its voice brain, as a question typed in the owner's
+ * chat; the app fetches the answer and reads it aloud ([Speaker]), with the microphone closed
+ * meanwhile. Before the wake word, no audio is kept or sent anywhere.
  *
  * It listens through a Bluetooth headset when one is connected (LE Audio, else classic SCO), else
  * the phone's microphone, and starts over with the other when a headset comes or goes, or after a
@@ -66,6 +67,7 @@ class ListenService : Service() {
         const val ACTION_STOP = "local.plaudsync.LISTEN_STOP"
         const val REQ_PERMISSIONS = 6
         private const val NOTIFICATION = 2
+        private const val SPEAK_MAX_MS = 3 * 60_000L
 
         @Volatile var status = "Off"
             private set
@@ -108,9 +110,13 @@ class ListenService : Service() {
     @Volatile private var reopen = false
     /** Whether the input is a headset (in communication mode), where the cue must play too. */
     @Volatile private var headsetInUse = false
+    /** An answer is being read: the microphone stays closed, and out of call mode, until it is done. */
+    @Volatile private var speaking = false
+    private lateinit var speaker: Speaker
     private lateinit var audio: AudioManager
     private lateinit var worker: Thread
     private val uploads = Executors.newSingleThreadExecutor()
+    private val answers = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
     private val devices = object : AudioDeviceCallback() {
@@ -151,6 +157,7 @@ class ListenService : Service() {
         audio.addOnModeChangedListener(mainExecutor, modes)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         main.post(retry)
+        speaker = Speaker(this, speakLocked = { true }) { if (!speaker.busy) speaking = false }
         worker = Thread(::listen, "listen").apply { start() }
     }
 
@@ -174,6 +181,8 @@ class ListenService : Service() {
             worker.join(2000)
         }
         uploads.shutdown()
+        answers.shutdownNow()
+        if (::speaker.isInitialized) speaker.shutdown()
         setStatus("Off")
         super.onDestroy()
     }
@@ -193,6 +202,12 @@ class ListenService : Service() {
         try {
             while (running) {
                 reopen = false
+                if (speaking) {
+                    leaveCommunication() // the answer is read as media, on the headset's or the phone's speaker
+                    setStatus("Reading the answer")
+                    Thread.sleep(200)
+                    continue
+                }
                 if (inCall()) {
                     setStatus("Paused during a call")
                     Thread.sleep(2000)
@@ -218,8 +233,7 @@ class ListenService : Service() {
             }
         } catch (_: InterruptedException) {
         } finally {
-            runCatching { audio.clearCommunicationDevice() }
-            if (audio.mode == AudioManager.MODE_IN_COMMUNICATION) audio.mode = AudioManager.MODE_NORMAL
+            leaveCommunication()
             spotter.release()
         }
     }
@@ -340,9 +354,13 @@ class ListenService : Service() {
             }
             return pick
         }
+        leaveCommunication()
+        return null
+    }
+
+    private fun leaveCommunication() {
         runCatching { audio.clearCommunicationDevice() }
         if (audio.mode == AudioManager.MODE_IN_COMMUNICATION) audio.mode = AudioManager.MODE_NORMAL
-        return null
     }
 
     @SuppressLint("MissingPermission") // startIfOn checks RECORD_AUDIO
@@ -380,7 +398,61 @@ class ListenService : Service() {
     // --- sending, status ------------------------------------------------------------------------
 
     private fun sendWaiting() {
-        if (!uploads.isShutdown) runCatching { uploads.execute { WakeOutbox.send(this) } }
+        if (!uploads.isShutdown) runCatching { uploads.execute { WakeOutbox.send(this) { rid -> awaitAnswer(rid) } } }
+    }
+
+    /** Fetches the answer to a question that was sent and reads it; the site holds each fetch up to 15 s. */
+    private fun awaitAnswer(rid: String) {
+        if (answers.isShutdown) return
+        runCatching {
+            answers.execute {
+                val until = System.currentTimeMillis() + WakePolicy.ANSWER_WAIT_MS
+                while (running && System.currentTimeMillis() < until) {
+                    val r = try {
+                        Fridolin.reply(this, rid)
+                    } catch (e: Exception) {
+                        AppLog.i("always listening: fetching the answer failed, will retry: ${e.message}")
+                        Thread.sleep(5_000)
+                        continue
+                    }
+                    when (r.state) {
+                        "waiting" -> continue
+                        "done" -> if (r.text != null) {
+                            AppLog.i("always listening: answer received")
+                            say(r.text)
+                        } else AppLog.i("always listening: Fridolin answered in WhatsApp only")
+                        "failed" -> {
+                            AppLog.i("always listening: Fridolin could not answer: ${r.error}")
+                            say("Sorry, Fridolin could not answer that.")
+                        }
+                        else -> AppLog.i("always listening: Fridolin no longer knows the question (restarted?); its answer is in WhatsApp")
+                    }
+                    return@execute
+                }
+                if (running) AppLog.i("always listening: no answer within ${WakePolicy.ANSWER_WAIT_MS / 60_000} minutes")
+            }
+        }
+    }
+
+    /** Closes the microphone and reads [text]; listening resumes once it is said, or after [SPEAK_MAX_MS]. */
+    private fun say(text: String) {
+        main.post {
+            // On the main thread, where the speaker's callbacks come, so that none clears it before the answer is queued.
+            speaking = true
+            reopen = true
+            speaker.say(text)
+            main.removeCallbacks(speakTimeout)
+            main.postDelayed(speakTimeout, SPEAK_MAX_MS)
+        }
+    }
+
+    // An answer held up for good (another app took the audio) must not keep the microphone closed.
+    private val speakTimeout = Runnable {
+        if (speaking) {
+            AppLog.i("always listening: the answer was not read in time, listening again")
+            speaker.stop()
+            speaking = false
+        }
     }
 
     private fun setStatus(s: String) {
@@ -420,14 +492,16 @@ object WakeOutbox {
 
     fun waiting(ctx: Context) = dir(ctx).list { _, n -> n.endsWith(".wav") }?.size ?: 0
 
-    /** Sends what waits; blocks, so call it off the main thread. */
-    fun send(ctx: Context): Unit = synchronized(lock) {
+    /** Sends what waits, each as a question; [sent] hears each one's id. Blocks, so call it off the main thread. */
+    fun send(ctx: Context, sent: (String) -> Unit = {}): Unit = synchronized(lock) {
         if (!Fridolin.enabled) return
         for (wav in dir(ctx).listFiles { f -> f.name.endsWith(".wav") }.orEmpty().sortedBy { it.name }) {
             try {
-                Fridolin.uploadAudio(ctx, wav.nameWithoutExtension, wav, ext = "wav", src = "wake")
+                val rid = WakePolicy.questionId(wav.nameWithoutExtension)
+                Fridolin.uploadAudio(ctx, wav.nameWithoutExtension, wav, ext = "wav", src = "wake", rid = rid)
                 AppLog.i("sent ${wav.name} to Fridolin (${wav.length() / 1024} KB)")
                 wav.delete()
+                sent(rid)
             } catch (e: Fridolin.Refused) {
                 if (!VoiceQueue.refused(e.code)) {
                     AppLog.i("sending ${wav.name} to Fridolin failed, will retry: ${e.message}")
