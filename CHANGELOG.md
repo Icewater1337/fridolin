@@ -302,6 +302,10 @@ for compatibility.
 
 ### Fixed
 
+- **A core in a container on a Mac measures the Mac's disk right.** It took
+  the disk for 256 times as large as it is, with as much more free, so the
+  disk watch never saw it fill up. See docs/DISK.md.
+
 - **A slow connection to a node no longer breaks it off.** The core sent a
   node's update, backups to a node, FrIDE bundles and files for a brain on
   a node in pieces of 8 MB, and each had 15 seconds to arrive. Below about
