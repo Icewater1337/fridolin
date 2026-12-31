@@ -756,8 +756,10 @@ func (h *liveHost) retry(ctx context.Context, s *liveSession, proc liveProcess, 
 // ends as failed, as its StopFailure hook would have it: not every
 // version, nor every error, runs that hook. While the turn works, on a
 // tool call or on a retry of the API, the CLI's spinner keeps redrawing,
-// so only a CLI back at its prompt looks idle. A turn that waits for
-// Claude for liveStall ends as stalled, and its session with it.
+// so only a CLI back at its prompt looks idle. Only an error the CLI drew
+// during this turn counts: the screen keeps the error of the turn before
+// (the one a retry follows), which is not this turn's (#1194). A turn that
+// waits for Claude for liveStall ends as stalled, and its session with it.
 func (h *liveHost) await(ctx context.Context, s *liveSession, proc liveProcess, spec brain.RunSpec, answer <-chan claudecli.LiveAnswer) (claudecli.LiveAnswer, error) {
 	idle, stall, every := h.b.waits.liveTurnIdle, h.b.waits.liveStall, 10*time.Second
 	for _, limit := range []time.Duration{idle, stall} {
@@ -770,7 +772,7 @@ func (h *liveHost) await(ctx context.Context, s *liveSession, proc liveProcess, 
 	h.mu.Lock()
 	s.lastBeat = time.Now() // the message was just delivered
 	h.mu.Unlock()
-	screen, since := proc.Screen(), time.Now()
+	screen, since, drew := proc.Screen(), time.Now(), false
 	for {
 		select {
 		case a := <-answer:
@@ -787,8 +789,8 @@ func (h *liveHost) await(ctx context.Context, s *liveSession, proc liveProcess, 
 			}
 			now := proc.Screen()
 			if now != screen {
-				screen, since = now, time.Now()
-			} else if idle > 0 && time.Since(since) >= idle && liveShowsAPIError(now) {
+				screen, since, drew = now, time.Now(), true
+			} else if drew && idle > 0 && time.Since(since) >= idle && liveShowsAPIError(now) {
 				log.Printf("brain %s: the live session shows an API error and has been idle for %s: its turn failed", spec.ID, idle)
 				return claudecli.LiveAnswer{Failed: "shown on the screen"}, nil
 			}
