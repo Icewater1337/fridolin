@@ -106,6 +106,8 @@ class ListenService : Service() {
     @Volatile private var running = true
     /** Set when the microphone to use may have changed: the loop opens it again. */
     @Volatile private var reopen = false
+    /** Whether the input is a headset (in communication mode), where the cue must play too. */
+    @Volatile private var headsetInUse = false
     private lateinit var audio: AudioManager
     private lateinit var worker: Thread
     private val uploads = Executors.newSingleThreadExecutor()
@@ -197,6 +199,7 @@ class ListenService : Service() {
                     continue
                 }
                 val input = useInput()
+                headsetInUse = input != null
                 val rec = openRecord(input)
                 if (rec == null) {
                     setStatus("The microphone is not available")
@@ -362,10 +365,10 @@ class ListenService : Service() {
         else -> "phone microphone"
     }
 
-    /** A short tone where the owner hears it (the headset in communication mode) and a tick of vibration. */
+    /** A short tone where the owner hears it (the headset in communication mode, else the speaker) and a tick of vibration. */
     private fun cue(start: Boolean) {
         runCatching {
-            val tone = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
+            val tone = ToneGenerator(if (headsetInUse) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_NOTIFICATION, 80)
             tone.startTone(if (start) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_ACK, 150)
             main.postDelayed({ tone.release() }, 400)
         }
