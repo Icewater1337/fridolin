@@ -29,7 +29,9 @@ type MailWrite struct {
 	Message string
 	// Recipients is how many people a send reaches.
 	Recipients int
-	Approval   string
+	// Attachments are the names of the files a send carries.
+	Attachments []string
+	Approval    string
 	// Outcome is ok, or why it was refused or failed.
 	Outcome string
 }
@@ -142,6 +144,17 @@ func (a *BrainAPI) brainMailGet(ctx context.Context, r *http.Request, token func
 	return a.Google().GetMail(ctx, tok, r.PathValue("id"))
 }
 
+// maxMailSendBody holds a draft whose attachments reach Gmail's 25 MB,
+// base64 in the JSON (4/3 of that), with room for the text.
+const maxMailSendBody = google.MaxMailAttachments/3*4 + 2<<20
+
+// mailSendCall is mailCall(brainMailSend), whose attachments may take
+// longer than the server's ReadTimeout to arrive.
+func (a *BrainAPI) mailSendCall(w http.ResponseWriter, r *http.Request, br *brainruntime.Brain) {
+	r.Body = uploadBody(w, r.Body, uploadIdle)
+	a.mailCall(a.brainMailSend)(w, r, br)
+}
+
 // brainMailSend answers POST /brain/gmail/send with a MailDraft. A send
 // cannot be taken back and reaches other people, so it always needs the
 // owner's yes: request_approval, then the approval_id here.
@@ -151,6 +164,9 @@ func (a *BrainAPI) brainMailSend(ctx context.Context, r *http.Request, token fun
 		return nil, badCall("the message is not valid JSON: %v", google.DecodeError(err))
 	}
 	w := a.mailWrite(r, "send", d.ReplyTo)
+	for _, f := range d.Attachments {
+		w.w.Attachments = append(w.w.Attachments, f.Name)
+	}
 	if err := w.allow(); err != nil {
 		return nil, err
 	}
@@ -166,7 +182,7 @@ func (a *BrainAPI) brainMailSend(ctx context.Context, r *http.Request, token fun
 	}
 	w.w.Recipients = p.Recipients
 	ask := "sending an email cannot be taken back and reaches other people: that needs the owner's yes first. " +
-		"Call request_approval with the recipients, the subject and what the message says, and once it answers approved, " +
+		"Call request_approval with the recipients, the subject, what the message says and the names of any attachments, and once it answers approved, " +
 		"send it again with its approval_id (fridolin gmail send … --approval-id ID)."
 	if err := w.approve(ctx, d.ApprovalID, ask); err != nil {
 		return nil, err

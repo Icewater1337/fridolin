@@ -54,7 +54,7 @@ func newFakeGmail(t *testing.T) *fakeGmail {
 			fmt.Fprint(w, `{"size":10,"data":"UEsDBGFnZW5kYQ"}`)
 		case r.URL.Path == "/gmail/v1/users/me/labels":
 			fmt.Fprint(w, `{"labels":[{"id":"INBOX","name":"INBOX"},{"id":"STARRED","name":"STARRED"}]}`)
-		case r.URL.Path == "/gmail/v1/users/me/messages/send":
+		case strings.HasSuffix(r.URL.Path, "/gmail/v1/users/me/messages/send"): // and /upload/…
 			fmt.Fprint(w, `{"id":"sent1","threadId":"t1"}`)
 		case r.Method == "DELETE":
 			w.WriteHeader(204)
