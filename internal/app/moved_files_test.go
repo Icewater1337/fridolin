@@ -300,7 +300,7 @@ func TestMovedFileOverTheAPI(t *testing.T) {
 	other := h.AddBrain(manifest.Manifest{ID: "other", Name: "Other"})
 	file := h.oldFile(other, "lease.pdf")
 	h.startVault()
-	h.b.vault.freeUp("core:main", 0, 1, nil)
+	h.b.vault.freeUp(disk.Volume{ID: "core:main"}, 0, 1, nil)
 	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Files == 1 && st.Job == "" })
 	raw, _ := json.Marshal(map[string]string{"path": file})
 	r, err := h.b.callVaultGet(t.Context(), h.errandCaller("main", chat.Inbound{JID: harnessDM, Source: chat.SourceWhatsApp}), raw)
@@ -410,11 +410,10 @@ func (h *harness) free(bytes int64) *movedStatus {
 	h.t.Helper()
 	h.b.vault.mu.Lock()
 	if m := h.b.vault.status.Moved; m != nil {
-		m.Last = nil
+		m.Last, m.Disks = nil, []movedDisk{} // a new day
 	}
-	h.b.vault.movedOn = nil // a new day
 	h.b.vault.mu.Unlock()
-	h.b.vault.freeUp("core:main", 0, bytes, nil)
+	h.b.vault.freeUp(disk.Volume{ID: "core:main"}, 0, bytes, nil)
 	return h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" }).Moved
 }
 
@@ -645,7 +644,7 @@ func TestAMoveStopsAtWhatTheVaultFreed(t *testing.T) {
 	if !onDisk(own) {
 		t.Fatal("the vault evicted it by itself")
 	}
-	h.b.vault.freeUp("core:data", 200_000, 200_000, nil)
+	h.b.vault.freeUp(disk.Volume{ID: "core:data"}, 200_000, 200_000, nil)
 	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" })
 	if onDisk(own) || !onDisk(file) {
 		t.Errorf("on disk: the vault's own %v, the brain's %v", onDisk(own), onDisk(file))
@@ -805,7 +804,7 @@ func TestEachDiskGetsItsRound(t *testing.T) {
 	h.startVault()
 	round := func(vol string) {
 		t.Helper()
-		h.b.vault.freeUp(vol, 0, 1, nil)
+		h.b.vault.freeUp(disk.Volume{ID: vol}, 0, 1, nil)
 		h.vaultWait("the round", func(st vaultStatus) bool { return st.Job == "" })
 	}
 	round("core:main") // nothing to move yet
@@ -819,6 +818,67 @@ func TestEachDiskGetsItsRound(t *testing.T) {
 	}
 	if round("core:data"); onDisk(b) {
 		t.Error("another disk waits for the first one's day")
+	}
+}
+
+// TestTheDayHoldsAcrossRestarts (#1204): a disk's round is kept with the
+// saved status, so neither a restart nor the core's disk changing from its
+// node's ID to the core's own gives it a second one the same day.
+func TestTheDayHoldsAcrossRestarts(t *testing.T) {
+	t.Parallel()
+	h, dir, _ := moveHarness(t)
+	h.startVault()
+	asNode := disk.Volume{ID: "node:aaa", Core: true, Space: disk.Space{Total: 500_000_000_000}}
+	asCore := asNode
+	asCore.ID = "core:main"
+	round := func(vol disk.Volume) {
+		t.Helper()
+		h.b.vault.freeUp(vol, 0, 1, nil)
+		h.vaultWait("the round", func(st vaultStatus) bool { return st.Job == "" })
+	}
+	a := h.oldFile(dir, "docs/a.pdf")
+	if round(asNode); onDisk(a) {
+		t.Fatal("nothing moved")
+	}
+	vs := h.b.vault
+	restarted := newVaultService(vs.cfgs, vs.env, vs.container, vs.log, vs.brains, vs.openMedia)
+	for _, vol := range []disk.Volume{asNode, asCore} {
+		if !restarted.movedLately(vol) {
+			t.Errorf("after a restart, %s may have another round", vol.ID)
+		}
+	}
+	b := h.oldFile(dir, "docs/b.pdf")
+	if round(asCore); !onDisk(b) {
+		t.Error("the disk got a second round under the core's ID")
+	}
+	other := disk.Volume{ID: "node:bbb", Core: true, Space: disk.Space{Total: 2_000_000_000_000}}
+	if round(other); onDisk(b) {
+		t.Error("another disk waits for the first one's day")
+	}
+}
+
+// TestAnOldStatusHoldsEveryDisk (#1204): a status saved before the rounds
+// were kept by disk holds every disk back on the day of its last round.
+func TestAnOldStatusHoldsEveryDisk(t *testing.T) {
+	t.Parallel()
+	h, _, _ := moveHarness(t)
+	vs := h.b.vault
+	file := vs.statusPath()
+	for at, want := range map[time.Time]bool{time.Now().Add(-time.Hour): true, time.Now().Add(-25 * time.Hour): false} {
+		old := fmt.Sprintf(`{"enabled":true,"moved":{"files":3,"bytes":30,"last":{"at":%q,"files":3,"bytes":30}}}`, at.UTC().Format(time.RFC3339))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, file, old)
+		loaded := newVaultService(vs.cfgs, vs.env, vs.container, vs.log, vs.brains, vs.openMedia)
+		if m := loaded.status.Moved; m == nil || m.Files != 3 {
+			t.Fatalf("the old status did not load: %+v", m)
+		}
+		for _, id := range []string{"core:main", "node:aaa"} {
+			if got := loaded.movedLately(disk.Volume{ID: id, Core: true}); got != want {
+				t.Errorf("a round %s ago: %s held back %v", time.Since(at).Round(time.Hour), id, got)
+			}
+		}
 	}
 }
 
@@ -839,7 +899,7 @@ func TestOneRoundMovesItsMostInAll(t *testing.T) {
 	}
 	h.vaultWait("the sync", func(st vaultStatus) bool { return st.Job == "" })
 	h.b.vault.roundMost = 300_000 // the vault's own file alone
-	h.b.vault.freeUp("core:data", 10_000_000, 10_000_000, nil)
+	h.b.vault.freeUp(disk.Volume{ID: "core:data"}, 10_000_000, 10_000_000, nil)
 	h.vaultWait("the move", func(st vaultStatus) bool { return st.Moved != nil && st.Moved.Last != nil && st.Job == "" })
 	if onDisk(own) || !onDisk(file) {
 		t.Errorf("on disk: the vault's own %v, the brain's %v", onDisk(own), onDisk(file))
