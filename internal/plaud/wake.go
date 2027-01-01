@@ -15,6 +15,8 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"github.com/Icewater1337/fridolin/internal/textx"
 )
 
 // wakeTranscribeWait bounds the transcription of one clip.
@@ -44,13 +46,15 @@ func (p *Manager) takeWake(cfg *Snapshot, c plaudClaims, audio []byte, now time.
 	if q, _ := p.voice.lookup(key, now); q != nil {
 		return nil
 	}
+	// A missing voice brain or transcriber is a setting not made yet: the
+	// phone keeps the clip and sends it again (options.go, Transcribe).
 	br, jid, err := p.voiceTarget(cfg)
 	if err != nil {
-		return err
+		return temporaryError{err}
 	}
 	transcribe := p.options.Transcribe
 	if transcribe == nil {
-		return errors.New("nothing here transcribes a wake-word recording")
+		return temporaryError{errors.New("nothing here transcribes a wake-word recording")}
 	}
 	if err := p.voice.add(key, &voiceQuestion{state: voiceWaiting, asked: now, key: *c.Enc}); err != nil {
 		return err
@@ -78,9 +82,7 @@ func (p *Manager) takeWake(cfg *Snapshot, c plaudClaims, audio []byte, now time.
 			p.voice.end(key, func(q *voiceQuestion) { q.state = voiceDone })
 			return
 		}
-		if len(text) > VoiceQuestionMax {
-			text = text[:VoiceQuestionMax]
-		}
+		text = textx.Truncate(text, VoiceQuestionMax)
 		if err := p.askVoiceBrain(p.cfg(), br, jid, c, text, wakePrompt+"\n\n"+text, nil); err != nil {
 			log.Printf("plaud: phone %s, wake-word question %s: brain %s did not take it: %v", c.Iss, c.Rid, br.ID(), err)
 			fail("the brain did not take the question; the dashboard says why")
