@@ -225,19 +225,26 @@ type VerifyReport struct {
 	Mended map[string]string `json:"mended,omitempty"`
 	// Failed are the files with a copy that is no good still, and why.
 	Failed map[string]string `json:"failed,omitempty"`
-	// Skipped are the files with a copy that could not be fetched now, as
-	// while Drive is not connected, and why. The next Verify takes them again.
+	// Skipped are the files whose second copy could not be fetched now, as
+	// while Drive is not connected, and why. Their cold copy was checked,
+	// so the rotation moves on; the first Verify with the second store
+	// back takes them before any other.
 	Skipped map[string]string `json:"skipped,omitempty"`
 }
 
-// Verify fetches cold files back, those not checked for the longest time
-// first, up to files of them and maxBytes (but at least one), and compares
+// Verify fetches cold files back, those whose second copy's check is owed
+// (when the second store is there now) and then those not checked for the
+// longest time first, up to files of them and maxBytes (but at least one), and compares
 // each copy's bytes with the hash from its upload. A copy that fails is
 // replaced from the other one when that is good: had only the connection
 // broken off, that changes nothing. Nothing on disk changes.
 func (v *Vault) Verify(ctx context.Context, files int, maxBytes int64) (VerifyReport, error) {
 	var rep VerifyReport
-	rows, err := queryRows(ctx, v.db, `WHERE tier = 'cold' AND cold_sha256 != '' ORDER BY verified_at, path LIMIT ?`, files)
+	order := `verified_at, path`
+	if second, err := v.secondStore(); err == nil && second != nil {
+		order = `second_owed DESC, ` + order
+	}
+	rows, err := queryRows(ctx, v.db, `WHERE tier = 'cold' AND cold_sha256 != '' ORDER BY `+order+` LIMIT ?`, files)
 	if err != nil {
 		return rep, err
 	}
@@ -256,10 +263,13 @@ func (v *Vault) Verify(ctx context.Context, files int, maxBytes int64) (VerifyRe
 			return rep, ctx.Err()
 		}
 		rep.Bytes += r.Size
+		owed := false
 		switch {
 		case errors.Is(err, errNoSecondNow):
+			// The cold copy is good: move it to the back of the rotation,
+			// but do not count the second copy as checked (#1185, #1203).
 			note(&rep.Skipped, r, err)
-			continue
+			owed = true
 		case err != nil:
 			note(&rep.Failed, r, err)
 			continue
@@ -267,9 +277,11 @@ func (v *Vault) Verify(ctx context.Context, files int, maxBytes int64) (VerifyRe
 			note(&rep.Mended, r, wrong)
 			continue
 		}
-		rep.Files++
+		if !owed {
+			rep.Files++
+		}
 		v.mu.Lock()
-		_, err = v.db.ExecContext(ctx, `UPDATE files SET verified_at = ? WHERE path = ?`, ms(v.now()), r.Path)
+		_, err = v.db.ExecContext(ctx, `UPDATE files SET verified_at = ?, second_owed = ? WHERE path = ?`, ms(v.now()), owed, r.Path)
 		v.mu.Unlock()
 		if err != nil {
 			return rep, err

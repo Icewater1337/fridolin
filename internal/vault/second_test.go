@@ -372,27 +372,39 @@ func TestForgetFindsEverySecondCopy(t *testing.T) {
 	}
 }
 
-// TestVerifyWithoutTheSecondStore (#1185): a file whose second copy cannot
-// be fetched now is not counted as checked.
+// TestVerifyWithoutTheSecondStore (#1185, #1203): while the second copy
+// cannot be fetched, a file is not counted as checked, but the rotation
+// moves on to the others; once the second store is back, the files whose
+// second copy's check is owed come first.
 func TestVerifyWithoutTheSecondStore(t *testing.T) {
 	f, _, on := withDrive(t)
 	*on = true
-	f.write("vault/old.pdf", "an old file", nDays(200))
+	f.write("vault/a.pdf", "an old file", nDays(200))
+	f.write("vault/b.pdf", "another old file", nDays(200))
 	f.sync()
-	if rep := f.evict(); len(rep.Evicted) != 1 {
+	if rep := f.evict(); len(rep.Evicted) != 2 {
 		t.Fatalf("not evicted: %+v", rep)
 	}
 	*on = false
-	f.clock.Advance(nDays(1))
-	rep, err := f.v.Verify(t.Context(), 10, 1000)
-	if err != nil || rep.Files != 0 || !strings.Contains(rep.Skipped["vault/old.pdf"], "no second store") || len(rep.Failed) != 0 {
-		t.Fatalf("%+v, %v", rep, err)
+	for _, want := range []string{"vault/a.pdf", "vault/b.pdf"} {
+		f.clock.Advance(nDays(1))
+		rep, err := f.v.Verify(t.Context(), 1, 1000)
+		if err != nil || rep.Files != 0 || len(rep.Skipped) != 1 || !strings.Contains(rep.Skipped[want], "no second store") || len(rep.Failed) != 0 {
+			t.Fatalf("want %s skipped: %+v, %v", want, rep, err)
+		}
 	}
-	if r, _, err := getRow(t.Context(), f.v.db, "vault/old.pdf"); err != nil || r.VerifiedAt != 0 {
-		t.Errorf("verified_at moved: %d, %v", r.VerifiedAt, err)
+	// As if the rotation had checked a long ago: b's owed check still
+	// comes first once Drive is back.
+	if _, err := f.v.db.Exec(`UPDATE files SET second_owed = 0, verified_at = 1 WHERE path = 'vault/a.pdf'`); err != nil {
+		t.Fatal(err)
 	}
 	*on = true
-	if rep, err := f.v.Verify(t.Context(), 10, 1000); err != nil || rep.Files != 1 {
-		t.Errorf("with Drive back: %+v, %v", rep, err)
+	f.clock.Advance(nDays(1))
+	rep, err := f.v.Verify(t.Context(), 1, 1000)
+	if err != nil || rep.Files != 1 || len(rep.Skipped) != 0 {
+		t.Fatalf("with Drive back: %+v, %v", rep, err)
+	}
+	if r, _, err := getRow(t.Context(), f.v.db, "vault/b.pdf"); err != nil || r.SecondOwed || r.VerifiedAt != ms(f.clock.Now()) {
+		t.Errorf("b was not checked first: %+v, %v", r, err)
 	}
 }

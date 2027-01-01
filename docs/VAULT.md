@@ -80,8 +80,10 @@ A file sent cold is only in B2. Three things make that safe:
   nothing to disk. A copy that is gone or damaged is replaced from the
   other one, and checked again the next day. You get a message when a file
   could not be mended in two tests in a row. While Google Drive is not
-  connected, a file with a second copy is not checked (`fridolin vault
-  status` lists it as not checked) and is taken again once Drive is back.
+  connected, only the B2 copy of a file with a second copy is checked
+  (`fridolin vault status` lists the file as not checked); the test moves
+  on to other files the next day, and once Drive is back the files whose
+  second copy is still to be checked come first.
 - **A restore drill each month** ([below](#commands-and-the-dashboard)),
   after the last one, whoever started it, and again the day after one that
   failed. It needs room for the whole snapshot and 10 GB besides, on the

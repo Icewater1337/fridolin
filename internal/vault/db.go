@@ -58,6 +58,7 @@ var migrations = []string{
 var added = []struct{ name, def string }{
 	{"second_sha256", "TEXT NOT NULL DEFAULT ''"}, // the hash of the bytes the second store has
 	{"verified_at", "INTEGER NOT NULL DEFAULT 0"}, // when Verify last fetched it back
+	{"second_owed", "INTEGER NOT NULL DEFAULT 0"}, // 1: Verify checked the cold copy, not the second one (#1203)
 }
 
 // openDB opens (creating, 0600) and migrates vault.db.
@@ -150,10 +151,13 @@ type row struct {
 	// ColdKey: a second copy while it is ColdSHA256 (hasSecond).
 	SecondSHA256 string
 	VerifiedAt   int64 // unix ms, 0 = never
+	// SecondOwed says the last Verify checked the cold copy but could not
+	// fetch the second one: Verify takes it first once it can.
+	SecondOwed bool
 }
 
 const rowColumns = `path, size, mtime_ns, sha256, tier, last_access, hydrated_at, pinned, class, class_reason,
-	cold_key, cold_sha256, uploaded_at, provenance, has_companion, updated_at, second_sha256, verified_at`
+	cold_key, cold_sha256, uploaded_at, provenance, has_companion, updated_at, second_sha256, verified_at, second_owed`
 
 type scanner interface{ Scan(...any) error }
 
@@ -161,7 +165,7 @@ func scanRow(s scanner) (row, error) {
 	var r row
 	err := s.Scan(&r.Path, &r.Size, &r.MtimeNS, &r.SHA256, &r.Tier, &r.LastAccess, &r.HydratedAt, &r.Pinned,
 		&r.Class, &r.ClassReason, &r.ColdKey, &r.ColdSHA256, &r.UploadedAt, &r.Provenance, &r.HasCompanion, &r.UpdatedAt,
-		&r.SecondSHA256, &r.VerifiedAt)
+		&r.SecondSHA256, &r.VerifiedAt, &r.SecondOwed)
 	return r, err
 }
 
@@ -172,10 +176,10 @@ type execer interface {
 // putRow inserts or replaces r.
 func putRow(ctx context.Context, db execer, r row) error {
 	_, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO files (`+rowColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.Path, r.Size, r.MtimeNS, r.SHA256, r.Tier, r.LastAccess, r.HydratedAt, r.Pinned,
 		r.Class, r.ClassReason, r.ColdKey, r.ColdSHA256, r.UploadedAt, r.Provenance, r.HasCompanion, r.UpdatedAt,
-		r.SecondSHA256, r.VerifiedAt)
+		r.SecondSHA256, r.VerifiedAt, r.SecondOwed)
 	return err
 }
 
