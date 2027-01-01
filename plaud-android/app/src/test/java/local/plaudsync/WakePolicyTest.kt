@@ -109,4 +109,11 @@ class WakePolicyTest {
         repeat(14) { assertEquals(State.RECORDING, e.frame(quiet)) }
         assertEquals(State.DONE, e.frame(quiet))
     }
+
+    @Test
+    fun onlyARecordingThatEndedAfterSpeechIsSent() {
+        assertTrue(WakePolicy.send(State.DONE))
+        assertFalse(WakePolicy.send(State.EMPTY))
+        assertFalse(WakePolicy.send(State.RECORDING)) // cut off by Stop or a lost microphone: a half question
+    }
 }

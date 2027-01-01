@@ -112,6 +112,12 @@ object WakePolicy {
     }
 
     /** A recording's name, the time it started, as the phone app names every recording (and Fridolin expects). */
+    /**
+     * Whether a recording after the wake word is sent: only one the [Endpointer] ended after speech.
+     * One still [Endpointer.State.RECORDING] was cut off by Stop or a lost microphone, a half question.
+     */
+    fun send(state: Endpointer.State) = state == Endpointer.State.DONE
+
     fun name(at: Long): String = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(Date(at))
 
     /**

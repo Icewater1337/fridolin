@@ -288,9 +288,12 @@ class ListenService : Service() {
             out.write(WakePolicy.wavHeader(bytes))
         }
         cue(start = false)
-        if (state == WakePolicy.Endpointer.State.EMPTY) {
+        if (!WakePolicy.send(state)) {
             part.delete()
-            AppLog.i("always listening: nothing was said after the wake word, dropped")
+            AppLog.i(
+                if (state == WakePolicy.Endpointer.State.EMPTY) "always listening: nothing was said after the wake word, dropped"
+                else "always listening: the question was cut off (stopped, or the microphone was taken), dropped",
+            )
             return
         }
         check(part.renameTo(File(part.parentFile, "$name.wav"))) { "could not keep $name.wav" }
@@ -439,8 +442,13 @@ class ListenService : Service() {
         main.post {
             // On the main thread, where the speaker's callbacks come, so that none clears it before the answer is queued.
             speaking = true
-            reopen = true
             speaker.say(text)
+            // Nothing to read aloud (only an emoji or code): no callback will clear it, so listen on at once.
+            if (!speaker.busy) {
+                speaking = false
+                return@post
+            }
+            reopen = true
             main.removeCallbacks(speakTimeout)
             main.postDelayed(speakTimeout, SPEAK_MAX_MS)
         }
