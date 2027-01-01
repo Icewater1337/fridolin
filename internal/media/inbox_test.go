@@ -376,11 +376,11 @@ func TestCappedFile(t *testing.T) {
 func TestWriteNewNeverReplaces(t *testing.T) {
 	t.Parallel()
 	in := testMediaInboxAt(t.TempDir())
-	a, err := in.WriteNew("a", "gmail/m1", "scan.pdf", []byte("1"))
+	a, err := in.WriteNew("a", "gmail/m1", "scan.pdf", []byte("1"), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := in.WriteNew("a", "gmail/m1", "../../scan.pdf", []byte("2"))
+	b, err := in.WriteNew("a", "gmail/m1", "../../scan.pdf", []byte("2"), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,5 +389,61 @@ func TestWriteNewNeverReplaces(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(a); string(got) != "1" {
 		t.Fatalf("first file now %q", got)
+	}
+}
+
+// TestWriteNewSidecarNeverReplaces: an attachment named like a later
+// one's provenance keeps its content, whichever comes first (#1208).
+func TestWriteNewSidecarNeverReplaces(t *testing.T) {
+	t.Parallel()
+	in := testMediaInboxAt(t.TempDir())
+	save := func(name, data string) string {
+		t.Helper()
+		p, err := in.WriteNew("a", "gmail/m1", name, []byte(data), ".mail.json", []byte("meta of "+data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	first := save("a.pdf.mail.json", "first")
+	second := save("a.pdf", "second")
+	if filepath.Base(second) != "a-2.pdf" {
+		t.Errorf("second saved as %s, want a-2.pdf: a.pdf.mail.json is taken", second)
+	}
+	for p, want := range map[string]string{first: "first", second: "second", second + ".mail.json": "meta of second"} {
+		if got, _ := os.ReadFile(p); string(got) != want {
+			t.Errorf("%s holds %q, want %q", p, got, want)
+		}
+	}
+	// The other way round: the provenance a.pdf's save took is kept.
+	dir := filepath.Dir(first)
+	third := save("a-2.pdf.mail.json", "third")
+	if third == second+".mail.json" {
+		t.Fatalf("third replaced the provenance of %s", second)
+	}
+	if got, _ := os.ReadFile(second + ".mail.json"); string(got) != "meta of second" {
+		t.Errorf("provenance of a-2.pdf now %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a.pdf")); err == nil {
+		t.Errorf("a.pdf, claimed and given up for its taken provenance name, was left behind")
+	}
+}
+
+// TestWriteNewSidecarFailureRemovesOnlyItsOwn: when the sidecar cannot be
+// written, the file this call saved is removed, and nothing else.
+func TestWriteNewSidecarFailureRemovesOnlyItsOwn(t *testing.T) {
+	t.Parallel()
+	in := testMediaInboxAt(t.TempDir())
+	kept, err := in.WriteNew("a", "gmail/m1", "old.txt", []byte("old"), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// new.txt/x cannot be made, new.txt being a file.
+	if _, err := in.WriteNew("a", "gmail/m1", "new.txt", []byte("new"), "/x", []byte("m")); err == nil {
+		t.Fatal("saved although its sidecar cannot be")
+	}
+	entries, _ := os.ReadDir(filepath.Dir(kept))
+	if len(entries) != 1 || entries[0].Name() != "old.txt" {
+		t.Fatalf("left %v, want only old.txt", entries)
 	}
 }

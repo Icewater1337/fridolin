@@ -480,8 +480,11 @@ func (in Inbox) Write(id, rel string, data []byte) (string, error) {
 
 // WriteNew writes data into folder dir of brain id's inbox under name,
 // made safe and made free (name-2.ext and on when it is taken), and
-// returns the file's path. Unlike Write it never replaces a file.
-func (in Inbox) WriteNew(id, dir, name string, data []byte) (string, error) {
+// returns the file's path. Unlike Write it never replaces a file. With a
+// sidecar suffix, sidecarData goes to the file's name plus that suffix,
+// and a name is taken only when both it and its sidecar's are free; when
+// either write fails, both files this call created are removed.
+func (in Inbox) WriteNew(id, dir, name string, data []byte, sidecar string, sidecarData []byte) (string, error) {
 	inbox, err := in.Open(id)
 	if err != nil {
 		return "", err
@@ -493,21 +496,41 @@ func (in Inbox) WriteNew(id, dir, name string, data []byte) (string, error) {
 	name = sanitizeMediaName(name)
 	for i := 1; ; i++ {
 		rel := filepath.Join(dir, mediaNameCandidate(name, i))
+		claims := []string{rel}
+		if sidecar != "" {
+			claims = append(claims, rel+sidecar)
+		}
 		// Claimed with O_EXCL first, so that a second save of the same
 		// name cannot pick it too; Write then renames over the claim.
-		f, err := inbox.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if errors.Is(err, fs.ErrExist) && i < lastMediaCandidate {
+		var claimed []string
+		for _, c := range claims {
+			f, err := inbox.OpenFile(c, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if err != nil {
+				for _, d := range claimed {
+					_ = inbox.Remove(d)
+				}
+				if errors.Is(err, fs.ErrExist) && i < lastMediaCandidate {
+					break
+				}
+				return "", err
+			}
+			f.Close()
+			claimed = append(claimed, c)
+		}
+		if len(claimed) < len(claims) {
 			continue
 		}
+		p, err := in.Write(id, rel, data)
+		if err == nil && sidecar != "" {
+			_, err = in.Write(id, rel+sidecar, sidecarData)
+		}
 		if err != nil {
+			for _, c := range claimed {
+				_ = inbox.Remove(c)
+			}
 			return "", err
 		}
-		f.Close()
-		p, err := in.Write(id, rel, data)
-		if err != nil {
-			_ = inbox.Remove(rel)
-		}
-		return p, err
+		return p, nil
 	}
 }
 
