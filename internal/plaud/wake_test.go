@@ -5,10 +5,13 @@ import (
 	"crypto/ecdh"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // wakeTranscriber says text, or fails with err.
@@ -150,5 +153,52 @@ func TestWakeUploadsAreRefused(t *testing.T) {
 	}
 	if len(rec.asked) != 0 {
 		t.Errorf("the brain was asked %q", rec.asked)
+	}
+}
+
+// A setting not made yet (no voice brain that can answer, no private chat,
+// no transcriber) refuses the clip only for now: temporary, so the site
+// answers 503 and the phone sends it again, not 403, which drops it.
+func TestWakeUploadsWaitForMissingSettings(t *testing.T) {
+	for what, change := range map[string]func(*Manager, *Snapshot){
+		"no voice brain":  func(p *Manager, _ *Snapshot) { p.options.Target = func(string) *Target { return nil } },
+		"a removed brain": func(_ *Manager, s *Snapshot) { s.Plaud.VoiceBrain = "gone" },
+		"no voice questions": func(p *Manager, _ *Snapshot) {
+			p.options.Target = func(string) *Target { return &Target{BrainID: "p"} }
+		},
+		"no private chat": func(_ *Manager, s *Snapshot) { s.OwnerChat = "" },
+		"no transcriber":  func(p *Manager, _ *Snapshot) { p.SetTranscribe(nil) },
+	} {
+		p, f, rec, phone, enc, _ := wakeTest(t)
+		if err := f.updateSettings(func(s *Snapshot) error { change(p, s); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		err := wakeSend(t, p, phone, plaudClaims{Rid: voiceTestRid, Enc: voiceJWK(enc)}, []byte("RIFF"))
+		var tmp interface{ Temporary() bool }
+		if !errors.As(err, &tmp) || !tmp.Temporary() {
+			t.Errorf("%s: %v, not temporary", what, err)
+		}
+		if len(rec.asked) != 0 {
+			t.Errorf("%s: the brain was asked %q", what, rec.asked)
+		}
+	}
+}
+
+// A long transcript is cut to VoiceQuestionMax on a character boundary.
+func TestWakeLongTranscriptIsCutWhole(t *testing.T) {
+	p, _, rec, phone, enc, tr := wakeTest(t)
+	tr.mu.Lock()
+	tr.text = "a" + strings.Repeat("ü", VoiceQuestionMax)
+	tr.mu.Unlock()
+	if err := wakeSend(t, p, phone, plaudClaims{Rid: voiceTestRid, Enc: voiceJWK(enc)}, []byte("RIFF")); err != nil {
+		t.Fatal(err)
+	}
+	asked := func() int { rec.mu.Lock(); defer rec.mu.Unlock(); return len(rec.asked) }
+	eventually(t, "the brain was asked", func() bool { return asked() == 1 })
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	q := strings.TrimPrefix(rec.asked[0], wakePrompt+"\n\n")
+	if !utf8.ValidString(q) || len(q) > VoiceQuestionMax+len("…") || len(q) < VoiceQuestionMax-1 {
+		t.Errorf("cut to %d bytes, valid %v", len(q), utf8.ValidString(q))
 	}
 }

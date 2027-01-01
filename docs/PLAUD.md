@@ -426,7 +426,10 @@ and reads it with the same speaker. Fridolin's log says how long the
 transcription took. A clip that could not be sent waits on the phone and is
 tried again when the network comes back, every five minutes, and when the
 app is opened (its answer is then in WhatsApp only, unless the listening
-service sent it); one Fridolin refuses for good stays as `.refused`. An
+service sent it). So does one Fridolin cannot take yet, because no voice
+brain is set or approved, it has no private chat, or nothing transcribes:
+that answer is temporary (503). One Fridolin refuses for good stays as
+`.refused`. An
 upload from an app built before this, without the question's id, is
 refused: build the app again.
 
