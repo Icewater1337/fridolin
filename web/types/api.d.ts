@@ -1787,6 +1787,8 @@ export interface MovedStatus {
   files: number;
   bytes: number;
   last?: { at?: string; files: number; bytes: number; error?: string };
+  /** The disks a round moved files from in the last day; null in a status saved before. */
+  disks: { id: string; core?: boolean; total?: number; at: string }[] | null;
 }
 
 /** The last test that fetched cold files back. */

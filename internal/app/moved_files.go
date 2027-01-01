@@ -67,6 +67,50 @@ type movedStatus struct {
 	Files int         `json:"files"`
 	Bytes int64       `json:"bytes"`
 	Last  *moveRecord `json:"last,omitempty"`
+	// Disks are the disks a round moved files from in the last moveEvery:
+	// what spaces the rounds, across restarts. Never nil once written
+	// ("[]"), so that a missing one tells a status from before it (#1204).
+	Disks []movedDisk `json:"disks"`
+}
+
+// movedDisk is a disk a round moved files from, and when: enough of its
+// disk.Volume for Volume.Was to know it again under another ID.
+type movedDisk struct {
+	ID    string    `json:"id"`
+	Core  bool      `json:"core,omitempty"`
+	Total uint64    `json:"total,omitempty"`
+	At    time.Time `json:"at"`
+}
+
+func (d movedDisk) volume() disk.Volume {
+	return disk.Volume{ID: d.ID, Core: d.Core, Space: disk.Space{Total: d.Total}}
+}
+
+// movedLately reports whether a round moved files from vol in the last
+// moveEvery; the caller holds mu.
+func (s *vaultService) movedLately(vol disk.Volume) bool {
+	m := s.status.Moved
+	if m == nil {
+		return false
+	}
+	if m.Disks == nil {
+		// Saved before the rounds were kept by disk: a round of the last
+		// moveEvery may have been on any.
+		return m.Last != nil && time.Since(m.Last.At) < moveEvery
+	}
+	return slices.ContainsFunc(m.Disks, func(d movedDisk) bool { return vol.Was(d.volume()) && time.Since(d.At) < moveEvery })
+}
+
+// movedDisks are old with vol moved from at: the ones of the last
+// moveEvery, never nil.
+func movedDisks(old []movedDisk, vol disk.Volume, at time.Time) []movedDisk {
+	out := []movedDisk{{ID: vol.ID, Core: vol.Core, Total: vol.Total, At: at}}
+	for _, d := range old {
+		if !vol.Was(d.volume()) && time.Since(d.At) < moveEvery {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // moveRecord is one round of moving.
@@ -339,11 +383,11 @@ func (s *vaultService) movedNow(ctx context.Context, id, dir string) ([]vault.En
 // of the brain folders that on names. Each disk gets a round a day at most,
 // counted from one that moved something: one refused because another job
 // ran, or that found nothing, is tried again at the next check.
-func (s *vaultService) freeUp(vol string, hot, folders int64, on func(dir string) bool) {
+func (s *vaultService) freeUp(vol disk.Volume, hot, folders int64, on func(dir string) bool) {
 	s.mu.Lock()
-	last := s.movedOn[vol]
+	lately := s.movedLately(vol)
 	s.mu.Unlock()
-	if time.Since(last) < moveEvery || hot <= 0 && folders <= 0 {
+	if lately || hot <= 0 && folders <= 0 {
 		return
 	}
 	err := s.startJob("move", func(ctx context.Context, run *vaultRun) error {
@@ -377,22 +421,19 @@ func (s *vaultService) freeUp(vol string, hot, folders int64, on func(dir string
 		if err := errors.Join(errs...); err != nil && rec.Error == "" {
 			rec.Error = err.Error()
 		}
-		if evicted > 0 || rec.Files > 0 {
-			s.mu.Lock()
-			if s.movedOn == nil {
-				s.movedOn = map[string]time.Time{}
+		s.countMoved(ctx, run, rec, func(old []movedDisk) []movedDisk {
+			if evicted > 0 || rec.Files > 0 {
+				return movedDisks(old, vol, rec.At)
 			}
-			s.movedOn[vol] = rec.At
-			s.mu.Unlock()
-		}
-		s.countMoved(ctx, run, rec)
+			return append([]movedDisk{}, old...) // non-nil: this round is not one from before #1204
+		})
 		if rec.Files > 0 && (first || rec.Bytes >= moveNewsFrom) {
 			s.tellOwner(outboundmsg.FilesMoved(slices.Sorted(maps.Keys(from)), rec.Files, disk.Size(uint64(rec.Bytes)), movedNoteName))
 		}
 		return nil
 	})
 	if err != nil {
-		s.log.Info("vault: no files moved to the cloud now", "disk", vol, "err", err)
+		s.log.Info("vault: no files moved to the cloud now", "disk", vol.ID, "err", err)
 	}
 }
 
@@ -460,7 +501,7 @@ func (s *vaultService) stillIdle(m *movedFolder, f idleFile) bool {
 // it away once all are back.
 func (s *vaultService) noteMoved(ctx context.Context, run *vaultRun, m *movedFolder) {
 	s.writeMovedNote(ctx, m)
-	s.countMoved(ctx, run, nil)
+	s.countMoved(ctx, run, nil, nil)
 }
 
 // noteAllMoved brings all the lists up to date: files also come back by
@@ -469,7 +510,7 @@ func (s *vaultService) noteAllMoved(ctx context.Context, run *vaultRun) {
 	for _, m := range s.movedFolders(ctx, run, nil) {
 		s.writeMovedNote(ctx, m)
 	}
-	s.countMoved(ctx, run, nil)
+	s.countMoved(ctx, run, nil, nil)
 }
 
 func (s *vaultService) writeMovedNote(ctx context.Context, m *movedFolder) {
@@ -498,7 +539,8 @@ func (s *vaultService) writeMovedNote(ctx context.Context, m *movedFolder) {
 
 // countMoved brings the status's numbers up to date; rec is the round that
 // just ended, nil for none.
-func (s *vaultService) countMoved(ctx context.Context, run *vaultRun, rec *moveRecord) {
+// disks, when set, makes the disks moved from out of the old ones.
+func (s *vaultService) countMoved(ctx context.Context, run *vaultRun, rec *moveRecord, disks func([]movedDisk) []movedDisk) {
 	st := &movedStatus{Last: rec}
 	for _, m := range s.movedFolders(ctx, run, nil) {
 		files, err := m.v.ColdFiles(ctx)
@@ -512,10 +554,16 @@ func (s *vaultService) countMoved(ctx context.Context, run *vaultRun, rec *moveR
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if old := s.status.Moved; old != nil && rec == nil {
-		st.Last = old.Last
+	if old := s.status.Moved; old != nil {
+		if rec == nil {
+			st.Last = old.Last
+		}
+		st.Disks = old.Disks
 	}
-	if st.Files == 0 && st.Last == nil {
+	if disks != nil {
+		st.Disks = disks(st.Disks)
+	}
+	if st.Files == 0 && st.Last == nil && len(st.Disks) == 0 {
 		st = nil
 	}
 	s.status.Moved = st
@@ -589,5 +637,5 @@ func (d *diskService) moveFiles(ctx context.Context, now time.Time, v disk.Volum
 		// owner's own files stay.
 		folders = 0
 	}
-	vs.freeUp(v.ID, hot, folders, on)
+	vs.freeUp(v, hot, folders, on)
 }
