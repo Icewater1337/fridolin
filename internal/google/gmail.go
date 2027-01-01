@@ -152,9 +152,12 @@ func plainBody(p gmailPart) (text string, atts []MailAttachment) {
 	return plain, atts
 }
 
-// MaxMailAttachment is the largest attachment MailAttachmentData takes: its
-// base64 must fit the 16 MiB googleAPI reads of an answer.
+// MaxMailAttachment is the largest attachment MailAttachmentData takes.
 const MaxMailAttachment = 10 << 20
+
+// maxAttachmentAnswer is the most of attachments.get's answer read: the
+// base64 of MaxMailAttachment, and room for the JSON and id around it.
+const maxAttachmentAnswer = int64((MaxMailAttachment+2)/3*4 + 4<<10)
 
 // ErrAttachmentTooLarge is the answer for a file over MaxMailAttachment.
 var ErrAttachmentTooLarge = fmt.Errorf("the attachment is larger than %d MiB, the most fridolin downloads", MaxMailAttachment>>20)
@@ -174,7 +177,7 @@ func (g *Auth) MailAttachmentData(ctx context.Context, tok *Token, msgID string,
 			Size int    `json:"size"`
 			Data string `json:"data"`
 		}
-		if err := g.gmail(ctx, tok, "GET", "/messages/"+url.PathEscape(msgID)+"/attachments/"+url.PathEscape(a.AttachmentID), nil, nil, &body); err != nil {
+		if err := g.gmail(ctx, tok, "GET", "/messages/"+url.PathEscape(msgID)+"/attachments/"+url.PathEscape(a.AttachmentID), nil, nil, cappedAnswer{&body, maxAttachmentAnswer, ErrAttachmentTooLarge}); err != nil {
 			return nil, err
 		}
 		data = body.Data

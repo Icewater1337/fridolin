@@ -49,11 +49,8 @@ func (m mailInbox) Take(brain string, f httpapi.MailFile) (string, bool, error) 
 	}
 	in := mediaInboxAt(media)
 	dir := filepath.Join("gmail", f.Message)
-	p, err := in.WriteNew(brain, dir, f.Name, f.Data)
+	p, err := in.WriteNew(brain, dir, f.Name, f.Data, ".mail.json", f.Meta)
 	if err != nil {
-		return "", false, err
-	}
-	if _, err := in.Write(brain, filepath.Join(dir, filepath.Base(p)+".mail.json"), f.Meta); err != nil {
 		return "", false, err
 	}
 	taken[key] = p

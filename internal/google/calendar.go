@@ -188,10 +188,26 @@ func googleAnswer(resp *http.Response, service, svcName string, out any) error {
 	if out == nil {
 		return nil
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(out); err != nil {
+	limit, tooLarge := int64(16<<20), error(nil)
+	if c, ok := out.(cappedAnswer); ok {
+		out, limit, tooLarge = c.out, c.max, c.tooLarge
+	}
+	body := &io.LimitedReader{R: resp.Body, N: limit + 1}
+	if err := json.NewDecoder(body).Decode(out); err != nil {
+		if tooLarge != nil && body.N == 0 {
+			return tooLarge
+		}
 		return fmt.Errorf("reading %s's answer: %w", svcName, DecodeError(err))
 	}
 	return nil
+}
+
+// cappedAnswer, passed as googleAPI's out, reads at most max bytes of the
+// answer into out, and answers tooLarge when there is more.
+type cappedAnswer struct {
+	out      any
+	max      int64
+	tooLarge error
 }
 
 // maxGooglePages bounds a paged listing: Google may answer with empty

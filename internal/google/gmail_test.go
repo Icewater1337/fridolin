@@ -88,6 +88,9 @@ func gmailFake(t *testing.T, sent *map[string]string) *httptest.Server {
 		case r.URL.Path == "/gmail/v1/users/me/messages/comma" && r.Method == "GET":
 			fmt.Fprint(w, `{"id":"comma","threadId":"T2","payload":{"headers":[
 				{"name":"From","value":"=?UTF-8?Q?M=C3=BCller=2C_Hans?= <hans@example.com>"},{"name":"Subject","value":"x"}]}}`)
+		case r.URL.Path == "/gmail/v1/users/me/messages/att/attachments/AID-BIG" && r.Method == "GET":
+			// 15 MiB, whose base64 is cut off by a 16 MiB read (#1209).
+			fmt.Fprintf(w, `{"size":%d,"data":"%s"}`, 15<<20, strings.Repeat("A", 20<<20))
 		case r.URL.Path == "/gmail/v1/users/me/messages/att/attachments/AID-1" && r.Method == "GET":
 			fmt.Fprint(w, `{"size":8,"data":"JVBERi0xLjc"}`) // %PDF-1.7, unpadded
 		case r.URL.Path == "/gmail/v1/users/me/messages/send" && r.Method == "POST":
@@ -214,6 +217,10 @@ func TestMailAttachmentData(t *testing.T) {
 	}
 	if b, err := g.MailAttachmentData(t.Context(), tok, "att", atts[1]); err != nil || string(b) != "hi" {
 		t.Fatalf("inline: %q %v", b, err)
+	}
+	// --attachment ID names an id not in this read's list: no size known.
+	if _, err := g.MailAttachmentData(t.Context(), tok, "att", MailAttachment{AttachmentID: "AID-BIG"}); !errors.Is(err, ErrAttachmentTooLarge) {
+		t.Fatalf("too large, size unknown: %v", err)
 	}
 	big := MailAttachment{Filename: "x", Size: MaxMailAttachment + 1, AttachmentID: "nope"}
 	if _, err := g.MailAttachmentData(t.Context(), tok, "att", big); !errors.Is(err, ErrAttachmentTooLarge) {
