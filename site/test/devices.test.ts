@@ -205,6 +205,35 @@ test('a failed voice question says why', async (t) => {
   assert.deepEqual(await (await fetchReply(url, p.key)).json(), { state: 'failed', error: 'the question was stopped before it was answered' })
 })
 
+test('a turn of a conversation is a question, and its answer comes in sealed parts', async (t) => {
+  const part = { alg: 'ECDH-ES+HKDF-SHA256+A256GCM', epk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }, iv: 'iv', ct: 'part' }
+  const { url, seen, pairDevice } = await start(t, r => (r.op === 'voice' ? { ok: true, state: 'waiting' } : r.op === 'voice_reply' ? { ok: true, state: 'waiting', parts: [part], from: 2 } : { ok: true }))
+  const p = phone()
+  pairDevice('dev_1', p.jwk)
+  const res = await ask(url, p.key, 'wie wird das Wetter?', { src: 'talk', turn: 1, sec: 2.5 })
+  assert.equal(res.status, 202)
+  assert.equal(seen.at(-1)?.op, 'voice')
+  assert.deepEqual(await (await fetchReply(url, p.key, { have: 2 })).json(), { state: 'waiting', parts: [part], from: 2 })
+})
+
+test('a speech token goes back as the bridge sealed it, to a paired phone that names a key', async (t) => {
+  const token = { alg: 'ECDH-ES+HKDF-SHA256+A256GCM', epk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }, iv: 'iv', ct: 'token' }
+  const { url, seen, pairDevice } = await start(t, r => (r.op === 'voice_token' ? { ok: true, token, model: 'scribe_v2_realtime' } : { ok: true }))
+  const p = phone()
+  pairDevice('dev_1', p.jwk)
+  const request = (key: KeyObject, claims: object = {}) => fetch(`${url}/_fridolin/devices/voice/token`, { method: 'POST', headers: {
+    Authorization: `Bearer ${jwt(key, { iss: 'dev_1', aud: 'fridolin:voice-token', iat: now(), exp: now() + 300, rid: 'q_0123456789abcdef', enc: phone().jwk, ...claims })}` } })
+  const res = await request(p.key)
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { token, model: 'scribe_v2_realtime' })
+  assert.equal(seen.at(-1)?.op, 'voice_token')
+  const n = seen.length
+  assert.equal((await request(phone().key)).status, 401, 'an unpaired phone')
+  assert.equal((await request(p.key, { enc: undefined })).status, 400, 'no key for the token')
+  assert.equal((await request(p.key, { aud: 'fridolin:voice' })).status, 401)
+  assert.equal(seen.length, n)
+})
+
 const SHA = 'ab'.repeat(32)
 
 function appRequest(url: string, path: 'release' | 'apk', key: KeyObject, claims: object = {}) {

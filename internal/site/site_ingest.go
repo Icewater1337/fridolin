@@ -381,15 +381,15 @@ func (m *SiteManager) takeAppFetch(root *os.Root, entry string, req spoolDevice)
 // deviceWaits reports whether a phone's request is answered off the
 // spool's loop, so that it holds up no other request: a fetch of a voice
 // answer (voice_reply), which the bridge holds until the answer is there
-// (plaud.VoiceReplyWait), and a fetch of the app (app_apk), which writes
-// megabytes.
+// (plaud.VoiceReplyWait), a speech token (voice_token), which waits for
+// ElevenLabs, and a fetch of the app (app_apk), which writes megabytes.
 func (m *SiteManager) deviceWaits(root *os.Root, entry string) bool {
 	data, err := spoolRead(root, path.Join(entry, "device.json"), 16*1024)
 	if err != nil {
 		return false
 	}
 	var req spoolDevice
-	return json.Unmarshal(data, &req) == nil && (req.Op == "voice_reply" || req.Op == "app_apk")
+	return json.Unmarshal(data, &req) == nil && (req.Op == "voice_reply" || req.Op == "voice_token" || req.Op == "app_apk")
 }
 
 // waitFullError is the refusal when every wait slot is taken: a retry gets
