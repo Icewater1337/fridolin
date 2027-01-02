@@ -1,8 +1,8 @@
 // Package provenance checks where an image came from: that GitHub's
 // attestations say a repository's workflow built its digest on main
 // (docs/CORE.md, "On GHCR"). It fetches the attestation bundles from
-// GitHub's public API, which needs no login for a public repository, and
-// has GitHub's CLI verify them (`gh attestation verify --bundle`, which
+// GitHub's public API, which needs no login for a public repository, or
+// from the registry when the API does not answer, and has GitHub's CLI verify them (`gh attestation verify --bundle`, which
 // needs no login either), so fridolin carries no Sigstore library.
 package provenance
 
@@ -38,6 +38,8 @@ type Verifier struct {
 	API string
 	// HTTP fetches; http.DefaultClient with a timeout when nil.
 	HTTP *http.Client
+	// Registry has the bundles too, for when the API does not answer.
+	Registry Registry
 	// Run runs gh with args and returns its combined output; nil runs
 	// the gh on the PATH.
 	Run func(ctx context.Context, args ...string) ([]byte, error)
@@ -64,6 +66,16 @@ func (v Verifier) Verify(ctx context.Context, image, repo string) error {
 		return fmt.Errorf("provenance: %q is not a repository (owner/name)", repo)
 	}
 	bundles, err := v.bundles(ctx, repo, m[1])
+	if err != nil && !errors.Is(err, errNone) {
+		// GitHub's API answers 60 anonymous questions an hour from one
+		// address, for everybody behind it. The registry, which the image
+		// comes from anyway, has the same bundles.
+		beside, rerr := v.Registry.Bundles(ctx, image)
+		if rerr != nil {
+			return fmt.Errorf("%w (and %w)", err, rerr)
+		}
+		bundles, err = beside, nil
+	}
 	if err != nil {
 		return err
 	}
@@ -129,7 +141,7 @@ func (v Verifier) bundles(ctx context.Context, repo, digest string) ([]string, e
 	}
 	body, err := v.get(ctx, api+"/repos/"+repo+"/attestations/"+digest, "application/vnd.github+json")
 	if errors.Is(err, errNotFound) {
-		return nil, fmt.Errorf("provenance: %s has no attestations for %s", repo, digest)
+		return nil, fmt.Errorf("provenance: %s has %w for %s", repo, errNone, digest)
 	}
 	if err != nil {
 		return nil, err
@@ -166,12 +178,16 @@ func (v Verifier) bundles(ctx context.Context, repo, digest string) ([]string, e
 		out = append(out, compact(raw))
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("provenance: %s has no attestations for %s", repo, digest)
+		return nil, fmt.Errorf("provenance: %s has %w for %s", repo, errNone, digest)
 	}
 	return out, nil
 }
 
-var errNotFound = errors.New("not found")
+var (
+	errNotFound = errors.New("not found")
+	// errNone is GitHub's word that an image has no attestations.
+	errNone = errors.New("no attestations")
+)
 
 func (v Verifier) get(ctx context.Context, url, accept string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
