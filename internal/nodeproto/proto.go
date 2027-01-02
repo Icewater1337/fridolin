@@ -349,6 +349,9 @@ const (
 	// CodeUnsupported is a method the node does not know, or cannot serve
 	// on its platform.
 	CodeUnsupported = "unsupported"
+	// CodeAsleep is a question to a FrIDE bucket that sleeps, which wakes
+	// for work and not for questions.
+	CodeAsleep = "asleep"
 )
 
 // Error is why a call failed, and the error of TypeError.

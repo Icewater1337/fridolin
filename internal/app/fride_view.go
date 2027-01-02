@@ -25,6 +25,7 @@ type frideThreadView struct {
 	Message     string          `json:"message"`
 	Node        string          `json:"node,omitempty"`
 	Instance    string          `json:"instance,omitempty"`
+	Bucket      string          `json:"bucket,omitempty"`
 	Task        string          `json:"task,omitempty"`
 	Branch      string          `json:"branch,omitempty"`
 	FrideStatus string          `json:"fride_status,omitempty"`
@@ -50,7 +51,8 @@ func (b *App) frideView(ctx context.Context) (map[string]any, error) {
 	}
 	out := []frideThreadView{}
 	for _, t := range all {
-		v := frideThreadView{Thread: t.ID, State: t.State, Chat: t.Chat, Brain: t.Brain, Message: t.Message, Instance: t.Instance, Task: t.TaskID, Branch: t.Branch,
+		instance, bucket := splitInstance(t.Instance)
+		v := frideThreadView{Thread: t.ID, State: t.State, Chat: t.Chat, Brain: t.Brain, Message: t.Message, Instance: instance, Bucket: bucket, Task: t.TaskID, Branch: t.Branch,
 			FrideStatus: t.FrideStatus, Archive: t.Archive, Updated: t.UpdatedAt, News: []frideNewsView{}}
 		if t.Node != "" {
 			v.Node = b.fride.nodeName(t.Node)

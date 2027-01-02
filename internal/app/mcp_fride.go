@@ -10,6 +10,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/chat"
 	"github.com/Icewater1337/fridolin/internal/mcp"
 	"github.com/Icewater1337/fridolin/internal/mcp/tools"
+	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	"github.com/Icewater1337/fridolin/internal/skill"
 )
 
@@ -48,6 +49,10 @@ func (b *App) registerFrideTools(r *tools.Set[mcpCaller]) {
 				desc += " Work that belongs to one of the FrIDE instances goes to that instance (instance): each is a FrIDE of its own for one trust domain, which is started when work needs it (medium, unless it runs) and keeps the work until it is closed. Pick it by what the work is for: " + list + ". Work that belongs to none of them goes to a machine's own FrIDE (leave instance out)."
 				props["instance"] = tools.Str("The FrIDE instance to run it in, by name, when the work belongs to one: " + list + ".")
 			}
+			if list := b.fride.bucketList(); list != "" {
+				desc += " FrIDE on a machine can keep work apart in buckets, each with its own repositories and logins. Work in a bucket's repositories, or that the person places in it, goes to that bucket (bucket), and stays in it. Open to you are: " + list + ". A bucket that sleeps wakes for the work, which can take minutes."
+				props["bucket"] = tools.Str("The FrIDE bucket to run it in, by name, when the work belongs to one: " + list + ". Not with instance.")
+			}
 			return mcp.Tool{Description: desc, InputSchema: tools.Schema(props, "message")}
 		},
 		Call: r.GuardedOutbound(skill.RiskWrite, b.callFrideTask),
@@ -79,7 +84,7 @@ func (b *App) registerFrideTools(r *tools.Set[mcpCaller]) {
 		Available: b.frideTools,
 		Describe: func(mcpCaller) mcp.Tool {
 			return mcp.Tool{
-				Description: "Move a FrIDE thread's task to another machine: its agents stop, the task travels with its branches, uncommitted work and conversation, and continues there. Only when the person asks for it. Work of a FrIDE instance does not move.",
+				Description: "Move a FrIDE thread's task to another machine: its agents stop, the task travels with its branches, uncommitted work and conversation, and continues there. Only when the person asks for it. Work of a FrIDE instance or in a bucket does not move.",
 				InputSchema: tools.Schema(map[string]any{"thread": threadProp(), "node": tools.Str("The machine to move it to: a node's name, id or tag.")}, "thread", "node"),
 			}
 		},
@@ -90,7 +95,7 @@ func (b *App) registerFrideTools(r *tools.Set[mcpCaller]) {
 		Available: b.frideTools,
 		Describe: func(mcpCaller) mcp.Tool {
 			return mcp.Tool{
-				Description: "Close a FrIDE thread's task when the person says the work is finished: FrIDE writes its rationale, stops its agents and stack, and its workspace is archived into the vault and removed from the machine. The branch stays in the repositories. Work still waiting for a machine is dropped.",
+				Description: "Close a FrIDE thread's task when the person says the work is finished: FrIDE writes its rationale, stops its agents and stack, and its workspace is archived into the vault and removed from the machine (a bucket's keeps its copy in the bucket). The branch stays in the repositories. Work still waiting for a machine is dropped.",
 				InputSchema: tools.Schema(map[string]any{"thread": threadProp()}, "thread"),
 			}
 		},
@@ -124,6 +129,7 @@ type frideArgs struct {
 	Repos    []string `json:"repos"`
 	Node     string   `json:"node"`
 	Instance string   `json:"instance"`
+	Bucket   string   `json:"bucket"`
 	Thread   int64    `json:"thread"`
 	Text     string   `json:"text"`
 }
@@ -136,7 +142,7 @@ func readFrideArgs(raw json.RawMessage, needThread bool) (frideArgs, *mcp.CallRe
 	if needThread && a.Thread <= 0 {
 		return a, mcp.ErrorResult("thread is missing: the number of the FrIDE thread (FrIDE #3 is 3)")
 	}
-	a.Node, a.Instance = strings.TrimSpace(a.Node), strings.TrimSpace(a.Instance)
+	a.Node, a.Instance, a.Bucket = strings.TrimSpace(a.Node), strings.TrimSpace(a.Instance), strings.TrimSpace(a.Bucket)
 	return a, nil
 }
 
@@ -154,16 +160,32 @@ func (b *App) callFrideTask(ctx context.Context, c mcpCaller, raw json.RawMessag
 	if a.Node != "" && a.Instance != "" {
 		return mcp.ErrorResult("give node or instance, not both: an instance runs where fride.instances lets it"), nil
 	}
+	if a.Bucket != "" && a.Instance != "" {
+		return mcp.ErrorResult("give bucket or instance, not both: they are different places"), nil
+	}
+	if strings.HasPrefix(a.Instance, nodeproto.FrideBucketMark) {
+		return mcp.ErrorResult("name a bucket with bucket, not with instance"), nil
+	}
+	place := a.Instance
+	if a.Bucket != "" {
+		if err := nodeproto.CheckFrideBucketID(a.Bucket); err != nil {
+			return mcp.ErrorResult(err.Error()), nil
+		}
+		place = nodeproto.FrideBucketOn(a.Bucket)
+	}
 	chatJID := b.frideChat(c)
 	if chatJID == "" {
 		return mcp.ErrorResult("this run answers no chat, so FrIDE's questions and news would have nowhere to go"), nil
 	}
-	t, placed, why, started, err := b.fride.newWork(ctx, chatJID, c.run.Brain, a.Message, a.Repos, a.Node, a.Instance)
+	t, placed, why, started, err := b.fride.newWork(ctx, chatJID, c.run.Brain, a.Message, a.Repos, a.Node, place)
 	if err != nil {
 		if apperr.KindOf(err) == apperr.NotFound {
 			return mcp.ErrorResult(err.Error()), nil
 		}
 		return mcp.ErrorResult("recording the work failed: " + err.Error()), nil
+	}
+	if !placed && a.Bucket != "" {
+		return mcp.TextResult(fmt.Sprintf("FrIDE #%d waits: the bucket %s cannot take it now (%s). The chat has been told, and hears when it starts; you need not repeat it.", t.ID, a.Bucket, why)), nil
 	}
 	if !placed && a.Instance != "" {
 		return mcp.TextResult(fmt.Sprintf("FrIDE #%d waits: the FrIDE instance %s cannot take it now (%s). The chat has been told, and hears when it starts; you need not repeat it.", t.ID, a.Instance, why)), nil
@@ -221,7 +243,8 @@ func (b *App) callFrideStatus(ctx context.Context, _ mcpCaller, raw json.RawMess
 		list := []map[string]any{}
 		for _, t := range all {
 			e := map[string]any{"thread": t.ID, "state": t.State, "message": truncateRunes(t.Message, 200)}
-			for k, v := range map[string]string{"node": t.Node, "instance": t.Instance, "task": t.TaskID, "branch": t.Branch, "fride_status": t.FrideStatus, "archive": t.Archive} {
+			instance, bucket := splitInstance(t.Instance)
+			for k, v := range map[string]string{"node": t.Node, "instance": instance, "bucket": bucket, "task": t.TaskID, "branch": t.Branch, "fride_status": t.FrideStatus, "archive": t.Archive} {
 				if v != "" {
 					e[k] = v
 				}

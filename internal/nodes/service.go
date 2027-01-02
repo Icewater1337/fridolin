@@ -759,6 +759,11 @@ func (s *Service) ApproveGitHost(id string, on bool) (*Node, error) {
 // sent, and again on the node. A failure on the node is a
 // *nodeproto.Error.
 func (s *Service) Call(ctx context.Context, id, method string, params, out any) error {
+	return s.call(ctx, id, method, 0, params, out)
+}
+
+// call is Call for one that may take at least that long.
+func (s *Service) call(ctx context.Context, id, method string, atLeast time.Duration, params, out any) error {
 	n, err := s.reg.Get(id)
 	if err != nil {
 		return err
@@ -778,6 +783,7 @@ func (s *Service) Call(ctx context.Context, id, method string, params, out any) 
 	if t, ok := slowCalls[method]; ok {
 		timeout = t
 	}
+	timeout = max(timeout, atLeast)
 	if method == nodeproto.MethodExec {
 		var p nodeproto.ExecParams
 		if err := json.Unmarshal(raw, &p); err != nil {

@@ -492,8 +492,8 @@ func Covers(approved, declared Capabilities) bool {
 }
 
 // Asked is what c asks the owner to approve: c without what the node only
-// reports, which Covers leaves out too (FrIDE's address, repositories and
-// login, a FrIDE host's state, memory and instances, the JDK and
+// reports, which Covers leaves out too (FrIDE's address, repositories,
+// buckets and login, a FrIDE host's state, memory and instances, the JDK and
 // platforms), and without core-host and git-host. Two declarations that ask the same
 // are one request, however often a FrIDE host's free memory changes.
 func (c Capabilities) Asked() Capabilities {
@@ -536,9 +536,7 @@ func Intersect(declared, approved Capabilities) Capabilities {
 	out.Agent = intersectWork(declared.Agent, approved.Agent)
 	out.Terminal = intersectWork(declared.Terminal, approved.Terminal)
 	if declared.Fride != nil && approved.Fride != nil {
-		f := *declared.Fride
-		f.Repos = slices.Clone(f.Repos)
-		out.Fride = &f
+		out.Fride = declared.Fride.Clone()
 	}
 	if declared.FrideHost != nil && approved.FrideHost != nil && (!declared.FrideHost.Native || approved.FrideHost.Native) {
 		out.FrideHost = declared.FrideHost.clone()
@@ -621,6 +619,11 @@ func (c Capabilities) Summary() string {
 			parts = append(parts, "fride (Claude not logged in)")
 		} else {
 			parts = append(parts, "fride")
+		}
+		if n := len(c.Fride.Buckets); n == 1 {
+			parts[len(parts)-1] += " with 1 open bucket"
+		} else if n > 1 {
+			parts[len(parts)-1] += fmt.Sprintf(" with %d open buckets", n)
 		}
 	}
 	if h := c.FrideHost; h != nil {

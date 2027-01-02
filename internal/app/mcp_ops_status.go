@@ -218,6 +218,7 @@ type opsFrideThread struct {
 	Agent       string    `json:"agent,omitempty"`
 	Node        string    `json:"node,omitempty"`
 	Instance    string    `json:"instance,omitempty"`
+	Bucket      string    `json:"bucket,omitempty"`
 	Branch      string    `json:"branch,omitempty"`
 	AgeS        int64     `json:"age_s"`
 	Updated     time.Time `json:"updated"`
@@ -493,7 +494,8 @@ func (b *App) opsFride(ctx context.Context, now time.Time) (*opsFride, error) {
 		if t.State == store.FrideClosed {
 			continue
 		}
-		ot := opsFrideThread{Thread: t.ID, State: t.State, FrideStatus: t.FrideStatus, Brain: t.Brain, Instance: t.Instance, Branch: t.Branch,
+		instance, bucket := splitInstance(t.Instance)
+		ot := opsFrideThread{Thread: t.ID, State: t.State, FrideStatus: t.FrideStatus, Brain: t.Brain, Instance: instance, Bucket: bucket, Branch: t.Branch,
 			AgeS: int64(now.Sub(t.CreatedAt).Seconds()), Updated: t.UpdatedAt.UTC()}
 		if t.Node != "" {
 			ot.Node = b.fride.nodeName(t.Node)

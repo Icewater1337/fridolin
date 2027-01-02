@@ -199,7 +199,8 @@ var FrideHostMethods = []string{MethodFrideInstanceStart, MethodFrideInstanceSto
 
 // FrideOn is which FrIDE a fride call is for, embedded in each fride
 // method's params: "" is the node's own FrIDE (the fride capability),
-// another name one of its instances (fride_host).
+// another name one of its instances (fride_host), "@work" the bucket work
+// of the node's own FrIDE (fride_bucket.go).
 type FrideOn struct {
 	Instance string `json:"instance,omitempty"`
 }

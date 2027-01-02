@@ -153,6 +153,9 @@ type FrideInfo struct {
 	// GitIdentities says FrIDE takes git identities from its companion
 	// (fride_identities.go).
 	GitIdentities bool `json:"git_identities"`
+	// Buckets says FrIDE can open buckets to its companion
+	// (fride_bucket.go).
+	Buckets bool `json:"buckets"`
 }
 
 // FrideError is FrIDE's answer to a call that failed.
@@ -393,7 +396,7 @@ func (a *Agent) frideCheck(ctx context.Context) bool {
 	f.checkMu.Unlock()
 
 	var next *nodeproto.FrideCap
-	takesIDs := false
+	takesIDs, keep := false, false
 	if cfg != nil && token != "" {
 		pctx, cancel := context.WithTimeout(ctx, frideProbeTimeout)
 		info, err := a.nativeConn(cfg, token).probe(pctx)
@@ -402,6 +405,13 @@ func (a *Agent) frideCheck(ctx context.Context) bool {
 			next = &nodeproto.FrideCap{URL: cfg.URL, Repos: info.Repos}
 			if next.Check() != nil {
 				next.Repos = nil
+			}
+			if info.Buckets {
+				var err error
+				if next.Buckets, err = a.frideBuckets(ctx, cfg, token); err != nil {
+					a.logf("node: asking FrIDE for its open buckets: %v", err)
+					keep = true
+				}
 			}
 			takesIDs = info.GitIdentities
 		}
@@ -418,14 +428,17 @@ func (a *Agent) frideCheck(ctx context.Context) bool {
 		f.noLogin = time.Time{}
 	} else {
 		next.NotLoggedIn = !f.noLogin.IsZero() && time.Since(f.noLogin) < frideNoLoginFor
+		if keep && old != nil {
+			next.Buckets = old.Buckets
+		}
 	}
 	f.cap = next
 	f.mu.Unlock()
-	changed := (old == nil) != (next == nil) || old != nil && (old.URL != next.URL || !slices.Equal(old.Repos, next.Repos) || old.NotLoggedIn != next.NotLoggedIn)
+	changed := (old == nil) != (next == nil) || old != nil && (old.URL != next.URL || !slices.Equal(old.Repos, next.Repos) || old.NotLoggedIn != next.NotLoggedIn || !sameBuckets(old.Buckets, next.Buckets))
 	if changed {
-		if next != nil {
+		if next != nil && (old == nil || old.URL != next.URL) {
 			a.logf("node: FrIDE answers at %s; offering it to the core", next.URL)
-		} else if old != nil {
+		} else if next == nil && old != nil {
 			a.logf("node: FrIDE at %s does not answer; no longer offering it", old.URL)
 		}
 	}
@@ -498,13 +511,7 @@ func (a *Agent) declared() nodeproto.Capabilities {
 		c.Update = &nodeproto.UpdateCap{Box: a.Config.Box != nil}
 	}
 	a.fride.mu.Lock()
-	if a.fride.cap != nil {
-		f := *a.fride.cap
-		f.Repos = slices.Clone(f.Repos)
-		c.Fride = &f
-	} else {
-		c.Fride = nil
-	}
+	c.Fride = a.fride.cap.Clone()
 	a.fride.mu.Unlock()
 	c.FrideHost = a.frideHostDeclared()
 	a.declareWork(&c)
@@ -614,6 +621,14 @@ func (a *Agent) frideNews(w http.ResponseWriter, r *http.Request, instance strin
 		ev.Options[i] = clean(o, 100)
 	}
 	ev.Instance = instance
+	if ev.Bucket != "" {
+		// An instance has no buckets of its own.
+		if nodeproto.CheckFrideBucketID(ev.Bucket) != nil || instance != "" {
+			http.Error(w, "no such bucket", http.StatusBadRequest)
+			return
+		}
+		ev.Instance, ev.Bucket = nodeproto.FrideBucketOn(ev.Bucket), ""
+	}
 	// News is FrIDE's to report only while the core lets this node serve
 	// it: what happens before the approval, or after it is withdrawn, is
 	// dropped here rather than queued, so that it cannot reach the core
@@ -631,7 +646,8 @@ func (a *Agent) frideNews(w http.ResponseWriter, r *http.Request, instance strin
 	}
 	a.fride.init()
 	switch {
-	case instance != "":
+	case ev.Instance != "":
+		// A bucket has a login of its own, as an instance has.
 	case ev.Kind() == nodeproto.FrideFailed && nodeproto.FrideNotLoggedIn(ev.Text):
 		a.frideLogin(time.Now())
 	case ev.Kind() != nodeproto.FrideFailed:
@@ -697,15 +713,18 @@ func frideErr(err error) *nodeproto.Error {
 }
 
 // frideApproved refuses a fride.* call for a FrIDE the core did not
-// approve here: the node's own needs fride, an instance fride_host.
+// approve here: the node's own and its buckets need fride, an instance
+// fride_host.
 // Params that do not read are frideCall's to refuse.
 func frideApproved(eff nodeproto.Capabilities, method string, raw json.RawMessage) *nodeproto.Error {
 	var on nodeproto.FrideOn
 	if len(raw) > 0 && json.Unmarshal(raw, &on) != nil {
 		return nil
 	}
+	_, bucket := nodeproto.FrideBucketOf(on.Instance)
 	switch {
-	case on.Instance == "" && eff.Fride == nil:
+	case bucket && eff.Fride != nil:
+	case (bucket || on.Instance == "") && eff.Fride == nil:
 		return nodeproto.Errorf(nodeproto.CodeDenied, "%s: this node's own FrIDE is not approved here, or does not answer; name one of its FrIDE instances", method)
 	case on.Instance != "" && eff.FrideHost == nil:
 		return nodeproto.Errorf(nodeproto.CodeDenied, "%s: FrIDE instances are not approved on this node", method)
@@ -714,9 +733,10 @@ func frideApproved(eff nodeproto.Capabilities, method string, raw json.RawMessag
 }
 
 // frideConnFor is the link to the FrIDE a fride.* call is for: the
-// node's own for "", else the instance's, which must run.
+// node's own for "" and for its buckets, else the instance's, which must
+// run.
 func (a *Agent) frideConnFor(instance string) (*frideConn, *nodeproto.Error) {
-	if instance == "" {
+	if _, bucket := nodeproto.FrideBucketOf(instance); bucket || instance == "" {
 		a.fride.mu.Lock()
 		cfg, token := a.fride.cfg, a.fride.token
 		a.fride.mu.Unlock()
@@ -750,6 +770,11 @@ func (a *Agent) frideCall(ctx context.Context, method string, raw json.RawMessag
 			return nil, nodeproto.Errorf(nodeproto.CodeBadRequest, "%s params: %v", method, err)
 		}
 	}
+	if id, ok := nodeproto.FrideBucketOf(on.Instance); ok {
+		if err := frideBucketCall(id, method); err != nil {
+			return nil, err
+		}
+	}
 	chunk := method == nodeproto.MethodFrideRead || method == nodeproto.MethodFrideWrite || method == nodeproto.MethodFrideDrop
 	var fc *frideConn
 	if !chunk || on.Instance == "" {
@@ -781,17 +806,32 @@ func (a *Agent) frideCall(ctx context.Context, method string, raw json.RawMessag
 		}
 		return a.frideRepo(ctx, method, fc, p)
 	}
-	timeout := frideCallTimeout
+	// Where FrIDE has the calls: a bucket's have a place of their own, and
+	// work may have to wake the bucket first.
+	api, tasks, timeout := "/api/companion", "/api/tasks/", frideCallTimeout
+	if id, ok := nodeproto.FrideBucketOf(on.Instance); ok {
+		api += "/buckets/" + id
+		tasks = api + "/tasks/"
+		if method != nodeproto.MethodFrideStatus && method != nodeproto.MethodFrideTaskInfo {
+			timeout = frideSlowTimeout
+		}
+	}
 	if method == nodeproto.MethodFrideExport || method == nodeproto.MethodFrideImport || method == nodeproto.MethodFrideClose || method == nodeproto.MethodFrideDelete {
 		timeout = frideSlowTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	do := func(m, path string, body, out any) *nodeproto.Error {
-		if err := fc.do(ctx, m, path, body, out); err != nil {
-			return frideErr(err)
+		err := fc.do(ctx, m, path, body, out)
+		if err == nil {
+			return nil
 		}
-		return nil
+		if _, ok := nodeproto.FrideBucketOf(on.Instance); ok && m == http.MethodGet {
+			if e := frideAsleep(err); e != nil {
+				return e
+			}
+		}
+		return frideErr(err)
 	}
 	task := func(id string) (string, *nodeproto.Error) {
 		if !taskIDRE.MatchString(id) {
@@ -809,20 +849,20 @@ func (a *Agent) frideCall(ctx context.Context, method string, raw json.RawMessag
 			return nil, nodeproto.Errorf(nodeproto.CodeBadRequest, "the message is empty")
 		}
 		var out nodeproto.FrideThread
-		return out, do(http.MethodPost, "/api/companion/tasks", p, &out)
+		return out, do(http.MethodPost, api+"/tasks", p, &out)
 	case nodeproto.MethodFrideStatus:
 		var p nodeproto.FrideStatusParams
 		if e := decode(&p); e != nil {
 			return nil, e
 		}
 		var out nodeproto.FrideStatus
-		if e := do(http.MethodGet, "/api/companion/threads/"+strconv.Itoa(p.ThreadID), nil, &out.Thread); e != nil {
+		if e := do(http.MethodGet, api+"/threads/"+strconv.Itoa(p.ThreadID), nil, &out.Thread); e != nil {
 			return nil, e
 		}
 		if out.Thread.TaskID != "" {
 			if id, e := task(out.Thread.TaskID); e == nil {
 				var t nodeproto.FrideTask
-				if do(http.MethodGet, "/api/companion/tasks/"+id, nil, &t) == nil {
+				if do(http.MethodGet, api+"/tasks/"+id, nil, &t) == nil {
 					out.Task = &t
 				}
 			}
@@ -837,7 +877,7 @@ func (a *Agent) frideCall(ctx context.Context, method string, raw json.RawMessag
 			return nil, nodeproto.Errorf(nodeproto.CodeBadRequest, "the reply is empty")
 		}
 		var out nodeproto.FrideThread
-		return out, do(http.MethodPost, "/api/companion/threads/"+strconv.Itoa(p.ThreadID)+"/reply", map[string]string{"text": p.Text}, &out)
+		return out, do(http.MethodPost, api+"/threads/"+strconv.Itoa(p.ThreadID)+"/reply", map[string]string{"text": p.Text}, &out)
 	case nodeproto.MethodFrideTaskInfo, nodeproto.MethodFrideClose:
 		var p nodeproto.FrideTaskRef
 		if e := decode(&p); e != nil {
@@ -849,9 +889,9 @@ func (a *Agent) frideCall(ctx context.Context, method string, raw json.RawMessag
 		}
 		var out nodeproto.FrideTask
 		if method == nodeproto.MethodFrideTaskInfo {
-			return out, do(http.MethodGet, "/api/companion/tasks/"+id, nil, &out)
+			return out, do(http.MethodGet, api+"/tasks/"+id, nil, &out)
 		}
-		return out, do(http.MethodPost, "/api/companion/tasks/"+id+"/close", nil, &out)
+		return out, do(http.MethodPost, api+"/tasks/"+id+"/close", nil, &out)
 	case nodeproto.MethodFrideDelete:
 		var p nodeproto.FrideDeleteParams
 		if e := decode(&p); e != nil {
@@ -864,8 +904,8 @@ func (a *Agent) frideCall(ctx context.Context, method string, raw json.RawMessag
 		// The rest of FrIDE's API, which the UI uses: removing a workspace
 		// has no companion route. force=1 drops uncommitted work, such as
 		// the rationale a close writes; the core asks for it only once an
-		// archive holds the task.
-		path := "/api/tasks/" + id
+		// archive holds the task. A bucket keeps a copy itself.
+		path := tasks + id
 		if p.Force {
 			path += "?force=1"
 		}

@@ -51,3 +51,25 @@ func TestFrideCapability(t *testing.T) {
 		t.Error("Methods lacks the fride methods")
 	}
 }
+
+// What a node may say of its buckets, and that a copy is one.
+func TestFrideBuckets(t *testing.T) {
+	good := FrideBucket{ID: "work", State: "awake", Repos: []string{"shop"}}
+	c := &FrideCap{URL: "http://127.0.0.1:7777", Buckets: []FrideBucket{good}}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []FrideBucket{{ID: ""}, {ID: "Work"}, {ID: "@work"}, {ID: "work", State: "awake\n"}, {ID: "work", Repos: []string{"a\x1b[2J"}}} {
+		if err := (&FrideCap{URL: c.URL, Buckets: []FrideBucket{b}}).Check(); err == nil {
+			t.Errorf("%+v passes", b)
+		}
+	}
+	d := c.Clone()
+	d.Buckets[0].Repos[0] = "other"
+	if c.Bucket("work").Repos[0] != "shop" || c.Bucket("home") != nil || (*FrideCap)(nil).Bucket("work") != nil {
+		t.Error("a copy shares its repositories, or a bucket is found that is not there")
+	}
+	if err := CheckFrideInstanceName(FrideBucketOn("work")); err == nil {
+		t.Error("an instance can have a bucket's name")
+	}
+}
