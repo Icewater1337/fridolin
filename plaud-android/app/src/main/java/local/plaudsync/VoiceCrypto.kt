@@ -34,6 +34,9 @@ object VoiceCrypto {
         return out.copyOf(length)
     }
 
+    /** The associated data of part [i] of an answer streamed to question [rid] (internal/plaud/talk.go, partAAD). */
+    fun partAad(rid: String, i: Int) = "$rid#$i"
+
     /** The answer's text; throws when it was not sealed for this secret and question. */
     fun open(secret: ByteArray, rid: String, iv: ByteArray, ct: ByteArray): String {
         val c = Cipher.getInstance("AES/GCM/NoPadding")

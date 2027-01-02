@@ -351,7 +351,7 @@ test('the NotePin tab turns always listening on and off, its options shown only 
   noConsoleErrors(t);
   const base = { status: 'Connected', log: '', fridolin: true, voice: false, speakLocked: false, mode: 'smart', seconds: 60,
     minSeconds: 30, maxSeconds: 600, smartMinutes: 10, voiceMinutes: 2, audioMinutes: 5, maxAudioMinutes: 60 };
-  const state = { ...base, listen: false, listenSensitive: false, listenHeadset: true };
+  const state = { ...base, listen: false, listenSensitive: false, listenHeadset: true, listenConversation: true };
   /** @type {[string, string][]} */
   const acts = [];
   const app = {
@@ -375,6 +375,12 @@ test('the NotePin tab turns always listening on and off, its options shown only 
   assert.deepEqual(acts.filter(([n]) => n.startsWith('listen')), [['listen', 'true']]);
   assert.equal(box(/^More sensitive/).hidden, false);
   assert.equal(box(/headset/).querySelector('input').checked, true);
+  const conversation = box(/^Conversation/);
+  assert.equal(conversation.querySelector('input').checked, true);
+  conversation.querySelector('input').checked = false;
+  conversation.querySelector('input').dispatchEvent(new Event('change'));
+  assert.deepEqual(acts.at(-1), ['listenConversation', 'false']);
+  assert.match(root.textContent, /needs \u201cHey Frido\u201d first/);
 
   const old = h('div');
   document.body.append(old);

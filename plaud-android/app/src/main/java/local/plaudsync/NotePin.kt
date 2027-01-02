@@ -151,6 +151,7 @@ class NotePinBridge(private val activity: Activity, private val trusted: () -> B
             .put("listen", ListenPrefs.enabled(ctx))
             .put("listenSensitive", ListenPrefs.sensitive(ctx))
             .put("listenHeadset", ListenPrefs.headset(ctx))
+            .put("listenConversation", ListenPrefs.conversation(ctx))
             .put("mode", SyncPrefs.mode(ctx).key)
             .put("seconds", SyncPrefs.seconds(ctx))
             .put("minSeconds", SyncPolicy.MIN_SECONDS)
@@ -191,6 +192,7 @@ class NotePinBridge(private val activity: Activity, private val trusted: () -> B
             "speakLocked" -> VoicePrefs.setSpeakLocked(a, value == "true")
             "listenSensitive" -> { ListenPrefs.setSensitive(a, value == "true"); ListenService.restart(a) }
             "listenHeadset" -> { ListenPrefs.setHeadset(a, value == "true"); ListenService.restart(a) }
+            "listenConversation" -> ListenPrefs.setConversation(a, value == "true")
             "mode" -> NotePin.setMode(a, SyncMode.of(value))
             "seconds" -> value.toIntOrNull()?.let { NotePin.setSeconds(a, it) }
             "audioMinutes" -> value.toIntOrNull()?.let { SyncPrefs.setAudioMinutes(a, it) }
