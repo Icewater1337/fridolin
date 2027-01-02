@@ -27,6 +27,13 @@ for compatibility.
   first turn goes as a clip, as before. See docs/PLAUD.md, "Conversation
   mode", and docs/rationale/voice-mode-streaming.md.
 
+- **The core brain manages a machine with fridolin-os.** Such a node
+  offers two commands of its system, `computer` (looks, and starts what
+  there is) and `computer-ask` (stops, changes, removes, updates the system,
+  restarts it; you are asked before each call). `node_exec_rules` tells the
+  brain what they are for. Other machines are as before. See docs/NODES.md,
+  "A machine with fridolin-os".
+
 - **Fridolin can work in FrIDE's buckets.** A bucket keeps its
   repositories and logins apart from the rest of the machine. Open one to
   Fridolin in FrIDE (the bucket's settings, or `fride bucket companion

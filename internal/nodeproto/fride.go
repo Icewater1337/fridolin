@@ -34,7 +34,7 @@ func FrideNotLoggedIn(text string) bool {
 }
 
 // FrideLoginFix is how the owner logs FrIDE's Claude in again.
-const FrideLoginFix = "in the node's box run docker compose exec fride claude setup-token and set-claude-token, then docker compose restart fride (natively: log in to claude as FrIDE's user and restart fride serve)"
+const FrideLoginFix = "in the node's box run docker compose exec fride claude setup-token and set-claude-token, then docker compose restart fride (natively: log in to claude as FrIDE's user and restart fride serve; on fridolin-os: sign in on FrIDE's page)"
 
 // Bounds of a fride declaration.
 const (

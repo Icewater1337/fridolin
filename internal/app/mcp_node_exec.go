@@ -241,8 +241,15 @@ func execRulesText(v nodes.View) string {
 		}
 		sb.WriteString("\n")
 	}
+	if slices.ContainsFunc(e.Allow, func(r nodeproto.ExecRule) bool { return r.Name == nodeproto.ComputerCommand }) {
+		sb.WriteString(computerNote)
+	}
 	return sb.String()
 }
+
+// computerNote is for a machine with fridolin-os, whose own command for
+// what runs on it a brain cannot know.
+const computerNote = "  This machine runs fridolin-os. \"" + nodeproto.ComputerCommand + "\" shows what runs on it (services, containers, Windows PCs, memory) and starts what there is; \"" + nodeproto.ComputerCommand + "-ask\" stops, changes and removes, updates the system and restarts it. Read \"" + nodeproto.ComputerCommand + " help\" first.\n"
 
 // execRulesNote says how execRulesText reads.
 const execRulesNote = "Each line is a program, then what its arguments may be: patterns (regular expressions, | between them) that every argument must match one of whole, \"(exactly)\" for just those arguments in that order, or none or any. [asks the owner each time]: node_exec asks the owner before each run. A shell, or a program that runs others (sh, bash, env, sudo, osascript, xargs, …), never runs, whatever a rule says."

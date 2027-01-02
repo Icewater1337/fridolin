@@ -384,3 +384,20 @@ func TestNodeListText(t *testing.T) {
 		t.Errorf("no nodes: %q", got)
 	}
 }
+
+// A machine with fridolin-os has a command of its own for what runs on it,
+// which node_exec_rules explains there and nowhere else.
+func TestExecRulesOfFridolinOS(t *testing.T) {
+	t.Parallel()
+	v := nodes.View{Node: &nodes.Node{Name: "box"}}
+	v.Effective.Exec = &nodeproto.ExecCap{Allow: []nodeproto.ExecRule{{Name: "uptime"}}}
+	if s := execRulesText(v); strings.Contains(s, "fridolin-os") {
+		t.Errorf("any machine: %s", s)
+	}
+	v.Effective.Exec.Allow = append(v.Effective.Exec.Allow, nodeproto.ExecRule{Name: "computer"}, nodeproto.ExecRule{Name: "computer-ask", Approve: true})
+	for _, want := range []string{"computer (any arguments)\n", "computer-ask (any arguments)  [asks the owner each time]\n", `Read "computer help" first.`} {
+		if s := execRulesText(v); !strings.Contains(s, want) {
+			t.Errorf("a machine with fridolin-os lacks %q: %s", want, s)
+		}
+	}
+}
