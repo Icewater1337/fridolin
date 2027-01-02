@@ -190,9 +190,13 @@ func (s *Service) moveToBox(rep *MoveReport, c nodeproto.CoreCheckResult) {
 			rep.Blocking = append(rep.Blocking, fmt.Sprintf("%s: %s: %s", name, it.Title, it.Detail))
 		}
 	}
-	rep.Warnings = append(rep.Warnings,
-		fmt.Sprintf("%s is a box: the core runs in its node container, the brain folders in its volume fridolin-box-data. They go with every export and come back on a move back, but no folder of that machine shows them, so Finder or Obsidian there cannot edit them", name),
-		fmt.Sprintf("the dashboard on %s is at http://127.0.0.1:8765 (FRIDOLIN_BOX_DASHBOARD_PORT in the box's .env), and on the tailnet as before", name))
+	if c.System != "" {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s runs %s: the core runs there without Docker, the brain folders in its data folder. They go with every export and come back on a move back. Its dashboard is on the tailnet as before", name, c.System))
+	} else {
+		rep.Warnings = append(rep.Warnings,
+			fmt.Sprintf("%s is a box: the core runs in its node container, the brain folders in its volume fridolin-box-data. They go with every export and come back on a move back, but no folder of that machine shows them, so Finder or Obsidian there cannot edit them", name),
+			fmt.Sprintf("the dashboard on %s is at http://127.0.0.1:8765 (FRIDOLIN_BOX_DASHBOARD_PORT in the box's .env), and on the tailnet as before", name))
+	}
 	if len(rep.MachineBound) > 0 {
 		rep.Warnings = append(rep.Warnings, fmt.Sprintf("what is bound to %s stays there and runs on its node, called over the node channel while it is online: a box runs no host scripts", rep.Source.Name))
 	}

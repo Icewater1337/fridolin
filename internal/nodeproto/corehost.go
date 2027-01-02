@@ -172,6 +172,9 @@ type CoreCheckResult struct {
 	OS      string `json:"os"`
 	Arch    string `json:"arch"`
 	Box     bool   `json:"box"`
+	// System names the system of a box that is a whole machine, not a
+	// container (fridolin-os).
+	System string `json:"system,omitempty"`
 	// Fingerprint is the device key's (Fingerprint), PublicKey the key,
 	// hex, which `fridolin node core-host trust` pins on a source.
 	Fingerprint string `json:"fingerprint"`

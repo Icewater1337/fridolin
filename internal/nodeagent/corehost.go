@@ -312,7 +312,7 @@ func (a *Agent) coreHostCall(ctx context.Context, method string, params json.Raw
 func (a *Agent) coreCheck(ctx context.Context) nodeproto.CoreCheckResult {
 	pub := a.Key.Public().(ed25519.PublicKey)
 	res := nodeproto.CoreCheckResult{
-		ID: a.ID(), Version: a.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, Box: a.Config.Box != nil,
+		ID: a.ID(), Version: a.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, Box: a.Config.Box != nil, System: a.boxSystem(),
 		Fingerprint: nodeproto.Fingerprint(pub), PublicKey: hex.EncodeToString(pub), SendTo: []nodeproto.CoreHostPinView{},
 		TrustsCore: true,
 	}
@@ -361,6 +361,15 @@ func (a *Agent) coreCheck(ctx context.Context) nodeproto.CoreCheckResult {
 	res.Core, res.CoreError = a.coreRuntime(ctx)
 	res.MachineBound = a.machineBound()
 	return res
+}
+
+// boxSystem is the system of a box that is a whole machine, "" for any
+// other node.
+func (a *Agent) boxSystem() string {
+	if !a.Config.Box.Machine() {
+		return ""
+	}
+	return a.Config.Box.System
 }
 
 // coreSetup runs `fridolin setup-machine --core --json` with the agent's
