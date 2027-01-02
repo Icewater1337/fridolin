@@ -189,8 +189,26 @@ func nodeCmd(args []string, stdout, stderr io.Writer) int {
 	case "full-access":
 		return nodeFullAccess(pos, dir, thisAppPackage(), stdout, stderr)
 	case "core-host":
+		if run := map[string]func(string, coreEnv) error{"adopt": nodeAdopt, "export": nodeCoreExport}[strings.Join(pos, " ")]; run != nil {
+			if err := run(dir, processEnv(stdout, stderr)); err != nil {
+				fmt.Fprintf(stderr, "fridolin node core-host %s: %v\n", pos[0], err)
+				return 1
+			}
+			return 0
+		}
 		return nodeCoreHost(pos, ch, dir, thisAppPackage(), stdout, stderr)
 	case "secrets":
+		// A whole machine keeps the host secrets of the core it may run.
+		env := processEnv(stdout, stderr)
+		if d, ok, err := machineSecrets(dir, env); err != nil {
+			fmt.Fprintf(stderr, "fridolin node secrets: %v\n", err)
+			return 1
+		} else if ok {
+			if replace {
+				pos = append(pos, "--replace")
+			}
+			return hostSecrets("fridolin node secrets", pos, env, d)
+		}
 		return nodeSecrets(pos, replace, dir, systemNodeSecrets, thisAppPackage(), stdinTerminal(), os.Stdin, stdout, stderr)
 	case "run", "install", "start", "stop", "status", "uninstall", "rollback":
 		if len(pos) != 0 {

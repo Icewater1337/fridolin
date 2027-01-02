@@ -84,6 +84,11 @@ func saveCoreRole(dir, role string) error {
 	return fsx.WriteFileAtomic(filepath.Join(dir, CoreRoleFile), append(data, '\n'), 0o600, false)
 }
 
+// AdoptCore makes the box whose state dir is dir the core from its next
+// start on: for a machine whose own core ran without a node until now
+// (fridolin node core-host adopt). A move sets the role by itself.
+func AdoptCore(dir string) error { return saveCoreRole(dir, RoleCore) }
+
 // BoxSecretStore is a box's store of host secrets: sealed files in the
 // node's volume, under a key derived from its device key.
 func BoxSecretStore(dir string, key []byte) hostsecrets.Store {
@@ -267,6 +272,13 @@ func (b *BoxCore) Export(ctx context.Context, move string) (nodeproto.CoreExport
 		return info, err
 	}
 	return info, decodeLast(out, &info)
+}
+
+// ExportNow exports the core of this box outside a move, as fridolin core
+// export does elsewhere, and returns what that said. The core may run.
+func (b *BoxCore) ExportNow(ctx context.Context) (string, error) {
+	out, err := b.run(ctx, time.Hour, b.DataDir, nil, "core", "export")
+	return strings.TrimSpace(string(out)), err
 }
 
 // Import imports the latest export into the box's data volume, moving
