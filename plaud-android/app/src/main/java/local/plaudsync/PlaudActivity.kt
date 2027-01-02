@@ -60,6 +60,9 @@ class PlaudActivity : Activity() {
             ListenPrefs.setHeadset(this, it)
             ListenService.restart(this)
         }
+        val conversation = switch("Conversation: answers are spoken as they are written, it listens on for a follow-up, and talking over an answer stops it", ListenPrefs.conversation(this)) {
+            ListenPrefs.setConversation(this, it)
+        }
         val listen = switch("Always listening: say \u201cHey Frido\u201d, and what you say next goes to Fridolin", ListenPrefs.enabled(this)) {
             ListenService.setEnabled(this, it)
             render()
@@ -90,7 +93,7 @@ class PlaudActivity : Activity() {
             })
             addView(Midnight.card(ctx, Midnight.title(ctx, "Status"), statusView, installUpdate))
             if (Fridolin.enabled) addView(Midnight.card(ctx, Midnight.title(ctx, "Voice mode"), voice, ask, speakLocked))
-            if (Fridolin.enabled) addView(Midnight.card(ctx, Midnight.title(ctx, "Always listening"), listen, sensitive, headset, listenNote))
+            if (Fridolin.enabled) addView(Midnight.card(ctx, Midnight.title(ctx, "Always listening"), listen, sensitive, headset, conversation, listenNote))
             addView(Midnight.card(ctx, syncSetting(),
                 Midnight.primary(ctx, "Fetch from NotePin now") { NotePin.fetchNow(this@PlaudActivity) }))
             if (Fridolin.enabled) addView(Midnight.card(ctx, audioSetting()))
@@ -136,7 +139,10 @@ class PlaudActivity : Activity() {
             "After a short tone, say what you want; a pause of a second and a half ends it (at most five minutes), " +
             "with a second tone. Fridolin answers it as a question and the phone reads the answer aloud. " +
             "Listening keeps the microphone open: it costs some battery, and with a Bluetooth headset the headset is " +
-            "in call mode (on classic Bluetooth, music plays in call quality meanwhile). After a reboot, open the app to resume."
+            "in call mode (on classic Bluetooth, music plays in call quality meanwhile). After a reboot, open the app to resume. " +
+            "In a conversation, what you say streams to ElevenLabs through Fridolin's account while you speak; it ends after " +
+            "eight seconds without a follow-up, on \u201cstop\u201d or \u201ctsch\u00fcss\u201d, or with End in the notification. " +
+            "A yes or no to an approval still needs \u201cHey Frido\u201d first."
     }
 
     /** Sync: instant / smart / every N minutes, with what each costs the pin (docs/PLAUD.md, "The pin's battery"). */

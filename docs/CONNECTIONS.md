@@ -128,6 +128,13 @@ a key, errands are refused in Codex mode.
 | ElevenLabs | `transcribe` | `POST /v1/speech-to-text` | audio up to 25 MiB; default model `scribe_v2`; 180 s |
 | ElevenLabs | `voices` | `GET /v1/voices` | 30 s |
 
+The bridge also mints single-use tokens of ElevenLabs' realtime Scribe
+(`POST /v1/single-use-token/realtime_scribe`, 15 s) for the phone app's
+[conversations](PLAUD.md#conversation-mode): the phone streams its
+speech to ElevenLabs itself with one, and the key stays in the bridge.
+A token is for the voice brain, under its limit and model list
+(`scribe_v2_realtime`); not for site modules.
+
 A call that goes wrong answers an error the caller can act on: 400 for a
 bad request, 403 for something not declared, 429 over the budget, 503
 without a key, 502 when the provider refused (with its status and code),
@@ -153,7 +160,8 @@ The cost is an **estimate** from a small price table in the bridge
   ElevenLabs reports them, else the text's length.
 - ElevenLabs speech-to-text: per minute ($0.22 an hour for `scribe_v2`,
   $0.40 for `scribe_v1`), by the transcript's last word, else from the
-  file's size.
+  file's size. Realtime Scribe (`scribe_v2_realtime`, $0.22 an hour) by
+  the seconds the phone says it streamed, at most an hour a turn.
 - A model not in the table costs the table's highest rate, so a budget
   errs on the safe side.
 

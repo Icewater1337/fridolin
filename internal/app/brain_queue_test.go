@@ -760,6 +760,49 @@ func TestPromptGoesOnStdin(t *testing.T) {
 	}
 }
 
+// TestPartialTextOfARun: a message with Partial runs with the CLI's
+// partial messages on and hears the text as it is written; one without
+// runs without them.
+func TestPartialTextOfARun(t *testing.T) {
+	t.Parallel()
+	mgr, d, home := queueTestManager(t, 0, "")
+	argsLog := filepath.Join(home, "args.log")
+	setenv(t, "FRIDOLIN_FAKE_ARGS_LOG", argsLog)
+	setenv(t, "FRIDOLIN_FAKE_RESULT", `{"type":"stream_event","event":{"type":"message_start"}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Es ist "}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"sonnig."}}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Es ist sonnig."}]}}
+{"type":"result","result":"Es ist sonnig."}`)
+	var mu sync.Mutex
+	var heard []string
+	m := dm("Wetter?")
+	m.Partial = func(text string) {
+		mu.Lock()
+		defer mu.Unlock()
+		heard = append(heard, text)
+	}
+	if _, _, _, err := mgr.Submit(m); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WaitFor(t, 10*time.Second, "the run", func() bool { return d.count() == 1 })
+	mu.Lock()
+	if !slices.Equal(heard, []string{"Es ist ", "Es ist sonnig."}) {
+		t.Errorf("heard %q", heard)
+	}
+	mu.Unlock()
+	if args, _ := os.ReadFile(argsLog); !strings.Contains(string(args), claudecli.PartialArg+" ") {
+		t.Errorf("args = %q, want %s", args, claudecli.PartialArg)
+	}
+	_ = os.Remove(argsLog)
+	if _, _, _, err := mgr.Submit(dm("Noch was?")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WaitFor(t, 10*time.Second, "the second run", func() bool { return d.count() == 2 })
+	if args, _ := os.ReadFile(argsLog); strings.Contains(string(args), claudecli.PartialArg) {
+		t.Errorf("args without Partial = %q", args)
+	}
+}
+
 // TestInstructionsAbove: the claudeMdExcludes for a brain name the
 // instruction files of every folder above it, up to /, in each spelling the
 // CLI may meet them, and your user memory for a brain outside your home

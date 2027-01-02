@@ -83,7 +83,7 @@ func (p *Manager) takeWake(cfg *Snapshot, c plaudClaims, audio []byte, now time.
 			return
 		}
 		text = textx.Truncate(text, VoiceQuestionMax)
-		if err := p.askVoiceBrain(p.cfg(), br, jid, c, text, wakePrompt+"\n\n"+text, nil); err != nil {
+		if err := p.askVoiceBrain(p.cfg(), br, jid, c, text, wakePrompt+"\n\n"+text, nil, true); err != nil {
 			log.Printf("plaud: phone %s, wake-word question %s: brain %s did not take it: %v", c.Iss, c.Rid, br.ID(), err)
 			fail("the brain did not take the question; the dashboard says why")
 		}

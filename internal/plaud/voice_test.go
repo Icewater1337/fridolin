@@ -25,6 +25,7 @@ type voiceTestAsk struct {
 	quiet []bool
 	jids  []string
 	ans   func(string) string
+	part  func(string)
 	done  func(error)
 }
 
@@ -36,14 +37,14 @@ func voiceTest(t *testing.T, extra string) (*Manager, *plaudServiceFixture, *voi
 	rec := &voiceTestAsk{}
 	target := &Target{BrainID: "p", ReplyChat: func() string { return "" }, OtherOwner: func(string) string { return "" },
 		Submit: func(_, _, _ string, _ []string, done func(error)) error { done(nil); return nil },
-		Ask: func(jid, sender, text string, media []string, quiet bool, answer func(string) string, done func(error)) error {
+		Ask: func(jid, sender, text string, media []string, quiet bool, answer func(string) string, partial func(string), done func(error)) error {
 			rec.mu.Lock()
 			defer rec.mu.Unlock()
 			if sender != voiceSender {
 				t.Errorf("sender = %q", sender)
 			}
 			rec.asked, rec.media, rec.quiet, rec.jids = append(rec.asked, text), append(rec.media, media), append(rec.quiet, quiet), append(rec.jids, jid)
-			rec.ans, rec.done = answer, done
+			rec.ans, rec.part, rec.done = answer, partial, done
 			return nil
 		}}
 	opts := f.options

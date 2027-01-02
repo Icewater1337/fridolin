@@ -325,6 +325,37 @@ func TestElevenLabsTranscribeSpeakVoices(t *testing.T) {
 	}
 }
 
+func TestRealtimeToken(t *testing.T) {
+	t.Parallel()
+	ts := newTestService(t, false)
+	c := Caller{ID: "brain:personal"}
+	tok, err := ts.RealtimeToken(context.Background(), c)
+	if err != nil || tok != "sutkn_test" {
+		t.Fatalf("token %q %v", tok, err)
+	}
+	if got := ts.fake.last(t); got.Method != "POST" || got.Path != "/v1/single-use-token/realtime_scribe" || got.Header.Get("xi-api-key") != testElevenLabsKey {
+		t.Errorf("request %s %s", got.Method, got.Path)
+	}
+	// What the phone streamed: at Scribe's rate, at most an hour a session.
+	ts.RecordStreamed(c, 90)
+	ts.RecordStreamed(c, 1e9)
+	ts.RecordStreamed(c, -1)
+	if u := ts.usageOf(ElevenLabs, c.ID); u.AudioSeconds != 3690 || !near(u.USD, 3690*0.22/3600) || u.Requests != 1 {
+		t.Errorf("usage %+v", u)
+	}
+	// A model list without it refuses the token.
+	if _, err := ts.RealtimeToken(context.Background(), Caller{ID: "module:x", Models: []string{"scribe_v2"}}); errStatus(t, err) != 403 {
+		t.Errorf("model refused: %v", err)
+	}
+	ts.fake.setAnswer(func(w http.ResponseWriter, s seen) bool {
+		writeJSON(w, 200, map[string]any{"token": ""})
+		return true
+	})
+	if _, err := ts.RealtimeToken(context.Background(), c); errStatus(t, err) != 502 {
+		t.Errorf("no token: %v", err)
+	}
+}
+
 func TestResponses(t *testing.T) {
 	t.Parallel()
 	ts := newTestService(t, false)

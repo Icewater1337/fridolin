@@ -85,6 +85,8 @@ func (f *fakeProviders) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"text": "guten tag", "language_code": "deu", "words": []map[string]any{{"text": "guten", "end": 0.5}, {"text": "tag", "end": 120}}})
 	case "/v1/voices":
 		writeJSON(w, 200, map[string]any{"voices": []map[string]any{{"voice_id": "v1", "name": "Rachel", "category": "premade"}, {"voice_id": "v2", "name": "Adam"}}})
+	case "/v1/single-use-token/realtime_scribe":
+		writeJSON(w, 200, map[string]any{"token": "sutkn_test"})
 	case "/v1/models":
 		writeJSON(w, 200, map[string]any{"data": []any{}})
 	default:

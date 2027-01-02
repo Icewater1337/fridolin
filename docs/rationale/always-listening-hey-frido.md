@@ -46,7 +46,8 @@ question, an answer that comes much faster, and no recording in
   spool round trip, and the websocket client, chunk route and app sender
   could not be tried here (no key, no phone). It is a follow-up, to be
   decided on the core's real numbers: the log now says how long each
-  transcription took.
+  transcription took. (Since done as conversation mode:
+  [voice-mode-streaming.md](voice-mode-streaming.md).)
 - **Older app builds are refused** ("update the app") rather than handled
   the old way, which would keep the recordings flowing into `transcripts/`.
 

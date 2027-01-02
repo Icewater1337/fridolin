@@ -6,6 +6,7 @@
 //   POST /_fridolin/devices/plaud/audio            Authorization: Bearer JWT, the recording's audio as the body
 //   POST /_fridolin/devices/voice/ask              Authorization: Bearer JWT, a voice question or a recording from the pin as the body
 //   POST /_fridolin/devices/voice/reply            Authorization: Bearer JWT naming the question
+//   POST /_fridolin/devices/voice/token            Authorization: Bearer JWT with a key for the token
 //   POST /_fridolin/devices/app/release            Authorization: Bearer JWT saying how the phone's app is
 //   POST /_fridolin/devices/app/apk                Authorization: Bearer JWT naming the build and a key
 //
@@ -20,6 +21,10 @@
 // ever passes on ciphertext. A fetch of it waits up to 15 seconds for it.
 // A recording from the pin comes by the same route, its JWT saying so
 // (src "pin"), and may be as long as a transcript; a question is short.
+// A turn of a conversation (src "talk", docs/PLAUD.md, "Conversation
+// mode") is a question too; its answer comes in parts, each sealed, while
+// the brain writes it. The token a phone streams speech to ElevenLabs
+// with comes sealed the same way: this process never sees it.
 //
 // Each JWT is ES256, signed with a key the phone made in its keystore: the
 // pairing one with the key it pairs, which it carries, an upload with the
@@ -52,6 +57,9 @@ const AUDIO_MAX = 256 * 1024 * 1024
 const AUDIO_ANSWER_MS = 120_000
 const VOICE_AUD = 'fridolin:voice'
 const VOICE_REPLY_AUD = 'fridolin:voice-reply'
+const VOICE_TOKEN_AUD = 'fridolin:voice-token'
+/** The src claim of a turn of a conversation. */
+const TALK_SRC = 'talk'
 const QUESTION_MAX = 16 * 1024
 /** The src claim of a recording from the pin, which may be as long as a transcript. */
 const PIN_SRC = 'pin'
@@ -239,7 +247,7 @@ export function deviceRoutes(devicesFile: string, spoolDir: string): express.Rou
       refuse(req, res, 400, 'The signature is for another question')
       return
     }
-    if (claims.src !== undefined && (claims.src !== PIN_SRC || typeof claims.name !== 'string')) {
+    if (claims.src !== undefined && claims.src !== TALK_SRC && (claims.src !== PIN_SRC || typeof claims.name !== 'string')) {
       refuse(req, res, 400, 'Neither a question nor a recording from the pin')
       return
     }
@@ -253,7 +261,20 @@ export function deviceRoutes(devicesFile: string, spoolDir: string): express.Rou
     }
     // The bridge holds this one until the answer is there, at most 15 seconds.
     await answer(req, res, () => handOver(spoolDir, { op: 'voice_reply', assertion: bearer(req) }),
-      r => res.json({ state: r.state, ...(r.reply ? { reply: r.reply } : {}), ...(r.error ? { error: r.error } : {}) }))
+      r => res.json({ state: r.state, ...(r.parts ? { parts: r.parts, from: r.from } : {}), ...(r.reply ? { reply: r.reply } : {}), ...(r.error ? { error: r.error } : {}) }))
+  })
+
+  router.post('/_fridolin/devices/voice/token', async (req, res) => {
+    const claims = signed(req, VOICE_TOKEN_AUD)
+    if (!claims) {
+      refuse(req, res, 401, 'Not signed by a paired phone')
+      return
+    }
+    if (!claims.enc) {
+      refuse(req, res, 400, 'No key to encrypt the token to')
+      return
+    }
+    await answer(req, res, () => handOver(spoolDir, { op: 'voice_token', assertion: bearer(req) }), r => res.json({ token: r.token, model: r.model }))
   })
 
   // The current build of the app, for a phone that says how its own is.

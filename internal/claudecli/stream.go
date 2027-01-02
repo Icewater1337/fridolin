@@ -30,6 +30,26 @@ type streamEvent struct {
 	// usage of Codex's turn.completed.
 	TotalCostUSD float64      `json:"total_cost_usd"`
 	Usage        *streamUsage `json:"usage"`
+	// Event is a stream_event's, which a run with PartialArg sends: a
+	// message starting, or a delta of the text it writes.
+	Event *struct {
+		Type  string `json:"type"`
+		Delta *struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"delta"`
+	} `json:"event"`
+}
+
+// PartialArg makes the CLI stream what the model writes as it writes it
+// (stream_event), which the parser tells a PartialSink.
+const PartialArg = "--include-partial-messages"
+
+// PartialSink is a StreamSink that hears the text of the message the
+// model is writing, each time it grows; a new message, or a new block of
+// one, starts over.
+type PartialSink interface {
+	Partial(text string)
 }
 
 type streamUsage struct {
@@ -233,6 +253,7 @@ type streamParser struct {
 	done     bool                // the first result arrived
 	result   string              // the first result's
 	lastText string              // the last text the model wrote
+	partial  strings.Builder     // the text of the message being written
 	asked    bool                // a question went out
 	err      error               // the run's error result
 	usage    Usage               // what the result says the run cost
@@ -373,6 +394,25 @@ func (p *streamParser) event(line []byte) {
 					p.toolFailed(name, toolResultText(c.Content))
 				}
 			}
+		}
+
+	case "stream_event":
+		// What the model writes as it writes it; the whole message still
+		// comes as an assistant event.
+		ps, ok := p.sink.(PartialSink)
+		if !ok || event.Event == nil {
+			return
+		}
+		switch e := event.Event; {
+		case e.Type == "message_start", e.Type == "content_block_start":
+			// The answer is the last text block (lastText): each starts over.
+			p.partial.Reset()
+		case e.Type == "content_block_delta" && e.Delta != nil && e.Delta.Type == "text_delta" && e.Delta.Text != "":
+			if p.partial.Len() > MaxStreamLine {
+				return
+			}
+			p.partial.WriteString(e.Delta.Text)
+			ps.Partial(p.partial.String())
 		}
 
 	case "system":

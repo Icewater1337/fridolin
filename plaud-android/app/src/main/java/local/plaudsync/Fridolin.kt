@@ -64,8 +64,33 @@ object Fridolin {
     /** A new id for a voice question. */
     fun newQuestionId(): String = b64.encodeToString(ByteArray(18).also { SecureRandom().nextBytes(it) })
 
-    /** Where a voice question stands: "waiting", "done" (text is the answer, null when it had none), "failed" or "unknown". */
-    data class Reply(val state: String, val text: String? = null, val error: String? = null)
+    /**
+     * Where a voice question stands: "waiting", "done" (text is the answer, null when it had none), "failed" or "unknown".
+     * [parts] are the sentences of an answer streamed while it is written (a conversation's), in order, after the ones
+     * the fetch said it had; text is then what follows them.
+     */
+    data class Reply(val state: String, val text: String? = null, val error: String? = null, val parts: List<String> = emptyList())
+
+    /** A turn of a conversation ([Conversation]): which, 0 after the wake word, and the seconds streamed for it. */
+    data class Talk(val turn: Int, val seconds: Double)
+
+    /** A single-use token to stream speech to ElevenLabs with ([RealtimeStt]), and its model. */
+    data class SpeechToken(val token: String, val model: String)
+
+    /**
+     * A token for one turn of a conversation, which Fridolin mints with its ElevenLabs key and seals to this phone;
+     * pairs first if need be. Throws when there is none (no key, an older Fridolin): record a clip instead.
+     */
+    fun speechToken(ctx: Context): SpeechToken {
+        val device = device(ctx) ?: pair(ctx)
+        val now = System.currentTimeMillis() / 1000
+        val rid = newQuestionId()
+        val jwt = sign(JSONObject().put("iss", device).put("aud", "fridolin:voice-token").put("iat", now).put("exp", now + 300)
+            .put("rid", rid).put("enc", voiceJwk()))
+        val r = unpairedOn401(ctx) { post("/_fridolin/devices/voice/token", ByteArray(0).toRequestBody(null), jwt) }
+        val sealed = r.optJSONObject("token") ?: throw IllegalStateException("Fridolin sent no token")
+        return SpeechToken(open(rid, sealed), r.optString("model").ifEmpty { "scribe_v2_realtime" })
+    }
 
     /**
      * Sends a voice question, pairing first if need be; its answer comes with [reply]. Throws when it
@@ -73,28 +98,36 @@ object Fridolin {
      * question is that recording's transcript, whole, which the voice brain takes as a question or
      * as a recording to file, as it hears it.
      */
-    fun ask(ctx: Context, rid: String, question: ByteArray, pin: String? = null): String {
+    fun ask(ctx: Context, rid: String, question: ByteArray, pin: String? = null, talk: Talk? = null): String {
         val device = device(ctx) ?: pair(ctx)
         val now = System.currentTimeMillis() / 1000
         val sha256 = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest(question))
         val claims = JSONObject().put("iss", device).put("aud", "fridolin:voice").put("iat", now).put("exp", now + 300)
             .put("rid", rid).put("sha256", sha256).put("enc", voiceJwk())
         if (pin != null) claims.put("src", "pin").put("name", pin)
+        if (talk != null) claims.put("src", "talk").put("turn", talk.turn).put("sec", talk.seconds)
         val jwt = sign(claims)
         return unpairedOn401(ctx) {
             post("/_fridolin/devices/voice/ask", question.toRequestBody("text/plain; charset=utf-8".toMediaType()), jwt).optString("state")
         }
     }
 
-    /** The answer to question rid once there; the site holds the request up to 15 seconds while it is not. */
-    fun reply(ctx: Context, rid: String): Reply {
+    /**
+     * The answer to question rid once there, or the parts of it after the first [have] once more are there; the site
+     * holds the request up to 15 seconds while nothing new is.
+     */
+    fun reply(ctx: Context, rid: String, have: Int = 0): Reply {
         val device = device(ctx) ?: throw IllegalStateException("not paired")
         val now = System.currentTimeMillis() / 1000
-        val jwt = sign(JSONObject().put("iss", device).put("aud", "fridolin:voice-reply").put("iat", now).put("exp", now + 300).put("rid", rid))
-        val r = unpairedOn401(ctx) { post("/_fridolin/devices/voice/reply", ByteArray(0).toRequestBody(null), jwt) }
+        val claims = JSONObject().put("iss", device).put("aud", "fridolin:voice-reply").put("iat", now).put("exp", now + 300).put("rid", rid)
+        if (have > 0) claims.put("have", have)
+        val r = unpairedOn401(ctx) { post("/_fridolin/devices/voice/reply", ByteArray(0).toRequestBody(null), sign(claims)) }
         val state = r.optString("state")
         val text = r.optJSONObject("reply")?.let { open(rid, it) }
-        return Reply(state, text, r.optString("error").takeIf { it.isNotEmpty() })
+        // Each part is sealed to its place in the answer: one that came out of order does not open.
+        val from = r.optInt("from", have)
+        val parts = r.optJSONArray("parts")?.let { a -> List(a.length()) { i -> open(VoiceCrypto.partAad(rid, from + i), a.getJSONObject(i)) } }.orEmpty()
+        return Reply(state, text, r.optString("error").takeIf { it.isNotEmpty() }, parts)
     }
 
     private fun <T> unpairedOn401(ctx: Context, call: () -> T): T = try {

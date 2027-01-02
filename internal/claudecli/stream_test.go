@@ -3,6 +3,7 @@ package claudecli
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -144,4 +145,51 @@ func FuzzParseStream(f *testing.F) {
 			t.Errorf("the line %q around the stream changed the result from %+v, %q to %+v, %q", junk, res, sent, res2, sent2)
 		}
 	})
+}
+
+// partialSink is a recordingSink that hears the text being written.
+type partialSink struct {
+	recordingSink
+	partials []string
+}
+
+func (s *partialSink) Partial(text string) { s.partials = append(s.partials, text) }
+
+// TestPartialText: with PartialArg the CLI sends the text as it is
+// written, in stream_event lines; a sink that wants it hears each message's
+// text so far, starting over at a new message or block, and one that does
+// not wants nothing of them, nor does the log name them as unknown.
+func TestPartialText(t *testing.T) {
+	t.Parallel()
+	stream := `{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Ich schaue "}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"nach."}}}
+{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"Read"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"a\""}}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Ich schaue nach."},{"type":"tool_use","name":"Read"}]}}
+{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Es ist sonnig."}}}
+{"type":"stream_event","event":{"type":"message_stop"}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Es ist sonnig."}]}}
+{"type":"result","subtype":"success","result":"Es ist sonnig."}
+`
+	var ps partialSink
+	res := Parse(strings.NewReader(stream), &ps)
+	if res.Err != nil || res.Text != "Es ist sonnig." {
+		t.Fatalf("result %+v", res)
+	}
+	if want := []string{"Ich schaue ", "Ich schaue nach.", "Es ist sonnig."}; !slices.Equal(ps.partials, want) {
+		t.Errorf("partials %q", ps.partials)
+	}
+	for _, sink := range []*recordingSink{&ps.recordingSink, {}} {
+		if sink != &ps.recordingSink {
+			Parse(strings.NewReader(stream), sink)
+		}
+		for _, l := range sink.logs {
+			if strings.Contains(l, "does not read") {
+				t.Errorf("logged %q", l)
+			}
+		}
+	}
 }

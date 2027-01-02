@@ -130,6 +130,13 @@ type plaudClaims struct {
 	Rid string    `json:"rid,omitempty"`
 	Enc *plaudJWK `json:"enc,omitempty"`
 	Src string    `json:"src,omitempty"`
+	// Turn and Sec are a conversation's turn (src "talk", talk.go): which
+	// turn it is, 0 after the wake word, and the seconds of speech the
+	// phone streamed to ElevenLabs for it. Have is a fetch's: how many
+	// streamed parts of the answer the phone has.
+	Turn int     `json:"turn,omitempty"`
+	Sec  float64 `json:"sec,omitempty"`
+	Have int     `json:"have,omitempty"`
 	// Ver, VName, Cert and Upd are a release request's (app_release.go):
 	// the app's versionCode and versionName, the SHA-256 of the
 	// certificate it is signed with, and how its last update went. APK
@@ -310,7 +317,8 @@ var ErrUnknownDevice = errors.New("there is no such paired phone")
 // DeviceRequest answers a phone's request that the site passed on:
 // "pair", "transcript" with the transcript in body, "voice" with a voice
 // question in body, "voice_reply", which waits up to VoiceReplyWait
-// for the answer to one (site_ingest.go), or "app_release", which asks
+// for the answer to one (site_ingest.go), "voice_token", a token for
+// streaming speech to ElevenLabs (talk.go), or "app_release", which asks
 // for the current build of the app (app_release.go; AppDownload fetches
 // it).
 // Its errors go back to the phone, so they name what is wrong and nothing
@@ -331,6 +339,8 @@ func (p *Manager) DeviceRequest(op, assertion string, body []byte) (map[string]a
 		return p.takeVoice(assertion, body, time.Now())
 	case "voice_reply":
 		return p.voiceReply(assertion, time.Now())
+	case "voice_token":
+		return p.voiceToken(assertion, time.Now())
 	case "app_release":
 		return p.appRelease(assertion, time.Now())
 	}

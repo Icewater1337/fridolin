@@ -49,9 +49,10 @@ const elevenLabsPer1KChars = 0.30
 
 // elevenLabsSTTPerMinute is ElevenLabs' speech-to-text per minute:
 // Scribe v2 at $0.22 per audio hour, as ElevenLabs listed it in December
-// 2026.
+// 2026, batch and realtime alike.
 var elevenLabsSTTPerMinute = map[string]float64{
 	"scribe_v2":              0.22 / 60,
+	"scribe_v2_realtime":     0.22 / 60,
 	"scribe_v1":              0.40 / 60,
 	"scribe_v1_experimental": 0.40 / 60,
 }

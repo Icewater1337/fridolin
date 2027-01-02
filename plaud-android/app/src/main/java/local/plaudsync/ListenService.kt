@@ -19,6 +19,7 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.ToneGenerator
+import android.media.audiofx.AcousticEchoCanceler
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Handler
@@ -32,7 +33,10 @@ import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 
 /** The always-listening settings (docs/PLAUD.md, "Always listening"). */
 object ListenPrefs {
@@ -48,6 +52,10 @@ object ListenPrefs {
     /** Listen through a connected Bluetooth headset's microphone (the default), rather than always the phone's. */
     fun headset(ctx: Context) = prefs(ctx).getBoolean("headset", true)
     fun setHeadset(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("headset", on).apply()
+
+    /** After the wake word, a streamed conversation ([Conversation]) rather than one recorded question. */
+    fun conversation(ctx: Context) = prefs(ctx).getBoolean("conversation", true)
+    fun setConversation(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("conversation", on).apply()
 }
 
 /**
@@ -61,10 +69,20 @@ object ListenPrefs {
  * It listens through a Bluetooth headset when one is connected (LE Audio, else classic SCO), else
  * the phone's microphone, and starts over with the other when a headset comes or goes, or after a
  * phone call.
+ *
+ * With [ListenPrefs.conversation] the wake word opens a conversation instead ([Conversation],
+ * [converse]): each turn streams to ElevenLabs' realtime Scribe while it is said ([RealtimeStt]),
+ * its transcript goes to Fridolin as a question, and the answer is read sentence by sentence as it
+ * comes; then it listens on for a follow-up. Through the phone's microphone, with the echo
+ * canceller, the microphone stays open while the answer is read, and talking over it stops it
+ * ([BargeIn]); through a headset it closes meanwhile, as for any answer. Without a token (no
+ * ElevenLabs key on Fridolin, an older Fridolin) the first turn goes as a recorded clip.
  */
 class ListenService : Service() {
     companion object {
         const val ACTION_STOP = "local.plaudsync.LISTEN_STOP"
+        /** Ends the conversation, and listens for the wake word again. */
+        const val ACTION_END = "local.plaudsync.LISTEN_END"
         const val REQ_PERMISSIONS = 6
         private const val NOTIFICATION = 2
         private const val SPEAK_MAX_MS = 3 * 60_000L
@@ -112,6 +130,25 @@ class ListenService : Service() {
     @Volatile private var headsetInUse = false
     /** An answer is being read: the microphone stays closed, and out of call mode, until it is done. */
     @Volatile private var speaking = false
+    /** The microphone stays closed until the answer on its way is read too, not only the part being read. */
+    @Volatile private var hushed = false
+
+    // --- the conversation (Conversation.kt) ---
+    /** The conversation after a wake word while it is open; null outside one. */
+    @Volatile private var talk: Conversation? = null
+    /** The token for the conversation's next turn, fetched ahead (each is good for one session). */
+    @Volatile private var nextToken: Future<Fridolin.SpeechToken>? = null
+    /** An answer is on its way: its parts are being fetched and queued. */
+    @Volatile private var answering = false
+    /** Bumped to drop the rest of an answer that was talked over, or whose conversation ended. */
+    @Volatile private var answerSeq = 0
+    /** Set while the echo canceller runs on the microphone: an answer is then read with it open. */
+    @Volatile private var echoCancelled = false
+    /** Listens for the owner talking over the answer being read; null while none is. */
+    @Volatile private var bargeIn: BargeIn? = null
+    /** The conversation's noise floor, kept when the microphone is opened again. */
+    private var talkNoise = WakePolicy.Noise()
+    private val net = Executors.newCachedThreadPool()
     private lateinit var speaker: Speaker
     private lateinit var audio: AudioManager
     private lateinit var worker: Thread
@@ -162,6 +199,10 @@ class ListenService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_END) {
+            endTalk("End in the notification")
+            main.post { speaker.stop() }
+        }
         if (intent?.action == ACTION_STOP) {
             ListenPrefs.setEnabled(this, false)
             AppLog.i("always listening off (notification)")
@@ -182,6 +223,7 @@ class ListenService : Service() {
         }
         uploads.shutdown()
         answers.shutdownNow()
+        net.shutdownNow()
         if (::speaker.isInitialized) speaker.shutdown()
         setStatus("Off")
         super.onDestroy()
@@ -202,12 +244,13 @@ class ListenService : Service() {
         try {
             while (running) {
                 reopen = false
-                if (speaking) {
+                if (speaking || hushed && answering) {
                     leaveCommunication() // the answer is read as media, on the headset's or the phone's speaker
                     setStatus("Reading the answer")
                     Thread.sleep(200)
                     continue
                 }
+                hushed = false
                 if (inCall()) {
                     setStatus("Paused during a call")
                     Thread.sleep(2000)
@@ -221,11 +264,12 @@ class ListenService : Service() {
                     Thread.sleep(5000)
                     continue
                 }
-                setStatus("Listening for “Hey Frido” · ${label(input)}")
+                setStatus(if (talk != null) "In a conversation · ${label(input)}" else "Listening for “Hey Frido” · ${label(input)}")
                 AppLog.i("always listening: listening with ${label(input)}")
                 try {
                     rec.startRecording()
-                    detect(spotter, rec)
+                    // A conversation goes on where it was once the microphone is back (after an answer read through a headset).
+                    if (talk != null) converse(rec) else detect(spotter, rec)
                 } finally {
                     rec.stop()
                     rec.release()
@@ -253,7 +297,10 @@ class ListenService : Service() {
             }
             if (!heard) continue
             AppLog.i("always listening: heard the wake word")
-            record(rec, gate.noise)
+            if (ListenPrefs.conversation(this)) {
+                startTalk(gate.noise)
+                converse(rec)
+            } else record(rec, gate.noise)
             stream.release()
             stream = spotter.createStream("")
             gate = WakePolicy.Gate(gate.noise)
@@ -333,6 +380,227 @@ class ListenService : Service() {
             keywordsScore = WakePolicy.SCORE
         }
         return KeywordSpotter(assets, config)
+    }
+
+    // --- a conversation -------------------------------------------------------------------------
+
+    /** What one turn of a conversation came to. */
+    private sealed class Heard {
+        /** Nothing was said: the conversation ends. */
+        object Silence : Heard()
+        class Said(val text: String, val seconds: Double) : Heard()
+        /** It could not be transcribed; [frames] is the turn's audio. */
+        class Failed(val why: String, val frames: List<ShortArray>) : Heard()
+    }
+
+    /** Opens a conversation after the wake word, fetching the first turn's token meanwhile. */
+    private fun startTalk(noise: WakePolicy.Noise) {
+        talkNoise = noise
+        nextToken = fetchToken()
+        talk = Conversation()
+        AppLog.i("conversation: started")
+        cue(start = true)
+    }
+
+    private fun fetchToken(): Future<Fridolin.SpeechToken>? =
+        runCatching { net.submit(Callable { Fridolin.speechToken(this) }) }.getOrNull()
+
+    /** Ends the open conversation, and drops what of its answer is still to come. */
+    private fun endTalk(why: String) {
+        if (talk == null) return
+        talk = null
+        answerSeq++
+        answering = false
+        nextToken?.cancel(true)
+        nextToken = null
+        AppLog.i("conversation: ended ($why)")
+        setStatus("Listening for “Hey Frido”")
+    }
+
+    /**
+     * The turns of the open conversation on [rec], until it ends or the microphone must be opened
+     * again. While an answer comes and is read it only reads the microphone, for [BargeIn].
+     */
+    private fun converse(rec: AudioRecord) {
+        // The echo canceller, where there is one: without it, the phone would hear its own answer.
+        val aec = if (!headsetInUse && AcousticEchoCanceler.isAvailable()) runCatching {
+            AcousticEchoCanceler.create(rec.audioSessionId)?.apply { setEnabled(true) }
+        }.getOrNull() else null
+        echoCancelled = aec?.getEnabled() == true
+        val buf = ShortArray(WakePolicy.FRAME)
+        // The last frames before a barge-in: the start of what was said over the answer.
+        val recent = ArrayDeque<ShortArray>()
+        var barged = false
+        try {
+            while (running && !reopen) {
+                val talk = talk ?: return
+                if (answering || speaking) {
+                    if (!readFrame(rec, buf)) return
+                    recent.addLast(buf.copyOf())
+                    if (recent.size > 6) recent.removeFirst()
+                    if (speaking && bargeIn?.frame(WakePolicy.rms(buf)) == true) {
+                        interrupt()
+                        barged = true
+                    }
+                    continue
+                }
+                bargeIn = null
+                if (talk.over()) return endTalk("it reached its length")
+                setStatus(if (talk.turn == 0) "Listening" else "Listening for a follow-up")
+                // Only after a barge-in: else the frames are the answer's last words.
+                val heard = hear(rec, talk.turn, if (barged) recent.toList() else emptyList())
+                recent.clear()
+                barged = false
+                when (heard) {
+                    null -> return
+                    is Heard.Silence -> return endTalk(if (talk.turn == 0) "nothing was said" else "no follow-up")
+                    is Heard.Failed -> {
+                        AppLog.i("conversation: turn ${talk.turn} could not be streamed: ${heard.why}")
+                        endTalk("streaming failed")
+                        // The first turn goes the way it did before conversations: a clip Fridolin transcribes.
+                        if (talk.turn == 0) saveClip(heard.frames) else say("Sorry, I did not catch that.")
+                        return
+                    }
+                    is Heard.Said -> {
+                        if (Conversation.isStop(heard.text)) return endTalk("the owner said stop")
+                        nextToken = fetchToken()
+                        ask(heard, talk.turn)
+                        talk.next()
+                    }
+                }
+            }
+        } finally {
+            echoCancelled = false
+            aec?.release()
+        }
+    }
+
+    /**
+     * One turn: streams what is said to ElevenLabs once its token is there (the audio before it
+     * waits in memory), until a pause ends it; null when it was cut off (stopped, the microphone
+     * gone, the conversation ended).
+     */
+    private fun hear(rec: AudioRecord, turn: Int, preRoll: List<ShortArray>): Heard? {
+        val end = WakePolicy.Endpointer(
+            silenceMs = Conversation.SILENCE_MS,
+            noSpeechMs = if (turn == 0) 6_000 else Conversation.FOLLOW_UP_MS,
+            noise = talkNoise,
+        )
+        val tokenF = nextToken
+        val frames = ArrayList<ShortArray>()
+        var stt: RealtimeStt? = null
+        var failed: String? = if (tokenF == null) "no speech token" else null
+        fun connect(t: Fridolin.SpeechToken) {
+            stt = RealtimeStt(t.token, t.model).also { s -> frames.forEach(s::send) }
+        }
+        var state = WakePolicy.Endpointer.State.RECORDING
+        for (f in preRoll) {
+            frames += f
+            state = end.frame(WakePolicy.rms(f))
+        }
+        val buf = ShortArray(WakePolicy.FRAME)
+        if (turn == 0) repeat(2) { readFrame(rec, buf) } // the cue itself
+        while (running && !reopen && talk != null && state == WakePolicy.Endpointer.State.RECORDING) {
+            if (!readFrame(rec, buf)) break
+            val f = buf.copyOf()
+            frames += f
+            val s = stt
+            if (s != null) s.send(f)
+            else if (failed == null && tokenF!!.isDone) {
+                try { connect(tokenF.get()) } catch (e: Exception) { failed = "no speech token: ${(e.cause ?: e).message}" }
+            }
+            state = end.frame(WakePolicy.rms(buf))
+        }
+        if (state != WakePolicy.Endpointer.State.DONE) {
+            stt?.close()
+            return if (state == WakePolicy.Endpointer.State.EMPTY) Heard.Silence else null
+        }
+        cue(start = false)
+        setStatus("Thinking")
+        if (stt == null && failed == null) {
+            try { connect(tokenF!!.get(10, TimeUnit.SECONDS)) } catch (e: Exception) { failed = "no speech token: ${(e.cause ?: e).message}" }
+        }
+        val s = stt ?: return Heard.Failed(failed ?: "no speech token", frames)
+        val text = s.finish() ?: return Heard.Failed(s.session.error ?: "no transcript in time", frames)
+        return if (text.isBlank()) Heard.Silence else Heard.Said(text.trim(), s.seconds)
+    }
+
+    /** Sends a turn as Fridolin's question and reads its answer as it comes, part by part. */
+    private fun ask(heard: Heard.Said, turn: Int) {
+        val seq = ++answerSeq
+        answering = true
+        val sent = runCatching {
+            net.execute {
+                try {
+                    answer(seq, heard, turn)
+                } catch (e: Exception) {
+                    AppLog.i("conversation: the question did not reach Fridolin: ${e.message}")
+                    say("Sorry, that did not reach Fridolin.", seq)
+                } finally {
+                    // After the parts' own posts: the loop sees the answer over only once the last is queued.
+                    main.post { if (seq == answerSeq) answering = false }
+                }
+            }
+        }
+        if (sent.isFailure) answering = false
+    }
+
+    private fun answer(seq: Int, heard: Heard.Said, turn: Int) {
+        val rid = Fridolin.newQuestionId()
+        Fridolin.ask(this, rid, heard.text.toByteArray(), talk = Fridolin.Talk(turn, heard.seconds))
+        AppLog.i("conversation: turn $turn sent (${"%.1f".format(heard.seconds)} s streamed)")
+        var have = 0
+        val until = System.currentTimeMillis() + WakePolicy.ANSWER_WAIT_MS
+        while (running && seq == answerSeq && System.currentTimeMillis() < until) {
+            val r = try {
+                Fridolin.reply(this, rid, have)
+            } catch (e: Exception) {
+                AppLog.i("conversation: fetching the answer failed, will retry: ${e.message}")
+                Thread.sleep(2_000)
+                continue
+            }
+            for (p in r.parts) say(p, seq)
+            have += r.parts.size
+            when (r.state) {
+                "waiting" -> continue
+                "done" -> r.text?.let { say(it, seq) }
+                "failed" -> {
+                    AppLog.i("conversation: Fridolin could not answer: ${r.error}")
+                    say("Sorry, Fridolin could not answer that.", seq)
+                }
+                else -> AppLog.i("conversation: Fridolin no longer knows the question (restarted?); its answer is in WhatsApp")
+            }
+            return
+        }
+    }
+
+    /** The owner talks over the answer: it stops, and the next turn listens at once. */
+    private fun interrupt() {
+        AppLog.i("conversation: talked over the answer, listening")
+        answerSeq++
+        answering = false
+        speaking = false
+        main.post { speaker.stop(); speaking = false }
+    }
+
+    /** Keeps a first turn that could not be streamed as a wake-word clip, for Fridolin to transcribe. */
+    private fun saveClip(frames: List<ShortArray>) {
+        val name = WakePolicy.name(System.currentTimeMillis())
+        val part = File(WakeOutbox.dir(this), "$name.wav.part")
+        val bytes = frames.sumOf { it.size } * 2
+        RandomAccessFile(part, "rw").use { out ->
+            out.setLength(0)
+            out.write(WakePolicy.wavHeader(bytes))
+            val frame = java.nio.ByteBuffer.allocate(WakePolicy.FRAME * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            for (f in frames) {
+                frame.clear()
+                frame.asShortBuffer().put(f)
+                out.write(frame.array(), 0, f.size * 2)
+            }
+        }
+        check(part.renameTo(File(part.parentFile, "$name.wav"))) { "could not keep $name.wav" }
+        AppLog.i("conversation: sending the question as a clip instead ($name.wav)")
+        sendWaiting()
     }
 
     // --- the microphone -------------------------------------------------------------------------
@@ -437,9 +705,14 @@ class ListenService : Service() {
         }
     }
 
-    /** Closes the microphone and reads [text]; listening resumes once it is said, or after [SPEAK_MAX_MS]. */
-    private fun say(text: String) {
+    /**
+     * Closes the microphone and reads [text]; listening resumes once it is said, or after [SPEAK_MAX_MS]. A part
+     * of a conversation's answer ([seq]) is dropped once that answer was talked over or ended, and is read with
+     * the microphone open where the echo canceller runs ([BargeIn]).
+     */
+    private fun say(text: String, seq: Int? = null) {
         main.post {
+            if (seq != null && seq != answerSeq) return@post
             // On the main thread, where the speaker's callbacks come, so that none clears it before the answer is queued.
             speaking = true
             speaker.say(text)
@@ -448,7 +721,13 @@ class ListenService : Service() {
                 speaking = false
                 return@post
             }
-            reopen = true
+            if (seq != null && talk != null && echoCancelled) {
+                if (bargeIn == null) bargeIn = BargeIn()
+            } else {
+                // The detector must not hear the answer, and a headset in call mode would not play it.
+                hushed = true
+                reopen = true
+            }
             main.removeCallbacks(speakTimeout)
             main.postDelayed(speakTimeout, SPEAK_MAX_MS)
         }
@@ -482,6 +761,10 @@ class ListenService : Service() {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(PendingIntent.getActivity(this, 30, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "notepin"),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .apply {
+                if (talk != null) addAction(Notification.Action.Builder(null, "End conversation",
+                    PendingIntent.getService(this@ListenService, 32, Intent(this@ListenService, ListenService::class.java).setAction(ACTION_END), PendingIntent.FLAG_IMMUTABLE)).build())
+            }
             .addAction(Notification.Action.Builder(null, "Stop",
                 PendingIntent.getService(this, 31, Intent(this, ListenService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)).build())
             .build()

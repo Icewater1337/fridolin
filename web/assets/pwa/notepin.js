@@ -20,6 +20,7 @@ import { h, mount } from '../lib/dom.js';
  * @property {boolean} [listen] always listening (apps from before it leave these out)
  * @property {boolean} [listenSensitive]
  * @property {boolean} [listenHeadset]
+ * @property {boolean} [listenConversation] (apps from before conversations leave it out)
  * @property {string} mode smart, interval or instant
  * @property {number} seconds
  * @property {number} minSeconds
@@ -79,6 +80,7 @@ export function notepinView(root, app = notePinApp()) {
   const listen = check('Always listening: say \u201cHey Frido\u201d, and what you say next goes to Fridolin', (on) => { act('listen', on); refresh(); });
   const sensitive = check('More sensitive: hears \u201cHey Frido\u201d more readily, and more that was not', (on) => act('listenSensitive', on));
   const headset = check('Use a connected Bluetooth headset\'s microphone', (on) => act('listenHeadset', on));
+  const conversation = check('Conversation: answers are spoken as they are written, it listens on for a follow-up, and talking over an answer stops it', (on) => act('listenConversation', on));
   const modes = [
     ['smart', `Smart (default): checks in every ${first.smartMinutes} min, and when you open the app, plug in or unlock the phone`],
     ['interval', 'Every N seconds, and when you open the app'],
@@ -98,11 +100,15 @@ export function notepinView(root, app = notePinApp()) {
     first.fridolin ? h('div.card', h('h2.side-head', 'Voice mode'), voice.row, ask, locked.row) : null,
     // The same words as the native screen's (PlaudActivity.LISTEN_NOTE).
     first.fridolin && first.listen !== undefined ? h('div.card', h('h2.side-head', 'Always listening'), listen.row, sensitive.row, headset.row,
+      first.listenConversation !== undefined ? conversation.row : null,
       h('p.muted.np-note', 'Nothing leaves the phone before the wake word: it is heard on the phone, offline. ' +
         'After a short tone, say what you want; a pause of a second and a half ends it (at most five minutes), ' +
         'with a second tone. Fridolin answers it as a question and the phone reads the answer aloud. ' +
         'Listening keeps the microphone open: it costs some battery, and with a Bluetooth headset the headset is ' +
-        'in call mode (on classic Bluetooth, music plays in call quality meanwhile). After a reboot, open the app to resume.')) : null,
+        'in call mode (on classic Bluetooth, music plays in call quality meanwhile). After a reboot, open the app to resume.' +
+        (first.listenConversation !== undefined ? ' In a conversation, what you say streams to ElevenLabs through Fridolin\'s account while you speak; ' +
+          'it ends after eight seconds without a follow-up, on \u201cstop\u201d or \u201ctsch\u00fcss\u201d, or with End in the notification. ' +
+          'A yes or no to an approval still needs \u201cHey Frido\u201d first.' : ''))) : null,
     h('div.card', h('h2.side-head', 'Sync with the NotePin'),
       h('div', { role: 'radiogroup', 'aria-label': 'Sync with the NotePin' }, modes.map((m) => m.row)), seconds,
       h('p.muted.np-note', 'A connected NotePin cannot sleep, so instant runs its battery down fast. ' +
@@ -129,7 +135,8 @@ export function notepinView(root, app = notePinApp()) {
     ask.hidden = locked.row.hidden = !s.voice;
     locked.box.checked = s.speakLocked;
     listen.box.checked = !!s.listen;
-    sensitive.row.hidden = headset.row.hidden = !s.listen;
+    sensitive.row.hidden = headset.row.hidden = conversation.row.hidden = !s.listen;
+    conversation.box.checked = !!s.listenConversation;
     sensitive.box.checked = !!s.listenSensitive;
     headset.box.checked = !!s.listenHeadset;
     for (const m of modes) m.radio.checked = m.mode === s.mode;
