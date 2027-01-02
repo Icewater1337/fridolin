@@ -430,6 +430,7 @@ class ListenService : Service() {
         val buf = ShortArray(WakePolicy.FRAME)
         // The last frames before a barge-in: the start of what was said over the answer.
         val recent = ArrayDeque<ShortArray>()
+        var barged = false
         try {
             while (running && !reopen) {
                 val talk = talk ?: return
@@ -437,14 +438,19 @@ class ListenService : Service() {
                     if (!readFrame(rec, buf)) return
                     recent.addLast(buf.copyOf())
                     if (recent.size > 6) recent.removeFirst()
-                    if (speaking && bargeIn?.frame(WakePolicy.rms(buf)) == true) interrupt()
+                    if (speaking && bargeIn?.frame(WakePolicy.rms(buf)) == true) {
+                        interrupt()
+                        barged = true
+                    }
                     continue
                 }
                 bargeIn = null
                 if (talk.over()) return endTalk("it reached its length")
                 setStatus(if (talk.turn == 0) "Listening" else "Listening for a follow-up")
-                val heard = hear(rec, talk.turn, recent.toList())
+                // Only after a barge-in: else the frames are the answer's last words.
+                val heard = hear(rec, talk.turn, if (barged) recent.toList() else emptyList())
                 recent.clear()
+                barged = false
                 when (heard) {
                     null -> return
                     is Heard.Silence -> return endTalk(if (talk.turn == 0) "nothing was said" else "no follow-up")
@@ -493,6 +499,7 @@ class ListenService : Service() {
             state = end.frame(WakePolicy.rms(f))
         }
         val buf = ShortArray(WakePolicy.FRAME)
+        if (turn == 0) repeat(2) { readFrame(rec, buf) } // the cue itself
         while (running && !reopen && talk != null && state == WakePolicy.Endpointer.State.RECORDING) {
             if (!readFrame(rec, buf)) break
             val f = buf.copyOf()
