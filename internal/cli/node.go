@@ -94,6 +94,8 @@ Join flags:
                        and, with /backups there, backups to it, unless flags say more
   --box-hostname NAME  the box's tailnet name (default fridolin-box-<name>)
   --box-no-fride       a box without the fride service
+  --box-system NAME    the box is a whole machine with this system (fridolin-os),
+                       not a container: no Docker around it, no ports published
 
 Every command takes --state-dir DIR (default: the OS's per-user state folder,
 ` + "`fridolin node status`" + ` shows it). What the node offers lives in DIR/node.json;
@@ -187,8 +189,26 @@ func nodeCmd(args []string, stdout, stderr io.Writer) int {
 	case "full-access":
 		return nodeFullAccess(pos, dir, thisAppPackage(), stdout, stderr)
 	case "core-host":
+		if run := map[string]func(string, coreEnv) error{"adopt": nodeAdopt, "export": nodeCoreExport}[strings.Join(pos, " ")]; run != nil {
+			if err := run(dir, processEnv(stdout, stderr)); err != nil {
+				fmt.Fprintf(stderr, "fridolin node core-host %s: %v\n", pos[0], err)
+				return 1
+			}
+			return 0
+		}
 		return nodeCoreHost(pos, ch, dir, thisAppPackage(), stdout, stderr)
 	case "secrets":
+		// A whole machine keeps the host secrets of the core it may run.
+		env := processEnv(stdout, stderr)
+		if d, ok, err := machineSecrets(dir, env); err != nil {
+			fmt.Fprintf(stderr, "fridolin node secrets: %v\n", err)
+			return 1
+		} else if ok {
+			if replace {
+				pos = append(pos, "--replace")
+			}
+			return hostSecrets("fridolin node secrets", pos, env, d)
+		}
 		return nodeSecrets(pos, replace, dir, systemNodeSecrets, thisAppPackage(), stdinTerminal(), os.Stdin, stdout, stderr)
 	case "run", "install", "start", "stop", "status", "uninstall", "rollback":
 		if len(pos) != 0 {
@@ -290,8 +310,13 @@ func nodeCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "Updates: %s\nThis binary: %s (%s)\n", updates, exe, version.String())
 		}
 		if cfg.Box != nil {
-			// A box has no service of its own: docker compose runs it.
-			fmt.Fprintln(stdout, "Service: none, a node in a box (docker compose ps on the host)")
+			// A box has no service of its own: docker compose runs it, or
+			// the system of a box that is a whole machine.
+			if cfg.Box.Machine() {
+				fmt.Fprintf(stdout, "Service: one of %s, this machine's system\n", cfg.Box.System)
+			} else {
+				fmt.Fprintln(stdout, "Service: none, a node in a box (docker compose ps on the host)")
+			}
 			fmt.Fprintf(stdout, "Core: %s\n", boxCoreState(dir))
 			return 0
 		}
@@ -352,7 +377,7 @@ type joinFlags struct {
 	workstation, allowHome          bool
 	workRoots                       multiFlag
 	box, boxNoFride                 bool
-	boxHostname                     string
+	boxHostname, boxSystem          string
 }
 
 func (o *joinFlags) register(fs *flag.FlagSet) {
@@ -372,6 +397,7 @@ func (o *joinFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&o.box, "box", false, "join as a node in a box")
 	fs.StringVar(&o.boxHostname, "box-hostname", "", "the box's tailnet name (default fridolin-box-<name>)")
 	fs.BoolVar(&o.boxNoFride, "box-no-fride", false, "a box without the fride service")
+	fs.StringVar(&o.boxSystem, "box-system", "", "the box is a whole machine with this system, not a container")
 }
 
 // boxBackups is where a box's backups go: the node service's volume or
@@ -540,7 +566,7 @@ func nodeJoin(code, dir string, o joinFlags, pkg appPackage, stdout, stderr io.W
 	defer stop()
 	jo := nodeagent.JoinOptions{Dir: dir, Core: o.core, Code: code, Name: name, Capabilities: caps, Version: version.String()}
 	if o.box {
-		box := &nodeagent.BoxConfig{Hostname: o.boxHostname, Fride: nodeagent.BoxFride}
+		box := &nodeagent.BoxConfig{Hostname: o.boxHostname, Fride: nodeagent.BoxFride, System: o.boxSystem}
 		if box.Hostname == "" {
 			box.Hostname = nodeagent.BoxHostname(name)
 		}
@@ -574,7 +600,9 @@ func nodeJoin(code, dir string, o joinFlags, pkg appPackage, stdout, stderr io.W
 		return 1
 	}
 	fmt.Fprintf(stdout, "Joined the core at %s as %s (%s); this node waits for approval.\nIt offers: %s\nState dir: %s\nOn the core, approve it:\n\n  fridolin nodes approve %s\n  fridolin nodes approve %s --commands\n\n", o.core, name, j.ID, caps.Summary(), dir, j.ID, j.ID)
-	if o.box {
+	if o.box && o.boxSystem != "" {
+		fmt.Fprintln(stdout, "Start the node: fridolin node run, as a service of this system")
+	} else if o.box {
 		fmt.Fprintln(stdout, "Start the box's node service: docker compose up -d")
 		return 0
 	}
@@ -767,9 +795,15 @@ func boxCoreRunner(a *nodeagent.Agent, exe, dir string) error {
 	if pathKindOf(entry) != "file" {
 		entry = ""
 	}
-	a.CoreRunner = &nodeagent.BoxCore{Exe: exe, Entrypoint: entry, StateDir: dir, DataDir: dataDir,
-		Secrets: nodeagent.BoxSecretStore(dir, k), Environ: os.Environ(), Fride: a.Config.Box.Fride,
-		Ports: nodeagent.BoxCorePorts, Logf: log.Printf}
+	runner := &nodeagent.BoxCore{Exe: exe, Entrypoint: entry, StateDir: dir, DataDir: dataDir,
+		Secrets: nodeagent.BoxSecretStore(dir, k), Environ: os.Environ(), Fride: a.Config.Box.Fride, Logf: log.Printf}
+	if !a.Config.Box.Machine() {
+		// A container's ports are published on its host's loopback. A
+		// machine's own addresses are the network's: there the core stays
+		// on the loopback, and the tailnet is the way in.
+		runner.Ports = nodeagent.BoxCorePorts
+	}
+	a.CoreRunner = runner
 	return nil
 }
 

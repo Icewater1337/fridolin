@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,7 +36,17 @@ type BoxConfig struct {
 	// its loopback, so that FrIDE's section in node.json keeps its
 	// loopback addresses.
 	Fride string `json:"fride,omitempty"`
+	// System names the system of a box that is no container but a whole
+	// machine (docs/NODES.md, "A machine with fridolin-os"): there is no
+	// Docker around it, and its loopback is the machine's own. "" for a
+	// container.
+	System string `json:"system,omitempty"`
 }
+
+// Machine reports whether the box is a whole machine (System).
+func (b *BoxConfig) Machine() bool { return b != nil && b.System != "" }
+
+var boxSystem = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // Check reports what is wrong with the section.
 func (b *BoxConfig) Check() error {
@@ -44,6 +55,9 @@ func (b *BoxConfig) Check() error {
 	}
 	if err := CheckTailnetHostname(b.Hostname); err != nil {
 		return fmt.Errorf("box.hostname: %w", err)
+	}
+	if b.System != "" && !boxSystem.MatchString(b.System) {
+		return fmt.Errorf("box.system: %q is not a system's name (lower-case letters, digits and hyphens)", b.System)
 	}
 	if b.Fride != "" {
 		host, port, err := net.SplitHostPort(b.Fride)

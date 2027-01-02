@@ -43,6 +43,11 @@ Usage:
                          NODE_IMAGE= and FRIDE_IMAGE=; exit 3 when none is pending
   fridolin box result [--state-dir /node] ok|failed [MESSAGE]
                          record how the taken update ended, for the agent to report
+  fridolin box verify IMAGE@sha256:...
+                         check a fridolin-core image as box pending does, with no
+                         request from the core: for a machine with a system of its
+                         own (docs/NODES.md, "A machine with fridolin-os"), whose
+                         owner asks for a version there
 `
 
 // boxDeps are what box pending uses, so tests check without the network.
@@ -100,6 +105,16 @@ func runBox(args []string, stdout, stderr io.Writer, d boxDeps) int {
 			return 2
 		}
 		return 0
+	case "verify":
+		if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+			fmt.Fprintln(stderr, "fridolin box verify takes one image, named by its digest")
+			return 2
+		}
+		if err := verifyBoxImages(d, boxImage{args[0], "fridolin-core"}); err != nil {
+			fmt.Fprintf(stderr, "fridolin box verify: %v\n", err)
+			return 1
+		}
+		return 0
 	case "pending", "result":
 	default:
 		fmt.Fprintf(stderr, "fridolin box: unknown command %q\n\n%s", sub, boxUsage)
@@ -153,28 +168,41 @@ func boxPending(dir string, stdout, stderr io.Writer, d boxDeps) int {
 	if err := nodeagent.VerifyBoxUpdate(dir, r); err != nil {
 		return refuse(err)
 	}
+	if err := verifyBoxImages(d, boxImage{r.NodeImage, "fridolin-core"}, boxImage{r.FrideImage, "fridolin-fride"}); err != nil {
+		return refuse(err)
+	}
+	fmt.Fprintf(stdout, "VERSION=%s\nNODE_IMAGE=%s\nFRIDE_IMAGE=%s\n", r.Version, r.NodeImage, r.FrideImage)
+	return 0
+}
+
+// boxImage is an image, and the name it must have in the box's registry.
+type boxImage struct{ ref, name string }
+
+// verifyBoxImages checks that images are those this box takes: of the
+// registry its own image was built for, named by digest, with the build
+// provenance of its repository.
+func verifyBoxImages(d boxDeps, images ...boxImage) error {
 	src := httpapi.BoxSourceFromEnv(d.getenv, version.String())
 	if src.Registry == "" {
-		return refuse(errors.New("this box's image does not know its registry (FRIDOLIN_BOX_REGISTRY), so it takes no image from the core"))
+		return errors.New("this box's image does not know its registry (FRIDOLIN_BOX_REGISTRY), so it takes no image from the core")
 	}
-	for ref, name := range map[string]string{r.NodeImage: "fridolin-core", r.FrideImage: "fridolin-fride"} {
-		if !strings.HasPrefix(ref, src.Registry+"/"+name+"@sha256:") {
-			return refuse(fmt.Errorf("%s is not %s/%s", ref, src.Registry, name))
+	for _, i := range images {
+		if !strings.HasPrefix(i.ref, src.Registry+"/"+i.name+"@sha256:") {
+			return fmt.Errorf("%s is not %s/%s", i.ref, src.Registry, i.name)
 		}
 	}
 	repo := provenance.Repo(src.Source, src.Registry)
 	if repo == "" {
-		return refuse(errors.New("this box's image does not know its repository"))
+		return errors.New("this box's image does not know its repository")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	for _, ref := range []string{r.NodeImage, r.FrideImage} {
-		if err := d.verify(ctx, ref, repo); err != nil {
-			return refuse(err)
+	for _, i := range images {
+		if err := d.verify(ctx, i.ref, repo); err != nil {
+			return err
 		}
 	}
-	fmt.Fprintf(stdout, "VERSION=%s\nNODE_IMAGE=%s\nFRIDE_IMAGE=%s\n", r.Version, r.NodeImage, r.FrideImage)
-	return 0
+	return nil
 }
 
 // boxResult records how the taken update ended.

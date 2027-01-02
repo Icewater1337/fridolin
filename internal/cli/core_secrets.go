@@ -94,11 +94,16 @@ func coreSecrets(args []string, env coreEnv, d hostDeps) int {
 	if inContainer(env, "secrets") {
 		return 1
 	}
+	return hostSecrets("fridolin core secrets", args, env, d)
+}
+
+// hostSecrets is coreSecrets on d's store, for the command called cmd.
+func hostSecrets(cmd string, args []string, env coreEnv, d hostDeps) int {
 	sub := "list"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub, args = args[0], args[1:]
 	}
-	fs := flag.NewFlagSet("core secrets "+sub, flag.ContinueOnError)
+	fs := flag.NewFlagSet(strings.TrimPrefix(cmd, "fridolin ")+" "+sub, flag.ContinueOnError)
 	fs.SetOutput(env.stderr)
 	replace := fs.Bool("replace", false, "replace a secret that is already stored")
 	pos, err := parseInterspersed(fs, args)
@@ -121,25 +126,25 @@ func coreSecrets(args []string, env coreEnv, d hostDeps) int {
 			}
 			fmt.Fprintf(env.stdout, "  %-8s %-34s %s\n", state, s.secret, s.env)
 		}
-		fmt.Fprintln(env.stdout, "Store one with: fridolin core secrets set NAME (the value is typed without echo)")
+		fmt.Fprintln(env.stdout, "Store one with: "+cmd+" set NAME (the value is typed without echo)")
 		return 0
 	case sub == "set" && len(pos) == 1:
 	default:
-		fmt.Fprintln(env.stderr, "usage: fridolin core secrets [list] | fridolin core secrets set NAME [--replace]")
+		fmt.Fprintln(env.stderr, "usage: "+cmd+" [list] | "+cmd+" set NAME [--replace]")
 		return 2
 	}
 	name, err := secretFullName(pos[0])
 	if err != nil {
-		fmt.Fprintf(env.stderr, "fridolin core secrets set: %v\n", err)
+		fmt.Fprintf(env.stderr, cmd+" set: %v\n", err)
 		return 2
 	}
 	have, err := d.secrets.Has(name)
 	if err != nil {
-		fmt.Fprintf(env.stderr, "fridolin core secrets set: %v\n", err)
+		fmt.Fprintf(env.stderr, cmd+" set: %v\n", err)
 		return 1
 	}
 	if have && !*replace {
-		fmt.Fprintf(env.stderr, "fridolin core secrets set: %s is already stored in %s; pass --replace to replace it\n", name, d.place())
+		fmt.Fprintf(env.stderr, cmd+" set: %s is already stored in %s; pass --replace to replace it\n", name, d.place())
 		return 1
 	}
 	var value string
@@ -153,21 +158,21 @@ func coreSecrets(args []string, env coreEnv, d hostDeps) int {
 	value = strings.TrimSpace(value)
 	switch {
 	case err != nil:
-		fmt.Fprintf(env.stderr, "fridolin core secrets set: reading the value: %v\n", err)
+		fmt.Fprintf(env.stderr, cmd+" set: reading the value: %v\n", err)
 		return 1
 	case value == "":
-		fmt.Fprintln(env.stderr, "fridolin core secrets set: the value is empty; nothing was stored")
+		fmt.Fprintln(env.stderr, cmd+" set: the value is empty; nothing was stored")
 		return 1
 	case strings.ContainsAny(value, " \t\r\n"):
-		fmt.Fprintln(env.stderr, "fridolin core secrets set: the value has spaces or line breaks; paste the one line from the password manager")
+		fmt.Fprintln(env.stderr, cmd+" set: the value has spaces or line breaks; paste the one line from the password manager")
 		return 1
 	}
 	if msg := checkSecretValue(name, value); msg != "" {
-		fmt.Fprintf(env.stderr, "fridolin core secrets set: %s; nothing was stored\n", msg)
+		fmt.Fprintf(env.stderr, cmd+" set: %s; nothing was stored\n", msg)
 		return 1
 	}
 	if err := d.secrets.Set(name, value); err != nil {
-		fmt.Fprintf(env.stderr, "fridolin core secrets set: %v\n", err)
+		fmt.Fprintf(env.stderr, cmd+" set: %v\n", err)
 		return 1
 	}
 	fmt.Fprintf(env.stdout, "Stored %s in %s.\n", name, d.place())

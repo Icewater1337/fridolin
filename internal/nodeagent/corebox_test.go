@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -629,5 +630,44 @@ func TestBoxCoreImportFilesPartial(t *testing.T) {
 	stored, _, err := b.ImportFiles(context.Background(), "~/.credentials", map[string][]byte{"a.json": []byte("{}")})
 	if err == nil || !slices.Equal(stored, []string{"a.json"}) {
 		t.Fatalf("stored %q, err %v", stored, err)
+	}
+}
+
+// A whole machine keeps its core on the port its config names, and only
+// on the loopback: what a config brought from elsewhere says otherwise
+// does not count.
+func TestBoxCoreListensWhereItsConfigSays(t *testing.T) {
+	b, _ := testBoxCore(t, &spawner{})
+	if got := b.listens(); got != "127.0.0.1:8765" {
+		t.Errorf("without a config: %q", got)
+	}
+	if err := os.MkdirAll(b.DataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for listen, want := range map[string]string{
+		"": "127.0.0.1:8765", "127.0.0.1:18765": "127.0.0.1:18765", "[::1]:9000": "[::1]:9000",
+		"0.0.0.0:8765": "127.0.0.1:8765", "192.0.2.7:80": "127.0.0.1:8765", ":8765": "127.0.0.1:8765", "off": "127.0.0.1:8765",
+	} {
+		data, _ := json.Marshal(map[string]string{"http_listen": listen})
+		if err := os.WriteFile(filepath.Join(b.DataDir, "config.json"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.listens(); got != want {
+			t.Errorf("http_listen %q: %q, want %q", listen, got, want)
+		}
+	}
+}
+
+// Only a box that is a whole machine names its system to the core.
+func TestBoxSystem(t *testing.T) {
+	for _, tc := range []struct {
+		box     *BoxConfig
+		machine bool
+		system  string
+	}{{nil, false, ""}, {&BoxConfig{Hostname: "b"}, false, ""}, {&BoxConfig{Hostname: "b", System: "fridolin-os"}, true, "fridolin-os"}} {
+		a := &Agent{Config: Config{Box: tc.box}}
+		if tc.box.Machine() != tc.machine || a.boxSystem() != tc.system {
+			t.Errorf("%+v: machine %v, system %q", tc.box, tc.box.Machine(), a.boxSystem())
+		}
 	}
 }

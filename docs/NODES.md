@@ -1150,6 +1150,43 @@ over its own network instead of the tailnet: for trying a box against a
 dev-mode core on the same machine (`--core host.docker.internal:PORT`,
 with `nodes.listen` on that port), never for a real one.
 
+### A machine with fridolin-os
+
+fridolin-os is a system of its own, with a kernel written for it, that
+runs fridolin without Docker.
+A machine with it joins as a box (`node join --box --box-system
+fridolin-os`, which its `fridolin-join` does): the agent reaches the core
+over its own tailnet device and runs the core as its child, as in any
+box. `box.system` in `node.json` says that there is no container around
+the box, and changes three things:
+
+- **No ports are published.** A container's own address is only its
+  host's, a machine's is the local network's. So the agent forwards
+  nothing: the dashboard stays on the machine's loopback, and the tailnet
+  is the way in.
+- **The host secrets are set on the node**, since there is no host around
+  it: `fridolin node secrets set NAME` keeps any of the core's host
+  secrets in the node's sealed store, by the names `fridolin core secrets`
+  has elsewhere.
+- **The data dir may be anywhere** (`FRIDOLIN_HOME`; there
+  `/data/fridolin`). The import carries over what the config names below
+  the old data dir, such as the brain folders in `/data/brains-folders`.
+
+A core that was started on such a machine before it had a node gets one
+with `fridolin node core-host adopt`: after the join, the node runs that
+core from its next start on. `fridolin node core-host export` then makes
+the export that a first move needs.
+
+An update asked for on the Nodes page works as for any box ("Box
+updates"): that system's own updater takes the request with `fridolin box
+pending`, puts the image's `/opt/fridolin` and `/usr/local` in place, and
+goes back to the version before when the node does not connect again. Its
+owner can also ask for a version on the machine itself; the updater then
+checks the image with `fridolin box verify IMAGE@sha256:...`: the same
+registry and build provenance, no request from the core.
+
+Nothing of this applies to a box in a container or to a native node.
+
 ### The FrIDE image
 
 `ghcr.io/OWNER/fridolin-fride` ([container/fride/Dockerfile](../container/fride/Dockerfile))
@@ -3190,6 +3227,8 @@ fridolin node core-host show                 # on or off, the device id, key and
 fridolin node core-host off | on
 fridolin node core-host trust ID --key KEY [--name NAME]    # optional: pin a target
 fridolin node core-host untrust ID
+fridolin node core-host adopt                # fridolin-os only: run the core this machine already has
+fridolin node core-host export               # fridolin-os only: fridolin core export of that core
 ```
 
 **Whose key the secrets go to.** A source encrypts its secrets only to

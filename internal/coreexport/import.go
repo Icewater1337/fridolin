@@ -368,11 +368,16 @@ func ActivateWith(staged, target string, opts ActivateOptions) error {
 // FixDataDir points the data_dir of the imported config.json in dataDir at
 // dataDir itself, when it names another folder: an export from a native
 // install (~/.fridolin) imported into the container (/data) would
-// otherwise start on a folder that is not the volume. Other keys keep
-// their values; db_path, media_dir and brain_dirs that point outside
-// dataDir are returned as warnings, since only the person knows where
-// those went; a brain folder that is there (bound into the container at
-// its own path) is not, with home the folder a leading ~/ means.
+// otherwise start on a folder that is not the volume. What db_path,
+// media_dir, brain_dirs and sandbox.allow_paths name below the old data
+// dir came along with it, so they follow: a brain folder in the
+// container's /data/brains-folders is below the data dir of a machine
+// that keeps it elsewhere (fridolin-os: /data/fridolin), and back. Other
+// keys keep their values; db_path, media_dir and brain_dirs that point
+// outside dataDir are returned as warnings, since only the person knows
+// where those went; a brain folder that is there (bound into the
+// container at its own path) is not, with home the folder a leading ~/
+// means.
 func FixDataDir(dataDir, home string) (warnings []string, err error) {
 	path := filepath.Join(dataDir, "config.json")
 	data, err := os.ReadFile(path)
@@ -388,6 +393,11 @@ func FixDataDir(dataDir, home string) (warnings []string, err error) {
 	}
 	var old string
 	_ = json.Unmarshal(cfg["data_dir"], &old)
+	if old != dataDir && filepath.IsAbs(old) {
+		if err := followDataDir(cfg, old, dataDir); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
 	for _, k := range []string{"db_path", "media_dir"} {
 		var v string
 		if json.Unmarshal(cfg[k], &v) == nil && v != "" && !within(dataDir, v) {
@@ -440,6 +450,77 @@ func FixDataDir(dataDir, home string) (warnings []string, err error) {
 		return nil, err
 	}
 	return append(warnings, fmt.Sprintf("data_dir in config.json was %q; it is now %q", old, dataDir)), nil
+}
+
+// followDataDir points what cfg names below the data dir old at the same
+// place below dataDir: db_path, media_dir, brain_dirs (a path, or an
+// object with one) and sandbox.allow_paths.
+func followDataDir(cfg map[string]json.RawMessage, old, dataDir string) error {
+	follow := func(raw json.RawMessage) (json.RawMessage, error) {
+		var p string
+		if json.Unmarshal(raw, &p) != nil || !filepath.IsAbs(p) || !within(old, p) {
+			return raw, nil
+		}
+		rel, err := filepath.Rel(old, p)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(filepath.Join(dataDir, rel))
+	}
+	each := func(raw json.RawMessage, one func(json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+		var list []json.RawMessage
+		if json.Unmarshal(raw, &list) != nil || len(list) == 0 {
+			return raw, nil
+		}
+		for i := range list {
+			v, err := one(list[i])
+			if err != nil {
+				return nil, err
+			}
+			list[i] = v
+		}
+		return json.Marshal(list)
+	}
+	in := func(obj map[string]json.RawMessage, key string, f func(json.RawMessage) (json.RawMessage, error)) error {
+		raw, ok := obj[key]
+		if !ok {
+			return nil
+		}
+		v, err := f(raw)
+		if err == nil {
+			obj[key] = v
+		}
+		return err
+	}
+	for _, k := range []string{"db_path", "media_dir"} {
+		if err := in(cfg, k, follow); err != nil {
+			return err
+		}
+	}
+	if err := in(cfg, "brain_dirs", func(raw json.RawMessage) (json.RawMessage, error) {
+		return each(raw, func(e json.RawMessage) (json.RawMessage, error) {
+			var ref map[string]json.RawMessage
+			if json.Unmarshal(e, &ref) != nil || ref == nil {
+				return follow(e)
+			}
+			if err := in(ref, "path", follow); err != nil {
+				return nil, err
+			}
+			return json.Marshal(ref)
+		})
+	}); err != nil {
+		return err
+	}
+	return in(cfg, "sandbox", func(raw json.RawMessage) (json.RawMessage, error) {
+		var box map[string]json.RawMessage
+		if json.Unmarshal(raw, &box) != nil || box == nil {
+			return raw, nil
+		}
+		if err := in(box, "allow_paths", func(l json.RawMessage) (json.RawMessage, error) { return each(l, follow) }); err != nil {
+			return nil, err
+		}
+		return json.Marshal(box)
+	})
 }
 
 // openInner opens the seal layer under age when the archive has one

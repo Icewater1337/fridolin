@@ -231,3 +231,58 @@ func TestFixDataDirBrainObjects(t *testing.T) {
 		t.Errorf("warnings %q", warnings)
 	}
 }
+
+// TestFixDataDirFollows: what lay below the data dir of the machine the
+// export comes from is below this one's, in both directions, and what
+// lay elsewhere keeps its path.
+func TestFixDataDirFollows(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "config.json", `{"data_dir": "/data", "db_path": "/data/bridge.db", "media_dir": "/database/media",
+		"brain_dirs": [{"path": "/data/brains-folders/main", "approved": {"id": "main"}, "moved_from": "~/main"}, "/data/brains-folders/b", "~/c"],
+		"sandbox": {"allow_paths": ["/data/shared", "/opt/tools"], "mode": "on"}}`, 0o600)
+	warnings, err := FixDataDir(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		DataDir string            `json:"data_dir"`
+		DB      string            `json:"db_path"`
+		Media   string            `json:"media_dir"`
+		Brains  []json.RawMessage `json:"brain_dirs"`
+		Sandbox struct {
+			Allow []string `json:"allow_paths"`
+			Mode  string   `json:"mode"`
+		} `json:"sandbox"`
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.DataDir != dir || got.DB != filepath.Join(dir, "bridge.db") || got.Media != "/database/media" {
+		t.Errorf("data_dir %q, db_path %q, media_dir %q", got.DataDir, got.DB, got.Media)
+	}
+	var ref struct {
+		Path      string         `json:"path"`
+		Approved  map[string]any `json:"approved"`
+		MovedFrom string         `json:"moved_from"`
+	}
+	if err := json.Unmarshal(got.Brains[0], &ref); err != nil {
+		t.Fatal(err)
+	}
+	if ref.Path != filepath.Join(dir, "brains-folders", "main") || ref.Approved["id"] != "main" || ref.MovedFrom != "~/main" {
+		t.Errorf("the first brain: %s", got.Brains[0])
+	}
+	if want, _ := json.Marshal(filepath.Join(dir, "brains-folders", "b")); string(got.Brains[1]) != string(want) || string(got.Brains[2]) != `"~/c"` {
+		t.Errorf("the other brains: %s, %s", got.Brains[1], got.Brains[2])
+	}
+	if got.Sandbox.Allow[0] != filepath.Join(dir, "shared") || got.Sandbox.Allow[1] != "/opt/tools" || got.Sandbox.Mode != "on" {
+		t.Errorf("sandbox: %+v", got.Sandbox)
+	}
+	if w := strings.Join(warnings, "\n"); strings.Contains(w, "db_path") || strings.Contains(w, "brains-folders") || !strings.Contains(w, "media_dir") {
+		t.Errorf("warnings %q", warnings)
+	}
+}

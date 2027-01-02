@@ -84,6 +84,11 @@ func saveCoreRole(dir, role string) error {
 	return fsx.WriteFileAtomic(filepath.Join(dir, CoreRoleFile), append(data, '\n'), 0o600, false)
 }
 
+// AdoptCore makes the box whose state dir is dir the core from its next
+// start on: for a machine whose own core ran without a node until now
+// (fridolin node core-host adopt). A move sets the role by itself.
+func AdoptCore(dir string) error { return saveCoreRole(dir, RoleCore) }
+
 // BoxSecretStore is a box's store of host secrets: sealed files in the
 // node's volume, under a key derived from its device key.
 func BoxSecretStore(dir string, key []byte) hostsecrets.Store {
@@ -113,7 +118,8 @@ type BoxCore struct {
 	// Environ is the container's environment, which the core and the
 	// commands get with the data dir and the host secrets added.
 	Environ []string
-	// ReadyURL is the core's /ready; http://127.0.0.1:8765/ready when "".
+	// ReadyURL is the core's /ready; when "", that of the address its
+	// config listens on (http_listen), http://127.0.0.1:8765/ready without.
 	ReadyURL string
 	// Fride is FrIDE's service on the box network, host:port ("" for a
 	// box without FrIDE): its address never reaches the published ports.
@@ -268,6 +274,13 @@ func (b *BoxCore) Export(ctx context.Context, move string) (nodeproto.CoreExport
 	return info, decodeLast(out, &info)
 }
 
+// ExportNow exports the core of this box outside a move, as fridolin core
+// export does elsewhere, and returns what that said. The core may run.
+func (b *BoxCore) ExportNow(ctx context.Context) (string, error) {
+	out, err := b.run(ctx, time.Hour, b.DataDir, nil, "core", "export")
+	return strings.TrimSpace(string(out)), err
+}
+
 // Import imports the latest export into the box's data volume, moving
 // what is there aside (core import --force), while no core runs.
 func (b *BoxCore) Import(ctx context.Context) error {
@@ -291,12 +304,27 @@ func (b *BoxCore) Release(ctx context.Context) error {
 func (b *BoxCore) Ready(ctx context.Context) (bool, string) {
 	url := b.ReadyURL
 	if url == "" {
-		url = "http://127.0.0.1:8765/ready"
+		url = "http://" + b.listens() + "/ready"
 	}
 	if !b.Running() {
 		return false, "the core does not run in this box"
 	}
 	return ReadyAt(ctx, http.DefaultClient, url)
+}
+
+// listens is the loopback address the core listens on: its config's
+// http_listen, which a move brings along, and 127.0.0.1:8765 when the
+// config says none or another machine's.
+func (b *BoxCore) listens() string {
+	var c struct {
+		HTTPListen string `json:"http_listen"`
+	}
+	if data, err := os.ReadFile(filepath.Join(b.DataDir, "config.json")); err == nil && json.Unmarshal(data, &c) == nil {
+		if host, port, err := net.SplitHostPort(c.HTTPListen); err == nil && port != "" && net.ParseIP(host).IsLoopback() {
+			return c.HTTPListen
+		}
+	}
+	return "127.0.0.1:8765"
 }
 
 // Rehearse imports the latest export into a scratch data dir in the
@@ -693,8 +721,11 @@ func (a *Agent) boxSetup(ctx context.Context) ([]nodeproto.CoreCheckItem, bool, 
 		return []nodeproto.CoreCheckItem{{ID: "box-core", Title: "The core's settings", Status: "fail", Required: true,
 			Detail: "this box was made without box-core.yaml (its data volume, ports and the sandbox's security profile): box.sh --update (box.ps1 -Update) on it writes them"}}, false, ""
 	}
-	items := []nodeproto.CoreCheckItem{{ID: "box-core", Title: "The core's settings", Status: "ok", Required: true,
-		Detail: "box-core.yaml: the data volume, the dashboard and site ports, the sandbox's security profile"}}
+	detail := "box-core.yaml: the data volume, the dashboard and site ports, the sandbox's security profile"
+	if a.Config.Box.Machine() {
+		detail = "the data folder " + bc.DataDir + " of this machine"
+	}
+	items := []nodeproto.CoreCheckItem{{ID: "box-core", Title: "The core's settings", Status: "ok", Required: true, Detail: detail}}
 	probe := bc.Probe
 	if probe == nil {
 		probe = BwrapProbe

@@ -29,6 +29,11 @@ Usage:
                                      pin node ID's device key, as fridolin node
                                      core-host show prints it there (optional)
   fridolin node core-host untrust ID remove that pin
+  fridolin node core-host adopt      on a machine with a system of its own
+                                     (fridolin-os), whose core ran without a
+                                     node: this node runs that core from now on
+  fridolin node core-host export     on such a machine: fridolin core export of
+                                     the core it runs; a first move needs one
 
 Every node is a core host unless core-host is off there: the owner's vote
 on the first !movecore to it, in WhatsApp, is what lets it hold the secrets,

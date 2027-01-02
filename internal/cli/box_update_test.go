@@ -236,6 +236,33 @@ func TestBoxPendingUnreadableRequest(t *testing.T) {
 	}
 }
 
+// box verify is for a machine whose owner asks for a version: the same
+// checks, no request and nothing recorded.
+func TestBoxVerify(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		fail error
+		code int
+		want string
+	}{
+		"holds":            {[]string{testNodeImage}, nil, 0, ""},
+		"no provenance":    {[]string{testNodeImage}, errors.New("nobody built it"), 1, "nobody built it"},
+		"FrIDE's image":    {[]string{testFrideImage}, nil, 1, "is not ghcr.io/owner/fridolin-core"},
+		"by its tag":       {[]string{"ghcr.io/owner/fridolin-core:main"}, nil, 1, "is not ghcr.io/owner/fridolin-core"},
+		"another registry": {[]string{strings.Replace(testNodeImage, "owner", "other", 1)}, nil, 1, "is not ghcr.io/owner/fridolin-core"},
+		"no image":         {nil, nil, 2, "takes one image"},
+	} {
+		var verified []string
+		var out, errb bytes.Buffer
+		if code := runBox(append([]string{"verify"}, tc.args...), &out, &errb, testBoxDeps(&verified, tc.fail)); code != tc.code || !strings.Contains(errb.String(), tc.want) || out.Len() != 0 {
+			t.Errorf("%s: exit %d, printed %q and %q", name, code, out.String(), errb.String())
+		}
+		if checked := len(verified) == 1; checked != (tc.code == 0 || tc.fail != nil) {
+			t.Errorf("%s: provenance checked for %v", name, verified)
+		}
+	}
+}
+
 func TestBoxUpdaterScripts(t *testing.T) {
 	for _, kind := range []string{"sh", "ps1"} {
 		var out, errb bytes.Buffer
