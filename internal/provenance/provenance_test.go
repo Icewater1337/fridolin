@@ -145,3 +145,55 @@ func TestVerifyTakesTheAttestationsSpelling(t *testing.T) {
 		t.Fatal("a bundle without a repository named one")
 	}
 }
+
+// GitHub's API answers few anonymous questions an hour. The bundles lie
+// beside the image in the registry too, and gh judges them the same.
+func TestVerifyTakesTheRegistrysBundles(t *testing.T) {
+	const inner, blob = "sha256:1111111111111111111111111111111111111111111111111111111111111111", "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	status, index := http.StatusForbidden, `{"manifests":[{"digest":"`+inner+`","artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"},{"digest":"`+blob+`","artifactType":"application/spdx+json"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/fridolin/attestations/" + digest:
+			http.Error(w, "rate limit", status)
+			return
+		case "/token":
+			_, _ = w.Write([]byte(`{"token":"anybody"}`))
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer anybody" {
+			http.Error(w, "no token", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/v2/owner/fridolin-core/manifests/" + strings.Replace(digest, ":", "-", 1):
+			_, _ = w.Write([]byte(index))
+		case "/v2/owner/fridolin-core/manifests/" + inner:
+			_, _ = w.Write([]byte(`{"layers":[{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","digest":"` + blob + `"}]}`))
+		case "/v2/owner/fridolin-core/blobs/" + blob:
+			_, _ = w.Write([]byte(`{"from": "the registry"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	bundles := ""
+	v := Verifier{API: srv.URL, HTTP: srv.Client(), Registry: Registry{Base: srv.URL, HTTP: srv.Client()}, TempDir: t.TempDir(), Run: func(_ context.Context, a ...string) ([]byte, error) {
+		data, _ := os.ReadFile(a[slices.Index(a, "--bundle")+1])
+		bundles = string(data)
+		return nil, nil
+	}}
+	img := "ghcr.io/owner/fridolin-core@" + digest
+	if err := v.Verify(context.Background(), img, "owner/fridolin"); err != nil || bundles != "{\"from\":\"the registry\"}\n" {
+		t.Fatalf("bundles %q, %v", bundles, err)
+	}
+	// GitHub's word that there are none stays the last one.
+	status = http.StatusNotFound
+	if err := v.Verify(context.Background(), img, "owner/fridolin"); err == nil || !strings.Contains(err.Error(), "no attestations") {
+		t.Fatalf("an image without attestations: %v", err)
+	}
+	// Neither place has them: both are named.
+	status, index = http.StatusForbidden, `{"manifests":[]}`
+	if err := v.Verify(context.Background(), img, "owner/fridolin"); err == nil || !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "beside") {
+		t.Fatalf("no bundles anywhere: %v", err)
+	}
+}

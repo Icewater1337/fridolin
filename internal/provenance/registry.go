@@ -46,40 +46,17 @@ func (r Registry) Digest(ctx context.Context, repo, tag string) (string, error) 
 	if !tagRE.MatchString(tag) {
 		return "", fmt.Errorf("registry: %q is not a tag", tag)
 	}
-	base := strings.TrimRight(r.Base, "/")
-	if base == "" {
-		base = "https://ghcr.io"
-	}
-	client := r.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
-	// An anonymous token for pulling, as GHCR hands one to everybody for
-	// a public package.
-	tokURL := base + "/token?service=ghcr.io&scope=" + url.QueryEscape("repository:"+m[1]+":pull")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tokURL, nil)
+	token, err := r.pullToken(ctx, m[1])
 	if err != nil {
 		return "", err
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("registry: %w", err)
-	}
-	var tok struct {
-		Token string `json:"token"`
-	}
-	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tok)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || err != nil || tok.Token == "" {
-		return "", fmt.Errorf("registry: no pull token for %s (%s): is the package public?", repo, resp.Status)
-	}
-	req, err = http.NewRequestWithContext(ctx, http.MethodHead, base+"/v2/"+m[1]+"/manifests/"+tag, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, r.base()+"/v2/"+m[1]+"/manifests/"+tag, nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+tok.Token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", manifestTypes)
-	resp, err = client.Do(req)
+	resp, err := r.client().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("registry: %w", err)
 	}
@@ -97,3 +74,124 @@ func (r Registry) Digest(ctx context.Context, repo, tag string) (string, error) 
 	}
 	return repo + "@" + d, nil
 }
+
+func (r Registry) base() string {
+	if b := strings.TrimRight(r.Base, "/"); b != "" {
+		return b
+	}
+	return "https://ghcr.io"
+}
+
+func (r Registry) client() *http.Client {
+	if r.HTTP != nil {
+		return r.HTTP
+	}
+	return &http.Client{Timeout: 30 * time.Second}
+}
+
+// pullToken is an anonymous token for pulling name (owner/image), as GHCR
+// hands one to everybody for a public package.
+func (r Registry) pullToken(ctx context.Context, name string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.base()+"/token?service=ghcr.io&scope="+url.QueryEscape("repository:"+name+":pull"), nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := r.client().Do(req)
+	if err != nil {
+		return "", fmt.Errorf("registry: %w", err)
+	}
+	defer resp.Body.Close()
+	var tok struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tok); resp.StatusCode != http.StatusOK || err != nil || tok.Token == "" {
+		return "", fmt.Errorf("registry: no pull token for ghcr.io/%s (%s): is the package public?", name, resp.Status)
+	}
+	return tok.Token, nil
+}
+
+// Bundles are the Sigstore bundles that lie beside image, named by its
+// digest, in the registry: image.yml puts each attestation there too
+// (push-to-registry). The index of what refers to a digest is the tag
+// sha256-<digest>, since GHCR has no referrers API.
+func (r Registry) Bundles(ctx context.Context, image string) ([]string, error) {
+	repo, digest, _ := strings.Cut(image, "@")
+	m := repoPathRE.FindStringSubmatch(repo)
+	if m == nil || !sha256RE.MatchString(digest) {
+		return nil, fmt.Errorf("registry: %q is not a ghcr.io image named by its digest", image)
+	}
+	token, err := r.pullToken(ctx, m[1])
+	if err != nil {
+		return nil, err
+	}
+	get := func(what, accept string, into any) ([]byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.base()+"/v2/"+m[1]+what, nil)
+		if err != nil {
+			return nil, err
+		}
+		// GHCR sends blobs from another host, where http leaves this out.
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", accept)
+		resp, err := r.client().Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("registry: %w", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("registry: %s%s: %s", repo, what, resp.Status)
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxBundle+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > maxBundle {
+			return nil, errors.New("registry: an answer too large for an attestation")
+		}
+		if err := json.Unmarshal(data, into); err != nil {
+			return nil, fmt.Errorf("registry: %s%s does not read: %w", repo, what, err)
+		}
+		return data, nil
+	}
+	var index struct {
+		Manifests []struct {
+			Digest       string `json:"digest"`
+			ArtifactType string `json:"artifactType"`
+		} `json:"manifests"`
+	}
+	if _, err := get("/manifests/"+strings.Replace(digest, ":", "-", 1), manifestTypes, &index); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, a := range index.Manifests {
+		if !strings.HasPrefix(a.ArtifactType, bundleType) || !sha256RE.MatchString(a.Digest) || len(out) == maxBundles {
+			continue
+		}
+		var manifest struct {
+			Layers []struct {
+				MediaType string `json:"mediaType"`
+				Digest    string `json:"digest"`
+			} `json:"layers"`
+		}
+		if _, err := get("/manifests/"+a.Digest, manifestTypes, &manifest); err != nil {
+			return nil, err
+		}
+		if len(manifest.Layers) != 1 || !strings.HasPrefix(manifest.Layers[0].MediaType, bundleType) || !sha256RE.MatchString(manifest.Layers[0].Digest) {
+			continue
+		}
+		var bundle json.RawMessage
+		data, err := get("/blobs/"+manifest.Layers[0].Digest, "*/*", &bundle)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, compact(data))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("registry: no attestations beside %s", image)
+	}
+	return out, nil
+}
+
+const (
+	bundleType = "application/vnd.dev.sigstore.bundle"
+	maxBundles = 30 // as many as GitHub's API names at once
+)

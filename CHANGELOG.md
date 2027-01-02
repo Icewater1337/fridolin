@@ -353,6 +353,12 @@ for compatibility.
 
 ### Fixed
 
+- **Checking who built an image works when GitHub's API does not answer.**
+  The API takes 60 anonymous questions an hour from one address, for
+  everybody behind it; then a box refused its update with "403 Forbidden".
+  The attestations lie beside the image on GHCR too, and are taken from
+  there then. `gh` checks them as before.
+
 - **A core moved to a machine with another data dir finds its brains.**
   The import put a brain folder from the container's volume in place, but
   config.json still named it below the old data dir, so the brain could
