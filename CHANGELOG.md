@@ -10,6 +10,14 @@ for compatibility.
 
 ### Added
 
+- **A machine with fridolin-os can be a node and take the core.** It joins
+  as a box without a container (`fridolin node join --box --box-system
+  fridolin-os`, which that system does for you), publishes no ports, and
+  keeps the core's host secrets itself (`fridolin node secrets`). A core
+  that was started there first gets its node with `fridolin node core-host
+  adopt`. Nothing changes for other nodes and boxes. See docs/NODES.md, "A
+  machine with fridolin-os".
+
 - **Always listening in the Android app: say "Hey Frido".** With uploads
   through your site, the app's NotePin tab has an **Always listening**
   switch. While it is on, the phone listens for the wake word, offline
@@ -343,6 +351,11 @@ for compatibility.
   keeps working ([docs/PLAUD.md](docs/PLAUD.md#voice-mode)).
 
 ### Fixed
+
+- **A core moved to a machine with another data dir finds its brains.**
+  The import put a brain folder from the container's volume in place, but
+  config.json still named it below the old data dir, so the brain could
+  not run.
 
 - **Your answer to a FrIDE question reaches the brain, so what only the
   core can do gets done.** An answer in the app's Questions tab went

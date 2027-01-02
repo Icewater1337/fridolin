@@ -481,7 +481,9 @@ never replaces a data dir a bridge runs on. A data dir with data in it is
 refused unless `--force`, which first moves what is there to
 `core/replaced-<time>/`; nothing is deleted. A `data_dir` in the imported
 config that names another folder (a native `~/.fridolin`) is set to the
-volume, and `db_path`, `media_dir` or `brain_dirs` outside it are named.
+volume. What `db_path`, `media_dir`, `brain_dirs` and
+`sandbox.allow_paths` name below the old data dir came along, so they
+follow it; `db_path`, `media_dir` or `brain_dirs` outside it are named.
 
 The device id (`core/device-id`, 128 random bits) is not exported: each
 data dir has its own, which is what the lease tells apart.
