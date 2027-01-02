@@ -107,7 +107,7 @@ func (i *frideInstances) configured() map[string]config.FrideInstanceConfig {
 
 // touch records work or news on instance now.
 func (i *frideInstances) touch(name string) {
-	if name == "" {
+	if _, bucket := nodeproto.FrideBucketOf(name); bucket || name == "" {
 		return
 	}
 	i.st.Lock()
@@ -237,7 +237,7 @@ func (i *frideInstances) openThreads(ctx context.Context) (map[string][]store.Fr
 	}
 	out := map[string][]store.FrideThread{}
 	for _, t := range all {
-		if t.Instance != "" && t.State != store.FrideClosed {
+		if t.Instance != "" && threadBucket(t) == "" && t.State != store.FrideClosed {
 			out[t.Instance] = append(out[t.Instance], t)
 		}
 	}

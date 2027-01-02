@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/url"
 	"strings"
-	"unicode/utf8"
 )
 
 // FrideCap is FrIDE, the coding IDE, running on the
@@ -23,6 +22,9 @@ type FrideCap struct {
 	// NotLoggedIn says FrIDE's Claude was not logged in when a thread last
 	// failed there: work goes to another FrIDE while one can take it.
 	NotLoggedIn bool `json:"not_logged_in,omitempty"`
+	// Buckets are those its owner opened to the companion
+	// (fride_bucket.go).
+	Buckets []FrideBucket `json:"buckets,omitempty"`
 }
 
 // FrideNotLoggedIn reports whether FrIDE's failure text says its Claude is
@@ -49,12 +51,15 @@ func (f *FrideCap) Check() error {
 	if err := CheckLoopbackURL(f.URL); err != nil {
 		return fmt.Errorf("fride: %w", err)
 	}
-	if len(f.Repos) > maxFrideRepos {
-		return fmt.Errorf("fride: at most %d repositories", maxFrideRepos)
+	if err := checkFrideRepos(f.Repos); err != nil {
+		return fmt.Errorf("fride: %w", err)
 	}
-	for _, r := range f.Repos {
-		if r == "" || len(r) > maxFrideRepoLen || !utf8.ValidString(r) || strings.ContainsAny(r, "\x00\r\n") {
-			return fmt.Errorf("fride: repository name %q", r)
+	if len(f.Buckets) > maxFrideBuckets {
+		return fmt.Errorf("fride: at most %d buckets", maxFrideBuckets)
+	}
+	for _, b := range f.Buckets {
+		if err := b.check(); err != nil {
+			return fmt.Errorf("fride: %w", err)
 		}
 	}
 	return nil
@@ -322,8 +327,11 @@ const (
 // FrideEvent is thread news from FrIDE's webhook, verified by the node.
 type FrideEvent struct {
 	// Instance is the FrIDE instance the news is from, "" for the node's
-	// own FrIDE.
-	Instance      string `json:"instance,omitempty"`
+	// own FrIDE, "@work" for its bucket work.
+	Instance string `json:"instance,omitempty"`
+	// Bucket is how FrIDE itself names the bucket; the node turns it into
+	// Instance.
+	Bucket        string `json:"bucket,omitempty"`
 	Event         string `json:"event"`
 	ThreadID      int    `json:"thread_id"`
 	TaskID        string `json:"task_id"`

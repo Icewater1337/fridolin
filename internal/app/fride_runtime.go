@@ -75,6 +75,10 @@ type frideRuntime struct {
 	// to run on the node its work is on (stranded).
 	stuckMu sync.Mutex
 	stuck   map[string]time.Time
+
+	// bucketFailed is when each bucket (node/@bucket) last did not take
+	// work (placeInBucket); under mu.
+	bucketFailed map[string]time.Time
 }
 
 type frideStall struct {
@@ -91,7 +95,7 @@ func newFrideRuntime(b *App) *frideRuntime {
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &frideRuntime{b: b, born: time.Now(), ctx: ctx, cancel: cancel, news: make(chan frideNews, 256), kick: make(chan struct{}, 1),
 		locks: map[int64]*sync.Mutex{}, busy: map[int64]string{}, lastErr: map[int64]string{}, sent: map[string]time.Time{}, stalled: map[int64]frideStall{}, mergeErr: map[int64]string{},
-		stuck: map[string]time.Time{}}
+		stuck: map[string]time.Time{}, bucketFailed: map[string]time.Time{}}
 	f.inst = newFrideInstances(f)
 	return f
 }
@@ -260,10 +264,13 @@ func (f *frideRuntime) nodeName(id string) string {
 }
 
 // where is how the chat names the FrIDE of instance on node id: the
-// node's name, and the instance's after a slash.
+// node's name, and the instance's after a slash, or the bucket's.
 func (f *frideRuntime) where(id, instance string) string {
 	if instance == "" {
 		return f.nodeName(id)
+	}
+	if b, ok := nodeproto.FrideBucketOf(instance); ok {
+		return f.nodeName(id) + ", bucket " + b
 	}
 	return f.nodeName(id) + "/" + instance
 }
@@ -405,7 +412,11 @@ func (f *frideRuntime) relay(node string, ev nodeproto.FrideEvent) (fridePost, b
 	if kind == nodeproto.FrideFailed && nodeproto.FrideNotLoggedIn(ev.Text) && t.Instance != "" {
 		// An instance's work stays on it: the owner logs it in again.
 		unlock()
-		notice := outboundmsg.FrideNotLoggedInNotice(t.ID, f.where(node, t.Instance), "", frideInstanceLoginFix)
+		fix := frideInstanceLoginFix
+		if threadBucket(t) != "" {
+			fix = frideBucketLoginFix
+		}
+		notice := outboundmsg.FrideNotLoggedInNotice(t.ID, f.where(node, t.Instance), "", fix)
 		if quiet && f.lastErr[t.ID] == notice {
 			return fridePost{}, false
 		}
@@ -591,7 +602,7 @@ func (f *frideRuntime) frideNodesSkipping(want string, repos []string, skip stri
 		if !v.Online || fc == nil {
 			continue
 		}
-		if want != "" && v.ID != want && !strings.EqualFold(v.Name, want) && !slices.Contains(v.Tags, strings.ToLower(want)) {
+		if !wantedNode(v, want) {
 			continue
 		}
 		if len(fc.Repos) > 0 && slices.ContainsFunc(repos, func(r string) bool { return !slices.Contains(fc.Repos, r) }) {
@@ -912,6 +923,17 @@ func (f *frideRuntime) retryQueued() {
 			unlock()
 			continue
 		}
+		if threadBucket(t) != "" {
+			// FrIDE wakes it first, which the first time makes its machine.
+			ctx, cancel := context.WithTimeout(f.ctx, 20*time.Minute)
+			placed, _ := f.placeInBucket(ctx, &t, true)
+			cancel()
+			unlock()
+			if placed {
+				f.say(t, outboundmsg.FridePlacedNotice(t.ID, f.where(t.Node, t.Instance)))
+			}
+			continue
+		}
 		if t.Instance != "" {
 			// A start may make its sandbox and clone its repositories.
 			ctx, cancel := context.WithTimeout(f.ctx, 25*time.Minute)
@@ -937,10 +959,16 @@ func (f *frideRuntime) retryQueued() {
 
 // newWork records work the core brain hands to FrIDE for chat and tries to
 // place it at once: on instance when it names one (started first when it
-// does not run), else on a node's own FrIDE. A thread nothing can take
-// waits, and its chat is told.
+// does not run), in a bucket when that is what instance names ("@work"),
+// else on a node's own FrIDE. A thread nothing can take waits, and its chat
+// is told.
 func (f *frideRuntime) newWork(ctx context.Context, chat, brain, message string, repos []string, want, instance string) (store.FrideThread, bool, string, frideStarted, error) {
-	if instance != "" {
+	bucket, inBucket := nodeproto.FrideBucketOf(instance)
+	if inBucket {
+		if _, err := f.bucketHost(want, bucket); err != nil {
+			return store.FrideThread{}, false, "", frideStarted{}, err
+		}
+	} else if instance != "" {
 		if _, ok := f.inst.configured()[instance]; !ok {
 			return store.FrideThread{}, false, "", frideStarted{}, f.inst.errUnknown(instance)
 		}
@@ -965,13 +993,18 @@ func (f *frideRuntime) newWork(ctx context.Context, chat, brain, message string,
 	var placed bool
 	var why string
 	var s frideStarted
-	if instance != "" {
+	switch {
+	case inBucket:
+		placed, why = f.placeInBucket(ctx, &t, false)
+	case instance != "":
 		placed, why, s = f.placeOnInstance(ctx, &t, "core brain", false)
-	} else {
+	default:
 		placed, why = f.place(ctx, &t, "")
 	}
 	unlock()
 	switch {
+	case !placed && inBucket:
+		f.say(t, outboundmsg.FrideBucketQueuedNotice(t.ID, bucket, why))
 	case !placed && instance != "":
 		f.say(t, outboundmsg.FrideInstanceQueuedNotice(t.ID, instance, why))
 	case !placed:
@@ -996,6 +1029,12 @@ func (f *frideRuntime) thread(ctx context.Context, id int64) (store.FrideThread,
 func (f *frideRuntime) unreachableOn(id, instance string) string {
 	if instance == "" {
 		return f.unreachable(id)
+	}
+	if b, ok := nodeproto.FrideBucketOf(instance); ok {
+		if why := f.unreachable(id); why != "" {
+			return why
+		}
+		return f.bucketClosed(id, b)
 	}
 	n, err := f.b.nodes.Registry().Get(id)
 	switch {
@@ -1037,7 +1076,8 @@ func (f *frideRuntime) status(ctx context.Context, t store.FrideThread) map[stri
 	if t.Node != "" {
 		out["node"] = f.nodeName(t.Node)
 	}
-	for k, v := range map[string]string{"task": t.TaskID, "branch": t.Branch, "fride_status": t.FrideStatus, "archive": t.Archive, "wants_node": t.WantNode, "instance": t.Instance} {
+	instance, bucket := splitInstance(t.Instance)
+	for k, v := range map[string]string{"task": t.TaskID, "branch": t.Branch, "fride_status": t.FrideStatus, "archive": t.Archive, "wants_node": t.WantNode, "instance": instance, "bucket": bucket} {
 		if v != "" {
 			out[k] = v
 		}
@@ -1060,6 +1100,13 @@ func (f *frideRuntime) status(ctx context.Context, t store.FrideThread) map[stri
 		return out
 	}
 	st, err := f.b.nodes.FrideStatusOn(ctx, t.Node, t.Instance, t.FrideThread)
+	if bucketAsleep(err) {
+		out["live"] = "the bucket sleeps, so nothing works in it now; this is what it said last (a reply wakes it)"
+		if news, err := f.b.store.FrideNews(ctx, t.ID); err == nil && len(news) > 0 {
+			out["last_news"] = news[len(news)-1].Text
+		}
+		return out
+	}
 	if err != nil {
 		out["live"] = "not available: " + err.Error()
 		return out
@@ -1132,8 +1179,8 @@ func (f *frideRuntime) reply(ctx context.Context, id int64, text string) (string
 // when it stopped (forced, or its node restarted): what the start
 // answered counts, before the node's declaration says it runs.
 func (f *frideRuntime) reachable(ctx context.Context, t store.FrideThread) string {
-	if t.Instance == "" {
-		return f.unreachable(t.Node)
+	if t.Instance == "" || threadBucket(t) != "" {
+		return f.unreachableOn(t.Node, t.Instance)
 	}
 	s, err := f.inst.ensure(ctx, t.Instance, "", "core brain", fmt.Sprintf("FrIDE #%d", t.ID), false)
 	switch {
@@ -1255,6 +1302,9 @@ func (f *frideRuntime) move(ctx context.Context, id int64, want string) (string,
 	unlock()
 	if err != nil {
 		return "", err
+	}
+	if b := threadBucket(t); b != "" {
+		return "", fmt.Errorf("FrIDE #%d is work in the bucket %s, and stays there: a bucket's work does not move to another machine", id, b)
 	}
 	if t.State == store.FrideSent && t.Node != "" {
 		if _, stuck := f.stranded(t); stuck {
@@ -1430,8 +1480,9 @@ func (f *frideRuntime) isGone(ctx context.Context, t store.FrideThread) bool {
 
 // close closes thread id's task in FrIDE, archives its workspace into the
 // vault (workspaces/<task>.fride.tar.gz), which keeps it cold, and removes
-// the workspace from the node once the archive reads whole. Work still
-// waiting for a node is only dropped.
+// the workspace from the node once the archive reads whole. A bucket's work
+// is not archived here (bucketGone). Work still waiting for a node is only
+// dropped.
 func (f *frideRuntime) close(ctx context.Context, id int64) (string, error) {
 	release, err := f.claim(id, "it is being closed")
 	if err != nil {
@@ -1502,28 +1553,37 @@ func (f *frideRuntime) close(ctx context.Context, id int64) (string, error) {
 		_ = f.b.store.SaveFrideThread(ctx, cur)
 	}
 	unlock()
-	dir, err := f.vaultWorkspaces()
-	if err != nil {
-		return "", err
-	}
-	path, size, err := f.fetch(ctx, t.Node, t.Instance, t.TaskID, false, dir, t.TaskID+".fride.tar.gz")
-	if err != nil {
-		return "", fmt.Errorf("task %s is closed on %s, but its workspace stays there: %w", t.TaskID, name, err)
-	}
-	// Into the vault now: uploaded to the cold tier, where the policy
-	// (archived-workspace) lets it go cold at once.
-	f.b.vault.track(ctx, path)
-	removed := fmt.Sprintf("and removed from %s", name)
-	if err := f.b.nodes.FrideDeleteOn(ctx, t.Node, t.Instance, t.TaskID, true); err != nil {
-		log.Printf("fride: FrIDE #%d: removing task %s from %s: %v", id, t.TaskID, name, err)
-		removed = fmt.Sprintf("but removing it from %s failed (%v)", name, err)
+	var archive, became string
+	if threadBucket(t) != "" {
+		if became, err = f.bucketGone(ctx, t.Node, t.Instance, t.TaskID); err != nil {
+			log.Printf("fride: FrIDE #%d: removing task %s from %s: %v", id, t.TaskID, name, err)
+		}
+	} else {
+		dir, err := f.vaultWorkspaces()
+		if err != nil {
+			return "", err
+		}
+		path, size, err := f.fetch(ctx, t.Node, t.Instance, t.TaskID, false, dir, t.TaskID+".fride.tar.gz")
+		if err != nil {
+			return "", fmt.Errorf("task %s is closed on %s, but its workspace stays there: %w", t.TaskID, name, err)
+		}
+		// Into the vault now: uploaded to the cold tier, where the policy
+		// (archived-workspace) lets it go cold at once.
+		f.b.vault.track(ctx, path)
+		archive = f.vaultRel(path)
+		removed := fmt.Sprintf("and removed from %s", name)
+		if err := f.b.nodes.FrideDeleteOn(ctx, t.Node, t.Instance, t.TaskID, true); err != nil {
+			log.Printf("fride: FrIDE #%d: removing task %s from %s: %v", id, t.TaskID, name, err)
+			removed = fmt.Sprintf("but removing it from %s failed (%v)", name, err)
+		}
+		became = fmt.Sprintf("Its workspace is archived in the vault as %s (%d bytes), %s.", archive, size, removed)
 	}
 	unlock = f.lock(id)
 	defer unlock()
 	if cur, err := f.thread(ctx, id); err == nil {
 		t = cur
 	}
-	t.State, t.Archive, t.FrideStatus = store.FrideClosed, f.vaultRel(path), closed.Status
+	t.State, t.Archive, t.FrideStatus = store.FrideClosed, archive, closed.Status
 	if closed.Branch != "" {
 		t.Branch = closed.Branch
 	}
@@ -1539,7 +1599,7 @@ func (f *frideRuntime) close(ctx context.Context, id int64) (string, error) {
 	if closed.RationalePath != "" {
 		fmt.Fprintf(&b, " Rationale: %s.", closed.RationalePath)
 	}
-	fmt.Fprintf(&b, " Its workspace is archived in the vault as %s (%d bytes), %s.", t.Archive, size, removed)
+	b.WriteString(" " + became)
 	return b.String(), nil
 }
 

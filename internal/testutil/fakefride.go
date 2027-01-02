@@ -56,6 +56,12 @@ type FakeFride struct {
 	noGitIDs bool
 	// Calls records "METHOD path" of every request, in order.
 	calls []string
+	// buckets are those open to the companion, by name (AddBucket); front
+	// is set in one of them, and name and asleep are its own.
+	buckets map[string]*FakeFride
+	front   *FakeFride
+	name    string
+	asleep  bool
 }
 
 type fakeThread struct {
@@ -202,9 +208,14 @@ func (f *FakeFride) Replies(thread int) []string {
 // Emit posts event (FrIDE's webhook body) to the webhook, signed as FrIDE
 // signs it, and returns the HTTP status it got.
 func (f *FakeFride) Emit(event map[string]any) int {
-	f.mu.Lock()
-	url, key := f.webhook, f.tokenHash
-	f.mu.Unlock()
+	paired := f
+	if f.front != nil {
+		paired, event["bucket"] = f.front, f.name
+		delete(event, "rationale_path")
+	}
+	paired.mu.Lock()
+	url, key := paired.webhook, paired.tokenHash
+	paired.mu.Unlock()
 	body, _ := json.Marshal(event)
 	m := hmac.New(sha256.New, key[:])
 	m.Write(body)
@@ -362,7 +373,7 @@ func (f *FakeFride) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !f.paired || sha256.Sum256([]byte(auth)) != f.tokenHash {
+	if f.front == nil && !f.paired || f.front == nil && sha256.Sum256([]byte(auth)) != f.tokenHash {
 		fail(http.StatusUnauthorized, "no or wrong token")
 		return
 	}
@@ -373,7 +384,38 @@ func (f *FakeFride) answer(w http.ResponseWriter, r *http.Request) {
 		if !f.noGitIDs {
 			info["git_identities"] = true
 		}
+		if f.buckets != nil {
+			info["buckets"] = true
+		}
 		reply(http.StatusOK, info)
+	case f.buckets != nil && rest == "buckets":
+		list := []map[string]any{}
+		for _, id := range slices.Sorted(maps.Keys(f.buckets)) {
+			b := f.buckets[id]
+			list = append(list, map[string]any{"id": id, "title": "The " + id, "state": b.state(), "walled": true, "repos": b.repos})
+		}
+		reply(http.StatusOK, map[string]any{"buckets": list})
+	case f.buckets != nil && strings.HasPrefix(rest, "buckets/"):
+		id, in, _ := strings.Cut(strings.TrimPrefix(rest, "buckets/"), "/")
+		b := f.buckets[id]
+		if b == nil {
+			fail(http.StatusNotFound, fmt.Sprintf("no bucket %q is open to the companion", id))
+			return
+		}
+		if r.Method != http.MethodGet && !b.starts() {
+			fail(http.StatusServiceUnavailable, "the bucket "+id+" does not start: not enough memory")
+			return
+		}
+		if !b.wake(r.Method != http.MethodGet) {
+			reply(http.StatusConflict, map[string]any{"error": "the bucket " + id + " is asleep", "asleep": true})
+			return
+		}
+		inside := r.Clone(r.Context())
+		inside.URL.Path = "/api/companion/" + in
+		if r.Method == http.MethodDelete {
+			inside.URL.Path = "/api/" + in
+		}
+		b.answer(w, inside)
 	case rest == "git/identities" || strings.HasPrefix(rest, "git/identities/"):
 		if f.noGitIDs {
 			fail(http.StatusNotFound, "not found")
@@ -476,6 +518,61 @@ func (f *FakeFride) answer(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(http.StatusNotFound, "not found")
 	}
+}
+
+// AddBucket opens a bucket to the companion: a FrIDE of its own behind this
+// one, with its threads and tasks, which knows repos.
+func (f *FakeFride) AddBucket(name string, repos ...string) *FakeFride {
+	b := &FakeFride{t: f.t, repos: repos, static: repos, canStart: true, front: f, name: name,
+		threads: map[int]*fakeThread{}, tasks: map[string]*fakeTask{}}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.buckets == nil {
+		f.buckets = map[string]*FakeFride{}
+	}
+	f.buckets[name] = b
+	return b
+}
+
+// CloseBucket takes a bucket from the companion again.
+func (f *FakeFride) CloseBucket(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.buckets, name)
+}
+
+// Sleep puts a bucket to sleep, as when nothing works in it.
+func (f *FakeFride) Sleep() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asleep = true
+}
+
+// Asleep reports whether a bucket sleeps.
+func (f *FakeFride) Asleep() bool { return f.state() == "asleep" }
+
+func (f *FakeFride) state() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.asleep {
+		return "asleep"
+	}
+	return "awake"
+}
+
+// starts reports whether a bucket can take work (SetCanStart).
+func (f *FakeFride) starts() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.canStart
+}
+
+// wake wakes a bucket for work, and reports whether it is awake.
+func (f *FakeFride) wake(work bool) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asleep = f.asleep && !work
+	return !f.asleep
 }
 
 // threadOf is the thread following task, 0 for none; called with mu held.

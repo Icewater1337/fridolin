@@ -1350,7 +1350,7 @@ FrIDE does not have with `fride_repo_add` first.
 
 | Tool | |
 | --- | --- |
-| `fride_task(message, repos?, node?)` | hands the work to FrIDE and returns fridolin's thread number (FrIDE #3) |
+| `fride_task(message, repos?, node?, bucket?)` | hands the work to FrIDE, or to one of its [buckets](#frides-buckets), and returns fridolin's thread number (FrIDE #3) |
 | `fride_status(thread?)` | a thread as FrIDE has it now; without a thread, every thread |
 | `fride_reply(thread, text)` | passes the owner's answer on, for what FrIDE can do in its workspace |
 | `fride_move(thread, node)` | as `!move` |
@@ -1554,6 +1554,43 @@ dashboard shows the FrIDE address each node reports and links it; FrIDE's
 UI is on the node's loopback, so the link works on the node itself until
 the node agent publishes it over the tailnet. `fridolin doctor`'s
 `nodes-fride` warns about nodes whose approved FrIDE does not answer.
+
+### FrIDE's buckets
+
+FrIDE can keep work apart in buckets on one machine, each with its own
+repositories, logins and, when it is walled, its own small virtual
+machine (FrIDE's docs/BUCKETS.md). They belong to FrIDE and to the
+machine's owner: fridolin neither makes, starts nor stops one. It can
+hand work to those that the owner opened to it in FrIDE, in the bucket's
+settings or with `fride bucket companion <bucket> on`; every other one is
+invisible to it. Needs a FrIDE whose `GET /api/companion/info` says
+`"buckets": true`.
+
+The node declares the open buckets with `fride` (name, state,
+repositories), and approving `fride` covers them: FrIDE's own tasks can
+do more on the machine than a bucket's. With one open,
+`fride_task` takes `bucket`:
+
+- **Which.** The brain picks the bucket by its repositories or by the
+  person's words. Two machines may each have a `work`: then the brain
+  names the `node` too. A repository that the bucket does not have makes
+  the work wait, and its owner adds it in FrIDE.
+- **Asleep.** FrIDE puts an idle bucket to sleep and wakes it for work: a
+  new task, a reply, a close. That can take minutes the first time. A
+  question does not wake it: `fride_status` then shows what it said last.
+  When it does not start, the work waits, and the queue tries again after
+  five minutes.
+- **It stays there.** Its thread is (node, `@work`, the thread there).
+  `fride_move` and the failover leave it alone, and no archive of it
+  comes to the vault: `fride_close` closes the task, FrIDE removes its
+  workspace and keeps a copy in the bucket for 30 days. The agent passes
+  on no export, import or repository call for a bucket.
+- **Its login is its own.** The git identities of the core do not go
+  there, and one whose Claude is not logged in says nothing about the
+  node's FrIDE. Merged work closes by itself as other work does.
+
+Work in a bucket reads "laptop, bucket work" in the chat and on the
+dashboard.
 
 ### The core and FrIDE instances
 

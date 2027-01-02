@@ -54,10 +54,23 @@ var slowCalls = map[string]time.Duration{
 	nodeproto.MethodDiskSessions: 10 * time.Minute,
 }
 
+// bucketWakes is how long work for a FrIDE bucket may take: one that
+// sleeps starts its virtual machine first, which the first time it makes.
+const bucketWakes = 15 * time.Minute
+
+// frideWork is Call for what wakes the bucket it is for.
+func (s *Service) frideWork(ctx context.Context, id, instance, method string, params, out any) error {
+	atLeast := time.Duration(0)
+	if _, ok := nodeproto.FrideBucketOf(instance); ok {
+		atLeast = bucketWakes
+	}
+	return s.call(ctx, id, method, atLeast, params, out)
+}
+
 // FrideTask hands the FrIDE of node id a message.
 func (s *Service) FrideTask(ctx context.Context, id string, p nodeproto.FrideTaskParams) (nodeproto.FrideThread, error) {
 	var out nodeproto.FrideThread
-	return out, s.Call(ctx, id, nodeproto.MethodFrideTask, p, &out)
+	return out, s.frideWork(ctx, id, p.Instance, nodeproto.MethodFrideTask, p, &out)
 }
 
 // FrideStatus reads a thread of node id's FrIDE, with its task.
@@ -80,7 +93,7 @@ func (s *Service) FrideReply(ctx context.Context, id string, thread int, text st
 // FrideReplyOn answers a thread of instance's FrIDE on node id.
 func (s *Service) FrideReplyOn(ctx context.Context, id, instance string, thread int, text string) (nodeproto.FrideThread, error) {
 	var out nodeproto.FrideThread
-	return out, s.Call(ctx, id, nodeproto.MethodFrideReply, nodeproto.FrideReplyParams{FrideOn: on(instance), ThreadID: thread, Text: text}, &out)
+	return out, s.frideWork(ctx, id, instance, nodeproto.MethodFrideReply, nodeproto.FrideReplyParams{FrideOn: on(instance), ThreadID: thread, Text: text}, &out)
 }
 
 // FrideTaskInfo reads a task of node id's FrIDE.
@@ -102,7 +115,7 @@ func (s *Service) FrideClose(ctx context.Context, id, task string) (nodeproto.Fr
 // FrideCloseOn closes a task of instance's FrIDE on node id.
 func (s *Service) FrideCloseOn(ctx context.Context, id, instance, task string) (nodeproto.FrideTask, error) {
 	var out nodeproto.FrideTask
-	return out, s.Call(ctx, id, nodeproto.MethodFrideClose, nodeproto.FrideTaskRef{FrideOn: on(instance), TaskID: task}, &out)
+	return out, s.frideWork(ctx, id, instance, nodeproto.MethodFrideClose, nodeproto.FrideTaskRef{FrideOn: on(instance), TaskID: task}, &out)
 }
 
 // FrideIdentities hands node id all the git identities of its FrIDE,
@@ -126,7 +139,7 @@ func (s *Service) FrideDelete(ctx context.Context, id, task string, force bool) 
 
 // FrideDeleteOn removes a task's workspace in instance's FrIDE on node id.
 func (s *Service) FrideDeleteOn(ctx context.Context, id, instance, task string, force bool) error {
-	return s.Call(ctx, id, nodeproto.MethodFrideDelete, nodeproto.FrideDeleteParams{FrideOn: on(instance), TaskID: task, Force: force}, nil)
+	return s.frideWork(ctx, id, instance, nodeproto.MethodFrideDelete, nodeproto.FrideDeleteParams{FrideOn: on(instance), TaskID: task, Force: force}, nil)
 }
 
 // FrideRepoClone clones p.URL as p.Name into the base folder of node id's

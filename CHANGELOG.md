@@ -10,6 +10,15 @@ for compatibility.
 
 ### Added
 
+- **Fridolin can work in FrIDE's buckets.** A bucket keeps its
+  repositories and logins apart from the rest of the machine. Open one to
+  Fridolin in FrIDE (the bucket's settings, or `fride bucket companion
+  <bucket> on`), and `fride_task` can hand work to it. The bucket wakes
+  for the work, asks and reports in the chat, and nothing of it moves to
+  another machine or into the vault. Every bucket stays closed unless you
+  open it, and nothing changes without one. Needs a FrIDE with this
+  (`git pull` or its next update). See docs/NODES.md, "FrIDE's buckets".
+
 - **A machine with fridolin-os can be a node and take the core.** It joins
   as a box without a container (`fridolin node join --box --box-system
   fridolin-os`, which that system does for you), publishes no ports, and

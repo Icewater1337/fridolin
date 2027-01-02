@@ -88,7 +88,7 @@ function chatName(chat) {
 
 /** @param {FrideThread} t */
 function threadCard(t) {
-  const where = [t.node, t.instance && `instance ${t.instance}`, t.task && `task ${t.task}`, t.branch && `branch ${t.branch}`].filter(Boolean).join(' · ');
+  const where = [t.node, t.instance && `instance ${t.instance}`, t.bucket && `bucket ${t.bucket}`, t.task && `task ${t.task}`, t.branch && `branch ${t.branch}`].filter(Boolean).join(' · ');
   return h('article.card', { id: `fride-${t.thread}` },
     h('div.act-meta.thread-head',
       h('strong', `FrIDE #${t.thread}`),

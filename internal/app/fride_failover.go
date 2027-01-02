@@ -190,6 +190,9 @@ func (f *frideRuntime) failover() {
 			if f.ctx.Err() != nil {
 				return
 			}
+			if threadBucket(t) != "" {
+				continue // its work is in the bucket and nowhere else
+			}
 			if s, ok := f.stranded(t); !ok || s.down < after || s.offline && !settled {
 				continue
 			}
@@ -292,7 +295,11 @@ func (f *frideRuntime) detach(ctx context.Context, t store.FrideThread, s frideS
 		text += fmt.Sprintf(" Branch %s keeps what was pushed.", cur.Branch)
 	}
 	if cur.TaskID != "" || cur.FrideThread != 0 {
-		text += fmt.Sprintf(" What it left on %s is closed, archived into the vault and removed there once it can be reached again.", from)
+		kept := "archived into the vault"
+		if threadBucket(cur) != "" {
+			kept = "kept in the bucket for 30 days"
+		}
+		text += fmt.Sprintf(" What it left on %s is closed, %s and removed there once it can be reached again.", from, kept)
 	}
 	return text, nil
 }
@@ -354,6 +361,14 @@ func (f *frideRuntime) cleanOrphan(ctx context.Context, o store.FrideOrphan) (bo
 	}
 	if _, err := f.b.nodes.FrideCloseOn(ctx, o.Node, o.Instance, task); err != nil {
 		return false, fmt.Errorf("closing task %s: %w", task, err)
+	}
+	if _, ok := nodeproto.FrideBucketOf(o.Instance); ok {
+		said, err := f.bucketGone(ctx, o.Node, o.Instance, task)
+		if err != nil {
+			return false, err
+		}
+		log.Printf("fride: what FrIDE #%d left on %s, task %s, is closed. %s", o.Thread, where, task, said)
+		return true, nil
 	}
 	dir, err := f.vaultWorkspaces()
 	if err != nil {

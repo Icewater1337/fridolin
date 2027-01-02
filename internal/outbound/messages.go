@@ -618,6 +618,12 @@ func FrideInstanceQueuedNotice(thread int64, instance, why string) string {
 	return fmt.Sprintf("⏳ *FrIDE #%d* waits: the FrIDE instance %s cannot take it now (%s). It starts as soon as it can, and I'll say so here.", thread, instance, why)
 }
 
+// FrideBucketQueuedNotice says a thread waits for its FrIDE bucket, which
+// cannot take it now, and why.
+func FrideBucketQueuedNotice(thread int64, bucket, why string) string {
+	return fmt.Sprintf("⏳ *FrIDE #%d* waits: the bucket %s cannot take it now (%s). It starts as soon as it can, and I'll say so here.", thread, bucket, why)
+}
+
 // FrideInstanceCompanionNotice says thread's work for a FrIDE instance,
 // which could not take it (why), went to node's own FrIDE instead, as the
 // instance's companion_nodes allows: no sandbox there.

@@ -11,6 +11,7 @@ import (
 	"github.com/Icewater1337/fridolin/internal/chat"
 	"github.com/Icewater1337/fridolin/internal/ghapp"
 	"github.com/Icewater1337/fridolin/internal/gitserver"
+	"github.com/Icewater1337/fridolin/internal/nodeproto"
 	outboundmsg "github.com/Icewater1337/fridolin/internal/outbound"
 	"github.com/Icewater1337/fridolin/internal/store"
 )
@@ -76,6 +77,10 @@ func (f *frideRuntime) closeIfMerged(t store.FrideThread, owner string) {
 	ctx, cancel := context.WithTimeout(f.ctx, 25*time.Minute)
 	defer cancel()
 	task, err := f.b.nodes.FrideTaskInfoOn(ctx, t.Node, t.Instance, t.TaskID)
+	if bucketAsleep(err) {
+		// Nothing works in it, and it is not woken only to look.
+		task, err = nodeproto.FrideTask{Exists: true, Branches: bucketBranches(t)}, nil
+	}
 	if err != nil || !task.Exists || task.AgentRunning && !task.AgentWaiting {
 		return
 	}
@@ -113,7 +118,7 @@ func (f *frideRuntime) closeIfMerged(t store.FrideThread, owner string) {
 // the git server for a repository of its that GitHub does not hold.
 func (f *frideRuntime) workMerged(ctx context.Context, owner string, t store.FrideThread, branches map[string]string) (links []string, merged bool, err error) {
 	var urls []string
-	if t.Instance != "" {
+	if t.Instance != "" && threadBucket(t) == "" {
 		urls = f.b.cfgs.Get().Fride.Instances[t.Instance].Repos
 	}
 	onGitHub := map[string]string{}
