@@ -611,6 +611,56 @@ func (s *Service) Speak(ctx context.Context, c Caller, req SpeakRequest) (sp Spe
 	return Speech{Audio: data, ContentType: ctype, Format: format, Characters: chars}, nil
 }
 
+// RealtimeModel is ElevenLabs' streaming speech-to-text model, which a
+// RealtimeToken opens a session of.
+const RealtimeModel = "scribe_v2_realtime"
+
+// timeoutToken bounds the call that mints a single-use token.
+const timeoutToken = 15 * time.Second
+
+// RealtimeToken mints a single-use token for one session of ElevenLabs'
+// streaming speech-to-text (ElevenLabs: it expires after 15 minutes and
+// is spent on use), for a device that talks to ElevenLabs itself: the
+// key stays here. What the session transcribes is paid for by
+// RecordStreamed, once the device says how long it streamed.
+func (s *Service) RealtimeToken(ctx context.Context, c Caller) (token string, err error) {
+	defer s.emit(c, ElevenLabs, OpTranscribe, RealtimeModel, &err)
+	k, err := s.ready(ElevenLabs)
+	if err != nil {
+		return "", err
+	}
+	if err := allowed(ElevenLabs, c, RealtimeModel); err != nil {
+		return "", err
+	}
+	if err := s.overBudget(ElevenLabs, c); err != nil {
+		return "", err
+	}
+	_, data, err := s.do(ctx, k, request{conn: ElevenLabs, method: http.MethodPost, path: "/v1/single-use-token/realtime_scribe", timeout: timeoutToken})
+	if err != nil {
+		s.record(ElevenLabs, c.ID, Usage{Requests: 1, Errors: 1})
+		return "", err
+	}
+	var a struct {
+		Token string `json:"token"`
+	}
+	if json.Unmarshal(data, &a) != nil || a.Token == "" || len(a.Token) > 4096 {
+		s.record(ElevenLabs, c.ID, Usage{Requests: 1, Errors: 1})
+		return "", fail(http.StatusBadGateway, "ElevenLabs answered something that is not a token")
+	}
+	s.record(ElevenLabs, c.ID, Usage{Requests: 1})
+	return a.Token, nil
+}
+
+// RecordStreamed counts seconds of audio a device streamed to ElevenLabs
+// with a RealtimeToken against c's budget. seconds is the device's word,
+// bounded to an hour a session.
+func (s *Service) RecordStreamed(c Caller, seconds float64) {
+	if !(seconds > 0) {
+		return
+	}
+	s.record(ElevenLabs, c.ID, sttUsage(RealtimeModel, min(seconds, 3600)))
+}
+
 // Voice is one of the account's ElevenLabs voices.
 type Voice struct {
 	ID   string `json:"id"`
