@@ -10,6 +10,23 @@ for compatibility.
 
 ### Added
 
+- **"Hey Frido" opens a conversation.** With **Conversation** on (the
+  default, under Always listening in the app), what you say streams to
+  ElevenLabs' realtime Scribe while you speak, the answer is read sentence
+  by sentence as the brain writes it (the first a second or two after it
+  starts), and the phone then listens eight seconds for a follow-up, no
+  wake word needed. Talking over an answer stops it, through the phone's
+  microphone. It ends on silence, "stop"/"tschüss", **End conversation**
+  in the notification, or after ten turns or five minutes. A follow-up
+  never answers an approval by voice: that still takes "Hey Frido" first
+  (GHSA-x5rx-wgx3-g77w). The ElevenLabs key stays in Fridolin, which mints
+  a single-use token per turn, sealed to the phone; streamed seconds count
+  against the voice brain's ElevenLabs limit ($0.22 an hour). Answers to
+  conversations run with the Claude CLI's `--include-partial-messages`.
+  Needs a new build of the app and an ElevenLabs key; without one the
+  first turn goes as a clip, as before. See docs/PLAUD.md, "Conversation
+  mode", and docs/rationale/voice-mode-streaming.md.
+
 - **Fridolin can work in FrIDE's buckets.** A bucket keeps its
   repositories and logins apart from the rest of the machine. Open one to
   Fridolin in FrIDE (the bucket's settings, or `fride bucket companion

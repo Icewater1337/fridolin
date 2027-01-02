@@ -460,10 +460,14 @@ The site also takes requests from phones Fridolin paired, the Plaud Sync
 app ([PLAUD.md](PLAUD.md#through-your-site)): `POST /_fridolin/devices/pair`,
 `POST /_fridolin/devices/plaud/transcripts`, and for
 [voice mode](PLAUD.md#voice-mode) `POST /_fridolin/devices/voice/ask` (a
-question, or a recording from the pin) and
-`POST /_fridolin/devices/voice/reply`, whose answer is encrypted for the
-phone and which Fridolin answers off the spool's loop, holding it up to 15
-seconds until the answer is there. For [updates of the app](PLAUD.md#updates)
+question, a recording from the pin, or a turn of a
+[conversation](PLAUD.md#conversation-mode)),
+`POST /_fridolin/devices/voice/reply`, whose answer (or, for a
+conversation, the next sentences of it) is encrypted for the phone and
+which Fridolin answers off the spool's loop, holding it up to 15 seconds
+until the answer is there, and `POST /_fridolin/devices/voice/token`, a
+single-use ElevenLabs token for streaming speech, encrypted the same way
+and answered off the loop too. For [updates of the app](PLAUD.md#updates)
 there are `POST /_fridolin/devices/app/release` and
 `POST /_fridolin/devices/app/apk`: Fridolin writes the build, encrypted for
 the phone, into the request's spool folder, and the site sends it on and

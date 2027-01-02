@@ -433,6 +433,55 @@ that answer is temporary (503). One Fridolin refuses for good stays as
 upload from an app built before this, without the question's id, is
 refused: build the app again.
 
+#### Conversation mode
+
+With **Conversation** on (the default, under Always listening), "Hey Frido"
+opens a conversation instead of a single question: talk, hear the answer
+while Fridolin is still writing it, and answer back without the wake word.
+
+1. After the tone, speak. What you say streams to ElevenLabs' realtime
+   Scribe (`scribe_v2_realtime`) while you say it; a pause of a second ends
+   the turn, with the second tone.
+2. The answer is read sentence by sentence as the brain writes it: the
+   first sentence a second or two after the brain starts. Only the
+   `[SPOKEN]` block is read when the answer has one, and the details go to
+   WhatsApp, as for any voice question; an answer that turns into a list,
+   a table or code is read up to there, then "The details are in WhatsApp."
+3. Then it listens on, for eight seconds: say what comes next, without
+   "Hey Frido". Talking over an answer stops it and listens (through the
+   phone's microphone, where the phone has an echo canceller; not through
+   a Bluetooth headset, whose call mode would not play the answer with
+   the microphone open).
+4. The conversation ends after eight seconds without a follow-up, when
+   you say "stop", "tschüss", "danke, das war's" or "that's all", with
+   **End conversation** in the notification, or after ten turns or five
+   minutes.
+
+**Approvals still take the wake word.** Anyone near the phone who says
+"Hey Frido" counts as you ([GHSA-x5rx-wgx3-g77w](https://github.com/Icewater1337/fridolin/security/advisories/GHSA-x5rx-wgx3-g77w));
+an open conversation must not widen that to anyone who talks in its
+window. So a yes or no in a follow-up turn never answers an approval
+poll: the brain is told so, and says that "Hey Frido" and then yes or no
+does, as does the poll in WhatsApp. The first turn after the wake word, and
+a follow-up that begins with "Hey Frido", answer one as before.
+
+How it works (docs/rationale/voice-mode-streaming.md): the phone asks
+`/_fridolin/devices/voice/token` for a single-use token of ElevenLabs'
+realtime Scribe, which Fridolin mints with its own ElevenLabs key and seals
+to the phone's voice key, as an answer; the key never leaves Fridolin and
+the site only sees ciphertext. The phone streams 16 kHz PCM to ElevenLabs
+with it, finds the end of the turn itself and commits, and sends the
+transcript to `/_fridolin/devices/voice/ask` with `"src": "talk"`, the
+turn (`turn`, 0 after the wake word) and the seconds it streamed (`sec`),
+which count against the voice brain's ElevenLabs budget at $0.22 an hour.
+The brain's run gets the Claude CLI's `--include-partial-messages`;
+Fridolin cuts what it writes into sentences, seals each to the phone under
+its place in the answer, and `/_fridolin/devices/voice/reply` with `have`
+(the parts the phone has) hands over the ones after those as they come.
+With Codex or Antigravity the answer comes whole at the end. Without a
+token (no ElevenLabs key, a Fridolin from before this), the first turn
+goes as a clip, as above, and the conversation ends there.
+
 **Microphone.** A connected Bluetooth headset's microphone comes first: LE
 Audio where the phone and headset offer it, else classic hands-free
 (SCO), else the phone's microphone. The app follows a headset connecting
