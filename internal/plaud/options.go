@@ -83,6 +83,12 @@ type Options struct {
 	// file's name gives its format), paid for by brain. Nil: such
 	// recordings wait.
 	Transcribe func(ctx context.Context, brain string, audio []byte, filename string) (string, error)
+	// RealtimeToken mints a single-use token of a streaming
+	// speech-to-text session and names its model, paid for by brain
+	// (talk.go); Streamed counts the seconds a phone streamed with one.
+	// Nil: the phone records a clip instead.
+	RealtimeToken func(ctx context.Context, brain string) (token, model string, err error)
+	Streamed      func(brain string, seconds float64)
 }
 
 // AppBuilder is a node that builds the phone app (android-build).
@@ -101,8 +107,10 @@ type Target struct {
 	// Ask hands the brain a voice question (voice mode), with media for a
 	// recording from the pin: answer hears the text of its answer and
 	// returns what jid gets of it, unless quiet, and done hears how the
-	// run ended. Nil where the brain takes no questions.
-	Ask func(jid, sender, text string, media []string, quiet bool, answer func(string) string, done func(error)) error
+	// run ended. partial, when set, hears the text of the answer's
+	// current message while it is written. Nil where the brain takes no
+	// questions.
+	Ask func(jid, sender, text string, media []string, quiet bool, answer func(string) string, partial func(string), done func(error)) error
 }
 
 func (t *Target) ID() string { return t.BrainID }

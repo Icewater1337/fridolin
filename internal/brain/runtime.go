@@ -1451,6 +1451,13 @@ func (s *runSink) Question(text string) bool {
 	return !s.m.Silent && s.br.sink.Question(s.br, s.m.JID, text)
 }
 
+// Partial hands the text the run is writing to the message's Partial.
+func (s *runSink) Partial(text string) {
+	if s.m.Partial != nil {
+		s.m.Partial(text)
+	}
+}
+
 func (s *runSink) Result(res claudecli.Result) {
 	if s.onResult != nil {
 		s.onResult(res)

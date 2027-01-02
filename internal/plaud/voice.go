@@ -345,6 +345,9 @@ type voiceQuestion struct {
 	asked time.Time
 	key   plaudJWK
 	reply map[string]any
+	// parts are the sentences of the answer streamed so far, each
+	// sealed under partAAD (talk.go); reply is then what follows them.
+	parts []map[string]any
 	err   string
 }
 
@@ -414,6 +417,21 @@ func (b *voiceBook) end(key string, fn func(q *voiceQuestion)) {
 	b.changed = make(chan struct{})
 }
 
+// stream adds parts to the question under key while it waits, and wakes
+// the fetches waiting for it.
+func (b *voiceBook) stream(key string, parts ...map[string]any) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.init()
+	q := b.byID[key]
+	if q == nil || q.state != voiceWaiting || len(parts) == 0 {
+		return
+	}
+	q.parts = append(q.parts, parts...)
+	close(b.changed)
+	b.changed = make(chan struct{})
+}
+
 // remove forgets the question under key.
 func (b *voiceBook) remove(key string) {
 	b.mu.Lock()
@@ -421,9 +439,13 @@ func (b *voiceBook) remove(key string) {
 	delete(b.byID, key)
 }
 
-// answer is what a phone learns of q.
-func (q *voiceQuestion) answer() map[string]any {
+// answer is what a phone that has the first have parts learns of q: the
+// parts after those, from the index of the first.
+func (q *voiceQuestion) answer(have int) map[string]any {
 	out := map[string]any{"state": q.state}
+	if have = max(0, have); len(q.parts) > have {
+		out["parts"], out["from"] = q.parts[have:], have
+	}
 	if q.reply != nil {
 		out["reply"] = q.reply
 	}
@@ -451,12 +473,14 @@ func (p *Manager) voiceDevice(assertion, aud string, now time.Time) (plaudClaims
 // to the voice brain. The same question again (a retry whose answer got
 // lost) asks nothing new.
 func (p *Manager) takeVoice(assertion string, body []byte, now time.Time) (map[string]any, error) {
-	if p.cfg().Plaud.PhoneUpload && !p.cfg().Plaud.Voice {
-		return nil, errVoiceOff
-	}
 	c, err := p.voiceDevice(assertion, plaudVoiceAud, now)
 	if err != nil {
 		return nil, err
+	}
+	// A conversation is always listening's, which needs phone_upload only,
+	// as a wake-word recording does (wake.go).
+	if c.Src != voiceSrcTalk && !p.cfg().Plaud.Voice {
+		return nil, errVoiceOff
 	}
 	sum := sha256.Sum256(body)
 	if c.SHA256 != base64.RawURLEncoding.EncodeToString(sum[:]) {
@@ -472,6 +496,10 @@ func (p *Manager) takeVoice(assertion string, body []byte, now time.Time) (map[s
 	limit, what := VoiceQuestionMax, "question"
 	switch c.Src {
 	case "":
+	case voiceSrcTalk:
+		if !(c.Sec >= 0 && c.Sec <= maxTalkSeconds) || c.Turn < 0 {
+			return nil, errors.New("the conversation's turn is not one this Fridolin takes")
+		}
 	case voiceSrcPin:
 		limit, what = TranscriptMax, "recording"
 		// The name goes into a file name: only the app's own form goes.
@@ -499,8 +527,15 @@ func (p *Manager) takeVoice(assertion string, body []byte, now time.Time) (map[s
 	if err != nil {
 		return nil, err
 	}
-	text := voicePrompt + "\n\n" + question
+	text, vote := voicePrompt+"\n\n"+question, true
 	var media []string
+	if c.Src == voiceSrcTalk {
+		text, question, vote = talkText(c, question)
+		if question == "" {
+			// Only the wake word: nothing to answer.
+			return map[string]any{"state": voiceDone}, nil
+		}
+	}
 	if c.Src == voiceSrcPin {
 		rec := phoneRecording(voicePinName, started, question)
 		path, err := p.inboxRecording(cfg, br, plaudPhonePrefix+c.Name, rec)
@@ -515,15 +550,21 @@ func (p *Manager) takeVoice(assertion string, body []byte, now time.Time) (map[s
 	if err := p.voice.add(key, &voiceQuestion{state: voiceWaiting, asked: now, key: *c.Enc}); err != nil {
 		return nil, err
 	}
-	if err := p.askVoiceBrain(cfg, br, jid, c, question, text, media); err != nil {
+	if err := p.askVoiceBrain(cfg, br, jid, c, question, text, media, vote); err != nil {
 		p.voice.remove(key)
 		return nil, temporaryError{fmt.Errorf("brain %s did not take the %s: %w", br.ID(), what, err)}
 	}
-	if c.Src == voiceSrcPin {
+	switch {
+	case c.Src == voiceSrcTalk:
+		if p.options.Streamed != nil {
+			p.options.Streamed(br.ID(), c.Sec)
+		}
+		log.Printf("plaud: phone %s asked brain %s in a conversation (turn %d, %.1f s streamed)", c.Iss, br.ID(), c.Turn, c.Sec)
+	case c.Src == voiceSrcPin:
 		p.noteUpload(c.Iss, now)
 		// Its name is the time it started, as an upload's is in the log.
 		log.Printf("plaud %s%s: sent by phone %s in voice mode, to brain %s", plaudPhonePrefix, c.Name, c.Iss, br.ID())
-	} else {
+	default:
 		log.Printf("plaud: phone %s asked brain %s by voice", c.Iss, br.ID())
 	}
 	p.voice.mu.Lock()
@@ -553,12 +594,14 @@ func (p *Manager) voiceTarget(cfg *Snapshot) (*Target, string, error) {
 
 // askVoiceBrain hands br question, phone c's voice question, which waits in
 // the book already, as text with media: the answer is sealed for the phone
-// and settles the question. A spoken yes or no that votes on an approval
-// (VoiceVote) settles it at once, and br is not asked. An error says br did
-// not take it; the question then still waits, for the caller to settle.
-func (p *Manager) askVoiceBrain(cfg *Snapshot, br *Target, jid string, c plaudClaims, question, text string, media []string) error {
+// and settles the question; a turn of a conversation gets it streamed,
+// sentence by sentence, as it is written. With vote, a spoken yes or no
+// that votes on an approval (VoiceVote) settles it at once, and br is not
+// asked. An error says br did not take it; the question then still waits,
+// for the caller to settle.
+func (p *Manager) askVoiceBrain(cfg *Snapshot, br *Target, jid string, c plaudClaims, question, text string, media []string, vote bool) error {
 	key, rid := voiceKey(c.Iss, c.Rid), c.Rid
-	if yes, ok := voiceYesNo(question); ok && p.options.VoiceVote != nil {
+	if yes, ok := voiceYesNo(question); ok && vote && p.options.VoiceVote != nil {
 		if spoken, took := p.options.VoiceVote(jid, yes); took {
 			reply, err := sealVoiceReply(c.Enc, rid, []byte(spoken), nil, nil)
 			p.voice.end(key, func(q *voiceQuestion) {
@@ -572,9 +615,31 @@ func (p *Manager) askVoiceBrain(cfg *Snapshot, br *Target, jid string, c plaudCl
 			return nil
 		}
 	}
+	var stream spokenStream
+	var partial func(string)
+	if c.Src == voiceSrcTalk {
+		n := 0
+		partial = func(text string) {
+			var parts []map[string]any
+			for _, s := range stream.feed(text) {
+				sealed, err := sealVoiceReply(c.Enc, partAAD(rid, n), []byte(s), nil, nil)
+				if err != nil {
+					log.Printf("plaud: phone %s, voice question %s: a part could not be encrypted for the phone: %v", c.Iss, rid, err)
+					return
+				}
+				parts, n = append(parts, sealed), n+1
+			}
+			p.voice.stream(key, parts...)
+		}
+	}
 	answer := func(text string) string {
 		spoken, chat := spokenAnswer(text)
-		reply, err := sealVoiceReply(c.Enc, rid, []byte(spoken), nil, nil)
+		spoken = stream.rest(text, spoken)
+		var reply map[string]any
+		var err error
+		if spoken != "" {
+			reply, err = sealVoiceReply(c.Enc, rid, []byte(spoken), nil, nil)
+		}
 		settled := false
 		p.voice.end(key, func(q *voiceQuestion) {
 			settled = true
@@ -612,7 +677,7 @@ func (p *Manager) askVoiceBrain(cfg *Snapshot, br *Target, jid string, c plaudCl
 			}
 		})
 	}
-	return br.Ask(jid, voiceSender, text, media, cfg.Plaud.VoiceQuiet, answer, done)
+	return br.Ask(jid, voiceSender, text, media, cfg.Plaud.VoiceQuiet, answer, partial, done)
 }
 
 // voiceReply is the answer to a phone's question once there: it waits up
@@ -632,8 +697,11 @@ func (p *Manager) voiceReply(assertion string, now time.Time) (map[string]any, e
 			return map[string]any{"state": voiceUnknown}, nil
 		}
 		p.voice.mu.Lock()
-		out, state, msg := q.answer(), q.state, q.err
+		out, state, msg, fresh := q.answer(c.Have), q.state, q.err, len(q.parts) > c.Have
 		p.voice.mu.Unlock()
+		if state == voiceWaiting && fresh {
+			return out, nil
+		}
 		if state != voiceWaiting {
 			// Once per settled answer the phone fetches; the waiting polls
 			// before it say nothing.

@@ -2304,6 +2304,11 @@ func removeLogin(home string) {
 // SetVoiceVote sets Options.VoiceVote, once, before the manager serves.
 func (p *Manager) SetVoiceVote(f func(jid string, yes bool) (string, bool)) { p.options.VoiceVote = f }
 
+// SetRealtime sets Options.RealtimeToken and Options.Streamed.
+func (p *Manager) SetRealtime(token func(ctx context.Context, brain string) (string, string, error), streamed func(brain string, seconds float64)) {
+	p.options.RealtimeToken, p.options.Streamed = token, streamed
+}
+
 // SetTranscribe sets Options.Transcribe.
 func (p *Manager) SetTranscribe(f func(ctx context.Context, brain string, audio []byte, filename string) (string, error)) {
 	p.options.Transcribe = f

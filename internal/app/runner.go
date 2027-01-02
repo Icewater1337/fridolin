@@ -101,6 +101,11 @@ func (r *commandRunner) run(ctx context.Context, spec brain.RunSpec, callbacks c
 			settings = excludeInstructionsAbove(spec.Dir, r.home)
 		}
 		args = claudeArgs(s, mcpConfig, settings)
+		if spec.Message.Partial != nil {
+			// Only a run whose answer is heard as it is written: the
+			// stream is many times longer with it.
+			args = withArgsBeforePrint(args, []string{claudecli.PartialArg})
+		}
 	}
 	if s.Provider != manifest.ProviderClaude {
 		// Neither has AskUserQuestion.

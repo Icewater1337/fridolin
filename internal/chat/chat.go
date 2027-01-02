@@ -68,6 +68,12 @@ type Inbound struct {
 	// it out of the chat (docs/PLAUD.md, "Voice mode"). Only a hand-off
 	// sets it.
 	Answer func(text string) string
+	// Partial, when set, hears the text of the answer's current message
+	// while the run writes it, each time it grows (a new message starts
+	// over): a conversation on the Plaud Sync app speaks it sentence by
+	// sentence (docs/PLAUD.md, "Conversation mode"). Only the Claude CLI
+	// streams it; with another provider only Answer hears the answer.
+	Partial func(text string)
 	// AnswerOnly keeps the answer, and a failed run's notice, out of the
 	// chat: Answer and Done are all that hear how the run ended.
 	AnswerOnly bool

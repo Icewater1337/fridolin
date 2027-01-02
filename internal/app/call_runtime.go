@@ -161,6 +161,19 @@ func (b *App) transcribeRecording(ctx context.Context, brain string, audio []byt
 	return t.Text, err
 }
 
+// realtimeToken is a single-use token of ElevenLabs' streaming Scribe for
+// the phone app's conversations (plaud.Options.RealtimeToken), which
+// brain's ElevenLabs limit pays for.
+func (b *App) realtimeToken(ctx context.Context, brain string) (string, string, error) {
+	tok, err := b.conns.RealtimeToken(ctx, connections.BrainCaller(brain, "", connectionSettingsOf(b.cfgs.Get()).Of(connections.ElevenLabs).BrainMonthlyUSD))
+	return tok, connections.RealtimeModel, err
+}
+
+// streamedSpeech counts what the phone streamed with such a token.
+func (b *App) streamedSpeech(brain string, seconds float64) {
+	b.conns.RecordStreamed(connections.BrainCaller(brain, "", connectionSettingsOf(b.cfgs.Get()).Of(connections.ElevenLabs).BrainMonthlyUSD), seconds)
+}
+
 // voiceSession is one call, turn by turn: it listens for what the other
 // side says, an utterance at a time, and reads Fridolin's words aloud,
 // not listening meanwhile.
