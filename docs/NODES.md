@@ -1177,6 +1177,18 @@ with `fridolin node core-host adopt`: after the join, the node runs that
 core from its next start on. `fridolin node core-host export` then makes
 the export that a first move needs.
 
+**Managing the machine.** The system has two commands for what runs on it
+beside fridolin: services, containers, Windows PCs, updates of the system, a
+restart. `computer` looks and starts what there is, and its rule runs
+without a question; `computer-ask` does everything else, and its rule has
+`approve`, so you are asked before each call. `fridolin-join` offers both,
+you approve them with the node, and `fridolin-node computer off` on the
+machine takes them back at once. `node_exec_rules` tells the core brain what
+they are for.
+
+FrIDE there runs as a user of its own. Its repositories are added on its own
+page, not from the core.
+
 An update asked for on the Nodes page works as for any box ("Box
 updates"): that system's own updater takes the request with `fridolin box
 pending`, puts the image's `/opt/fridolin` and `/usr/local` in place, and

@@ -323,6 +323,11 @@ func (r ExecRule) Text() string {
 	return r.Name + " " + strings.Join(r.Args, " | ")
 }
 
+// ComputerCommand is how fridolin manages a machine with fridolin-os: a
+// command of that system, which offers it once its owner allows it there
+// (docs/NODES.md, "A machine with fridolin-os").
+const ComputerCommand = "computer"
+
 // ErrNotAllowed is an exec call no rule allows.
 var ErrNotAllowed = errors.New("no exec rule allows this command")
 

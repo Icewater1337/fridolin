@@ -199,6 +199,9 @@ func runRepoTool(ctx context.Context, timeout time.Duration, dir, prog string, a
 // frideRepo serves fride.repo_clone and fride.repo_new.
 func (a *Agent) frideRepo(ctx context.Context, method string, fc *frideConn, p nodeproto.FrideRepoParams) (any, *nodeproto.Error) {
 	if a.Config.Box != nil {
+		if a.Config.Box.Machine() {
+			return nil, nodeproto.Errorf(nodeproto.CodeUnsupported, "on %s FrIDE and its repositories belong to another user than the node: add the repository on FrIDE's page there", a.Config.Box.System)
+		}
 		// FrIDE's base folders are in the fride service's volume, which
 		// the node's container never mounts.
 		return nil, nodeproto.Errorf(nodeproto.CodeUnsupported, "in a box FrIDE's repositories live in its own container: clone there (docker compose exec fride git -C /var/lib/fride/repos clone URL), then Re-check in FrIDE")

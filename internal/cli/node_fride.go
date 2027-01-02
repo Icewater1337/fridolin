@@ -131,7 +131,9 @@ func nodeFrideCmd(args []string, stdout, stderr io.Writer) int {
 				newBase = cfg.Fride.Base
 			}
 		}
-		if cfg.Box != nil {
+		if cfg.Box.Machine() {
+			newBase = "nowhere from the core: add them on FrIDE's page"
+		} else if cfg.Box != nil {
 			newBase = "nowhere from the core: in a box, clone them in FrIDE's container (docker compose exec fride git -C /var/lib/fride/repos clone URL)"
 		}
 		fmt.Fprintf(stdout, "Paired with FrIDE at %s (repositories: %s).\nIts news comes to %s; the token is in %s.\nRepositories the core adds go to %s.\nThe node offers fride to the core within half a minute, while FrIDE runs. On the core, approve it once:\n\n  fridolin nodes approve %s --commands\n\n",

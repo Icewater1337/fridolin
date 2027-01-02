@@ -458,7 +458,7 @@ while Fridolin is still writing it, and answer back without the wake word.
    minutes.
 
 **Approvals still take the wake word.** Anyone near the phone who says
-"Hey Frido" counts as you ([GHSA-x5rx-wgx3-g77w](https://github.com/Icewater1337/fridolin/security/advisories/GHSA-x5rx-wgx3-g77w));
+"Hey Frido" counts as you (GHSA-x5rx-wgx3-g77w);
 an open conversation must not widen that to anyone who talks in its
 window. So a yes or no in a follow-up turn never answers an approval
 poll: the brain is told so, and says that "Hey Frido" and then yes or no
