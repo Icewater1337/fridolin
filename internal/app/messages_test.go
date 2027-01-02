@@ -221,6 +221,7 @@ func catalogue() []struct{ name, text string } {
 		{"nodeTailscaleOnNotice(hours)", outboundmsg.NodeTailscaleOnNotice("mini", 3*time.Hour)},
 		{"frideInstanceCompanionNotice", outboundmsg.FrideInstanceCompanionNotice(4, "fridolin", "netcup", "no node has room for the FrIDE instance fridolin (6144 MB, or 3072 MB at the least): mini has 1000 MB free beyond its reserve")},
 		{"frideInstanceQueuedNotice", outboundmsg.FrideInstanceQueuedNotice(4, "work", "no node has room for the FrIDE instance work (6144 MB, or 3072 MB at the least): mini has 1000 MB free beyond its reserve")},
+		{"frideBucketQueuedNotice", outboundmsg.FrideBucketQueuedNotice(4, "work", "mini is offline")},
 		{"repoNodeAnswered", outboundmsg.RepoNodeAnswered("api", "mini", true)},
 		{"repoNodeAnsweredNo", outboundmsg.RepoNodeAnswered("api", "mini", false)},
 		{"frideInstanceSmallerNotice", outboundmsg.FrideInstanceSmallerNotice("work", "mini", 3072, 6144)},

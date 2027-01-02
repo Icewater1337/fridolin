@@ -40,9 +40,12 @@ const maxFrideBuckets = 64
 // FrideBucketOn is how a fride call and its thread name bucket id.
 func FrideBucketOn(id string) string { return FrideBucketMark + id }
 
-// FrideBucketOf is the bucket that instance names, when it names one.
+// FrideBucketOf is the bucket that instance names, "" when it names none.
 func FrideBucketOf(instance string) (id string, ok bool) {
-	return strings.CutPrefix(instance, FrideBucketMark)
+	if id, ok = strings.CutPrefix(instance, FrideBucketMark); !ok {
+		return "", false
+	}
+	return id, true
 }
 
 // CheckFrideBucketID reports whether id may name a bucket.

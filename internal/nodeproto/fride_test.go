@@ -64,6 +64,12 @@ func TestFrideBuckets(t *testing.T) {
 			t.Errorf("%+v passes", b)
 		}
 	}
+	if id, ok := FrideBucketOf("@work"); id != "work" || !ok {
+		t.Errorf("@work names the bucket %q, %v", id, ok)
+	}
+	if id, ok := FrideBucketOf("work"); id != "" || ok {
+		t.Errorf("the instance work is taken for the bucket %q, %v", id, ok)
+	}
 	d := c.Clone()
 	d.Buckets[0].Repos[0] = "other"
 	if c.Bucket("work").Repos[0] != "shop" || c.Bucket("home") != nil || (*FrideCap)(nil).Bucket("work") != nil {
