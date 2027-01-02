@@ -15,8 +15,9 @@ for compatibility.
   fridolin-os`, which that system does for you), publishes no ports, and
   keeps the core's host secrets itself (`fridolin node secrets`). A core
   that was started there first gets its node with `fridolin node core-host
-  adopt`. Nothing changes for other nodes and boxes. See docs/NODES.md, "A
-  machine with fridolin-os".
+  adopt`. Its updates are those of a box, and `fridolin box verify`
+  checks an image that its owner asks for there. Nothing changes for other
+  nodes and boxes. See docs/NODES.md, "A machine with fridolin-os".
 
 - **Always listening in the Android app: say "Hey Frido".** With uploads
   through your site, the app's NotePin tab has an **Always listening**

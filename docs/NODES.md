@@ -1177,6 +1177,14 @@ with `fridolin node core-host adopt`: after the join, the node runs that
 core from its next start on. `fridolin node core-host export` then makes
 the export that a first move needs.
 
+An update asked for on the Nodes page works as for any box ("Box
+updates"): that system's own updater takes the request with `fridolin box
+pending`, puts the image's `/opt/fridolin` and `/usr/local` in place, and
+goes back to the version before when the node does not connect again. Its
+owner can also ask for a version on the machine itself; the updater then
+checks the image with `fridolin box verify IMAGE@sha256:...`: the same
+registry and build provenance, no request from the core.
+
 Nothing of this applies to a box in a container or to a native node.
 
 ### The FrIDE image

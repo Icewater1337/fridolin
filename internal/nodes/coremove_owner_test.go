@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Icewater1337/fridolin/internal/nodeproto"
 )
 
 // TestMoveSite: the move's report says what becomes of the site: a
@@ -46,5 +48,19 @@ func TestMoveSite(t *testing.T) {
 				t.Errorf("warnings: %q", rep.Warnings)
 			}
 		})
+	}
+}
+
+// A box in a container and one that is a whole machine keep the core in
+// different places, and the owner reads which.
+func TestMoveToBoxSaysWhereTheCoreLives(t *testing.T) {
+	for system, want := range map[string]string{"": "fridolin-box-data", "fridolin-os": "x runs fridolin-os: the core runs there without Docker"} {
+		rep := &MoveReport{}
+		rep.Target.Name = "x"
+		(&Service{}).moveToBox(rep, nodeproto.CoreCheckResult{Box: true, System: system})
+		got := strings.Join(rep.Warnings, "\n")
+		if !strings.Contains(got, want) || system != "" && strings.Contains(got, "8765") {
+			t.Errorf("system %q: %s", system, got)
+		}
 	}
 }

@@ -93,6 +93,8 @@ func TestBoxConfigCheck(t *testing.T) {
 		{&BoxConfig{Hostname: "-x"}, false},
 		{&BoxConfig{Hostname: "ok", Fride: "fride"}, false},
 		{&BoxConfig{Hostname: "ok", Fride: "fride:0"}, false},
+		{&BoxConfig{Hostname: "ok", System: "fridolin-os"}, true},
+		{&BoxConfig{Hostname: "ok", System: "Fridolin OS"}, false},
 	} {
 		if err := tc.box.Check(); (err == nil) != tc.ok {
 			t.Errorf("%+v: Check() = %v, want ok %v", tc.box, err, tc.ok)
