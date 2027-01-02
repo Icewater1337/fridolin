@@ -1094,6 +1094,8 @@ export interface FrideThread {
   node?: string;
   /** The FrIDE instance its work is on; absent for a node's own FrIDE. */
   instance?: string;
+  /** The bucket of that FrIDE its work is in, when it is in one. */
+  bucket?: string;
   task?: string;
   branch?: string;
   fride_status?: string;
